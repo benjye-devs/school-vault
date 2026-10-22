@@ -46,74 +46,112 @@ export function CreateCourseForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">New course</h2>
-        <button type="button" className="cv-btn cv-btn-ghost px-2" onClick={() => setOpen(false)}>
-          Cancel
-        </button>
-      </div>
-
-      <div className="mt-3 space-y-3">
-        {error ? <p className="text-xs text-danger">{error}</p> : null}
-
-        <div>
-          <label className="cv-label text-xs" htmlFor="courseName">
-            Course name
-          </label>
-          <input id="courseName" name="courseName" className="cv-input" required />
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy/40 p-4 sm:items-center sm:p-8"
+      onClick={() => {
+        if (!busy) setOpen(false);
+      }}
+    >
+      <form
+        onSubmit={onSubmit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-course-title"
+        className="cv-card w-full max-w-lg p-5"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 id="new-course-title" className="text-sm font-semibold">
+            New course
+          </h2>
+          <button
+            type="button"
+            className="cv-btn cv-btn-ghost px-2"
+            onClick={() => setOpen(false)}
+            disabled={busy}
+          >
+            Cancel
+          </button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="mt-3 space-y-3">
+          {error ? <p className="text-xs text-danger">{error}</p> : null}
+
           <div>
-            <label className="cv-label text-xs" htmlFor="courseCode">
-              Code
-            </label>
-            <input id="courseCode" name="courseCode" className="cv-input" placeholder="CSC401" />
-          </div>
-          <div>
-            <label className="cv-label text-xs" htmlFor="academicYear">
-              Academic year
+            <label className="cv-label text-xs" htmlFor="courseName">
+              Course name
             </label>
             <input
-              id="academicYear"
-              name="academicYear"
+              id="courseName"
+              name="courseName"
               className="cv-input"
-              placeholder="2024/2025"
+              placeholder="e.g. Database Systems"
               required
+              autoFocus
             />
           </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="cv-label text-xs" htmlFor="courseCode">
+                Code
+              </label>
+              <input id="courseCode" name="courseCode" className="cv-input" placeholder="CSC401" />
+            </div>
+            <div>
+              <label className="cv-label text-xs" htmlFor="academicYear">
+                Academic year
+              </label>
+              <input
+                id="academicYear"
+                name="academicYear"
+                className="cv-input"
+                placeholder="e.g. 2026/2027"
+                required
+              />
+            </div>
+            <div>
+              <label className="cv-label text-xs" htmlFor="semester">
+                Semester
+              </label>
+              <select id="semester" name="semester" className="cv-input" defaultValue="1">
+                <option value="1">Semester 1</option>
+                <option value="2">Semester 2</option>
+                <option value="3">Semester 3</option>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label className="cv-label text-xs" htmlFor="semester">
-              Semester
+            <label className="cv-label text-xs" htmlFor="lecturerName">
+              Lecturer
             </label>
-            <select id="semester" name="semester" className="cv-input" defaultValue="1">
-              <option value="1">Semester 1</option>
-              <option value="2">Semester 2</option>
-              <option value="3">Semester 3</option>
-            </select>
+            <input id="lecturerName" name="lecturerName" className="cv-input" />
+          </div>
+
+          <div>
+            <label className="cv-label text-xs" htmlFor="description">
+              Description
+            </label>
+            <textarea id="description" name="description" rows={2} className="cv-input resize-y" />
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
+              {busy ? 'Creating…' : 'Create course'}
+            </button>
+            <button
+              type="button"
+              className="cv-btn cv-btn-secondary"
+              onClick={() => setOpen(false)}
+              disabled={busy}
+            >
+              Cancel
+            </button>
           </div>
         </div>
-
-        <div>
-          <label className="cv-label text-xs" htmlFor="lecturerName">
-            Lecturer
-          </label>
-          <input id="lecturerName" name="lecturerName" className="cv-input" />
-        </div>
-
-        <div>
-          <label className="cv-label text-xs" htmlFor="description">
-            Description
-          </label>
-          <textarea id="description" name="description" rows={2} className="cv-input resize-y" />
-        </div>
-
-        <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create course'}
-        </button>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }
 

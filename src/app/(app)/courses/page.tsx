@@ -4,6 +4,7 @@ import { BookOpen, Filter } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { listCatalogFilters, listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader } from '@/components/ui';
+import { CreateCourseForm } from '@/components/admin/courses-actions';
 import { semesterLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Courses' };
@@ -46,6 +47,7 @@ export default async function CoursesPage({
       <PageHeader
         title="Courses"
         description={`${courses.length} course${courses.length === 1 ? '' : 's'} in the catalogue.`}
+        actions={actor.role === 'admin' ? <CreateCourseForm /> : undefined}
       />
 
       <form action="/courses" method="get" className="cv-card flex flex-wrap items-end gap-3 p-3">
@@ -114,8 +116,12 @@ export default async function CoursesPage({
       {visible.length === 0 ? (
         <EmptyState
           icon={<BookOpen size={28} />}
-          title="No courses match"
-          description="Try clearing the filters, or ask an administrator to add the course."
+          title={courses.length === 0 && actor.role === 'admin' ? 'No courses yet' : 'No courses match'}
+          description={
+            courses.length === 0 && actor.role === 'admin'
+              ? 'Use “Add a course” to create the first one, then assign a representative to upload material for it.'
+              : 'Try clearing the filters, or ask an administrator to add the course.'
+          }
         />
       ) : (
         years.map(([year, list]) => (
