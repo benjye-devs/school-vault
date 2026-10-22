@@ -48,7 +48,11 @@ export async function listApprovedStudents(actor: Actor): Promise<ApprovedStuden
     return result.rows;
   });
 
-  return rows.map((row) => ({
+  return rows.map(mapApprovedStudent);
+}
+
+function mapApprovedStudent(row: ApprovedStudentRow): ApprovedStudent {
+  return {
     id: row.id,
     indexNumber: row.index_number,
     fullName: row.full_name,
@@ -57,7 +61,7 @@ export async function listApprovedStudents(actor: Actor): Promise<ApprovedStuden
     createdAt: toIso(row.created_at),
     registeredProfileId: row.registered_profile_id,
     registeredName: row.registered_name,
-  }));
+  };
 }
 
 export async function addApprovedStudent(
@@ -72,24 +76,22 @@ export async function addApprovedStudent(
     throw badRequest('That index number is not in a valid format.');
   }
 
-  const rows = await withActor(actor.id, async (tx) => {
-    const result = await tx.query<{ id: string }>(
+  const row = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<ApprovedStudentRow>(
       `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
        VALUES ($1, $2, true, $3)
-       RETURNING id`,
+       RETURNING id, index_number, full_name, approved, claimed_at, created_at,
+                 NULL::uuid AS registered_profile_id, NULL::text AS registered_name`,
       [normalised, fullName?.trim() || null, actor.id],
     );
     await tx.query(
       `SELECT public.write_audit('approved_student.added', 'approved_student', $1, $2, $3)`,
       [result.rows[0].id, JSON.stringify({ indexNumber: normalised }), actor.id],
     );
-    return result.rows;
+    return result.rows[0];
   });
 
-  const all = await listApprovedStudents(actor);
-  const created = all.find((student) => student.id === rows[0].id);
-  if (!created) throw notFound('The approved index number could not be read back.');
-  return created;
+  return mapApprovedStudent(row);
 }
 
 export async function setApprovedStudentApproval(
@@ -137,6 +139,7 @@ export async function importApprovedStudents(
     .filter((line) => line.length > 0);
 
   const result: ImportResult = { total: lines.length, added: 0, skipped: 0, failed: 0, entries: [] };
+  const pending: Array<{ line: number; indexNumber: string; fullName: string | null }> = [];
 
   for (const [index, line] of lines.entries()) {
     const lineNumber = index + 1;
@@ -162,31 +165,74 @@ export async function importApprovedStudents(
       continue;
     }
 
-    const fullName = rest.join(',').trim() || null;
-
-    try {
-      await addApprovedStudent(actor, normalised, fullName);
-      result.added += 1;
-      result.entries.push({ line: lineNumber, indexNumber: normalised, status: 'added' });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not add this index number.';
-      const duplicate = message.toLowerCase().includes('duplicate') || message.includes('23505');
-      result.skipped += 1;
-      result.entries.push({
-        line: lineNumber,
-        indexNumber: normalised,
-        status: duplicate ? 'duplicate' : 'failed',
-        message,
-      });
-    }
+    pending.push({
+      line: lineNumber,
+      indexNumber: normalised,
+      fullName: rest.join(',').trim() || null,
+    });
   }
 
-  await withActor(actor.id, async (tx) => {
-    await tx.query(
-      `SELECT public.write_audit('approved_student.imported', 'approved_student', NULL, $1, $2)`,
-      [JSON.stringify(result), actor.id],
-    );
-  });
+  // Insert the whole batch in a single statement. Handling each line in its own
+  // transaction (and re-reading the whole list after every insert) made large
+  // imports take minutes; this is a handful of round trips regardless of size.
+  if (pending.length > 0) {
+    await withActor(actor.id, async (tx) => {
+      const inserted = await tx.query<{ index_number: string }>(
+        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
+         SELECT input.index_number, input.full_name, true, $2
+           FROM jsonb_to_recordset($1::jsonb)
+                AS input(index_number text, full_name text)
+          ON CONFLICT (index_number) DO NOTHING
+         RETURNING index_number`,
+        [
+          JSON.stringify(
+            pending.map((entry) => ({
+              index_number: entry.indexNumber,
+              full_name: entry.fullName,
+            })),
+          ),
+          actor.id,
+        ],
+      );
+
+      const insertedNumbers = new Set(inserted.rows.map((row) => row.index_number));
+      const claimed = new Set<string>();
+
+      for (const entry of pending) {
+        if (insertedNumbers.has(entry.indexNumber) && !claimed.has(entry.indexNumber)) {
+          claimed.add(entry.indexNumber);
+          result.entries.push({
+            line: entry.line,
+            indexNumber: entry.indexNumber,
+            status: 'added',
+          });
+        } else {
+          result.skipped += 1;
+          result.entries.push({
+            line: entry.line,
+            indexNumber: entry.indexNumber,
+            status: 'duplicate',
+            message: 'This index number was already on the list.',
+          });
+        }
+      }
+
+      result.added = claimed.size;
+      result.entries.sort((a, b) => a.line - b.line);
+
+      await tx.query(
+        `SELECT public.write_audit('approved_student.imported', 'approved_student', NULL, $1, $2)`,
+        [JSON.stringify(result), actor.id],
+      );
+    });
+  } else {
+    await withActor(actor.id, async (tx) => {
+      await tx.query(
+        `SELECT public.write_audit('approved_student.imported', 'approved_student', NULL, $1, $2)`,
+        [JSON.stringify(result), actor.id],
+      );
+    });
+  }
 
   return result;
 }

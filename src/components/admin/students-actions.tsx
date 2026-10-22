@@ -87,34 +87,39 @@ export function ImportApprovedStudentsForm() {
     setResult(null);
 
     const form = new FormData(event.currentTarget);
-    const response = await fetch('/api/admin/approved-students/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: String(form.get('content') ?? '') }),
-    });
 
-    let payload: Record<string, unknown> = {};
     try {
-      payload = (await response.json()) as Record<string, unknown>;
+      const response = await fetch('/api/admin/approved-students/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: String(form.get('content') ?? '') }),
+      });
+
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = (await response.json()) as Record<string, unknown>;
+      } catch {
+        payload = {};
+      }
+
+      if (!response.ok) {
+        setError(typeof payload.error === 'string' ? payload.error : 'The import failed.');
+        return;
+      }
+
+      const summary = payload.result as
+        | { added: number; skipped: number; failed: number; total: number }
+        | undefined;
+      setResult(
+        `Processed ${summary?.total ?? 0} line(s): ${summary?.added ?? 0} added, ${summary?.skipped ?? 0} skipped, ${summary?.failed ?? 0} invalid.`,
+      );
+      (event.target as HTMLFormElement).reset();
+      router.refresh();
     } catch {
-      payload = {};
+      setError('The import could not reach the server. Please try again.');
+    } finally {
+      setBusy(false);
     }
-
-    setBusy(false);
-
-    if (!response.ok) {
-      setError(typeof payload.error === 'string' ? payload.error : 'The import failed.');
-      return;
-    }
-
-    const summary = payload.result as
-      | { added: number; skipped: number; failed: number; total: number }
-      | undefined;
-    setResult(
-      `Processed ${summary?.total ?? 0} line(s): ${summary?.added ?? 0} added, ${summary?.skipped ?? 0} skipped, ${summary?.failed ?? 0} invalid.`,
-    );
-    (event.target as HTMLFormElement).reset();
-    router.refresh();
   }
 
   return (
