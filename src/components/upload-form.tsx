@@ -1,0 +1,212 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Upload } from 'lucide-react';
+
+interface CourseOption {
+  id: string;
+  courseName: string;
+  courseCode: string | null;
+  academicYear: string;
+  semester: number;
+}
+
+const ACCEPT = '.pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png';
+
+export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; maxUploadMb: number }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+
+  const years = useMemo(() => {
+    const set = new Set<string>(courses.map((course) => course.academicYear));
+    const current = new Date().getFullYear();
+    set.add(`${current}/${current + 1}`);
+    set.add(`${current - 1}/${current}`);
+    return [...set].sort().reverse();
+  }, [courses]);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    const form = new FormData(event.currentTarget);
+    const file = form.get('file');
+    if (!(file instanceof File) || file.size === 0) {
+      setError('Please choose a file to upload.');
+      setBusy(false);
+      return;
+    }
+
+    const response = await fetch('/api/materials', { method: 'POST', body: form });
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = (await response.json()) as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+
+    setBusy(false);
+
+    if (!response.ok) {
+      setError(typeof payload.error === 'string' ? payload.error : 'The upload was not accepted.');
+      return;
+    }
+
+    setMessage('Uploaded. Your submission is waiting for an administrator to review it.');
+    setFileName(null);
+    (event.target as HTMLFormElement).reset();
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="cv-card p-5">
+      <div className="space-y-4">
+        {error ? (
+          <p role="alert" className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p role="status" className="rounded-lg border border-ok/20 bg-ok-soft px-3 py-2 text-sm text-ok">
+            {message}
+          </p>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="courseId">
+              Course
+            </label>
+            <select id="courseId" name="courseId" className="cv-input" required defaultValue="">
+              <option value="" disabled>
+                Choose a course…
+              </option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id}>
+                  {course.courseCode ? `${course.courseCode} — ` : ''}
+                  {course.courseName} ({course.academicYear}, semester {course.semester})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="cv-label" htmlFor="academicYear">
+              Academic year
+            </label>
+            <select id="academicYear" name="academicYear" className="cv-input" required defaultValue="">
+              <option value="" disabled>
+                Choose…
+              </option>
+              {years.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="cv-label" htmlFor="semester">
+              Semester
+            </label>
+            <select id="semester" name="semester" className="cv-input" required defaultValue="">
+              <option value="" disabled>
+                Choose…
+              </option>
+              <option value="1">Semester 1</option>
+              <option value="2">Semester 2</option>
+              <option value="3">Semester 3</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="title">
+              Title
+            </label>
+            <input
+              id="title"
+              name="title"
+              className="cv-input"
+              placeholder="e.g. Week 4 — Normalisation and SQL joins"
+              maxLength={300}
+              required
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="topic">
+              Topic <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <input
+              id="topic"
+              name="topic"
+              className="cv-input"
+              placeholder="e.g. Functional dependencies"
+              maxLength={300}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="lecturerName">
+              Lecturer <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <input id="lecturerName" name="lecturerName" className="cv-input" maxLength={200} />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="description">
+              Description <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <textarea
+              id="description"
+              name="description"
+              rows={3}
+              className="cv-input resize-y"
+              maxLength={5000}
+              placeholder="What does this material cover?"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="cv-label" htmlFor="file">
+              File
+            </label>
+            <input
+              id="file"
+              name="file"
+              type="file"
+              accept={ACCEPT}
+              required
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                setFileName(file ? `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)` : null);
+              }}
+              className="cv-input file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-2.5 file:py-1 file:text-sm file:text-navy"
+            />
+            <p className="mt-1 text-xs text-faint">
+              PDF, PPT, PPTX, DOC, DOCX, JPG, JPEG or PNG — up to {maxUploadMb} MB.
+              {fileName ? ` Selected: ${fileName}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 border-t border-line pt-4">
+          <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
+            <Upload size={16} />
+            {busy ? 'Uploading…' : 'Upload for review'}
+          </button>
+          <p className="text-xs text-faint">
+            Submissions are reviewed by an administrator before students can see them.
+          </p>
+        </div>
+      </div>
+    </form>
+  );
+}

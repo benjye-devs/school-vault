@@ -1,0 +1,567 @@
+/**
+ * The permission matrix, exercised end to end.
+ *
+ * These are the acceptance tests from section 7 of the specification. Each one
+ * drives the real route handler, with the real session cookie and the real
+ * row-level security policies underneath.
+ */
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  appointRepresentative,
+  clearDatabase,
+  createAccount,
+  createCourse,
+  createTestDatabase,
+  pdfFile,
+  registerTestStudent,
+  signIn,
+  signOut,
+} from './helpers';
+import { ROLE_NAV } from '@/lib/navigation';
+import { withActor, withOwner } from '@/server/db/client';
+import { listMaterials, getMaterial } from '@/server/services/materials';
+import type { Actor } from '@/lib/types';
+
+import { POST as uploadRoute, GET as listRoute } from '@/app/api/materials/route';
+import { POST as approveRoute } from '@/app/api/materials/[id]/approve/route';
+import { POST as rejectRoute } from '@/app/api/materials/[id]/reject/route';
+import { GET as fileRoute } from '@/app/api/materials/[id]/file/route';
+import { POST as requestsRoute } from '@/app/api/requests/route';
+import { PATCH as profileRoute } from '@/app/api/admin/profiles/[id]/route';
+import { POST as repsRoute } from '@/app/api/admin/representatives/route';
+import { DELETE as revokeRoute } from '@/app/api/admin/representatives/[id]/route';
+import { GET as repsListRoute } from '@/app/api/admin/representatives/route';
+
+const PASSWORD = 'password123';
+
+function uploadRequest(fields: Record<string, string>, file?: File): Request {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  if (file) form.set('file', file);
+  return new Request('http://localhost/api/materials', { method: 'POST', body: form });
+}
+
+function jsonRequest(url: string, body: unknown, method = 'POST'): Request {
+  return new Request(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function params(id: string): { params: Promise<{ id: string }> } {
+  return { params: Promise.resolve({ id }) };
+}
+
+function uploadFields(courseId: string, extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    courseId,
+    title: 'Week 1 — Introduction',
+    topic: 'Course outline',
+    academicYear: '2024/2025',
+    semester: '1',
+    ...extra,
+  };
+}
+
+interface Fixture {
+  admin: Actor;
+  adminId: string;
+  rep: Actor;
+  repId: string;
+  student: Actor;
+  studentId: string;
+  courseA: string;
+  courseB: string;
+  assignmentId: string;
+}
+
+/** A course with an administrator, an appointed representative and a student. */
+async function fixture(): Promise<Fixture> {
+  const adminAccount = await createAccount({
+    indexNumber: 'ADMIN/001',
+    password: PASSWORD,
+    displayName: 'Site Admin',
+    role: 'admin',
+  });
+  const repAccount = await registerTestStudent({
+    indexNumber: 'CSC/2021/010',
+    password: PASSWORD,
+    displayName: 'Rep Student',
+  });
+  const studentAccount = await registerTestStudent({
+    indexNumber: 'CSC/2021/011',
+    password: PASSWORD,
+    displayName: 'Ordinary Student',
+  });
+
+  const courseA = await createCourse({ courseName: 'Database Systems', courseCode: 'CSC401' });
+  const courseB = await createCourse({ courseName: 'Linear Algebra', courseCode: 'MAT202', semester: 2 });
+
+  await appointRepresentative(repAccount.id, [courseA], adminAccount.id);
+
+  const assignment = await withOwner(async (tx) => {
+    const result = await tx.query<{ id: string }>(
+      `SELECT id FROM public.course_representatives
+        WHERE profile_id = $1 AND course_id = $2 AND revoked_at IS NULL`,
+      [repAccount.id, courseA],
+    );
+    return result.rows[0].id;
+  });
+
+  signOut();
+  const admin = await signIn('ADMIN/001', PASSWORD);
+  signOut();
+  const rep = await signIn('CSC/2021/010', PASSWORD);
+  signOut();
+  const student = await signIn('CSC/2021/011', PASSWORD);
+
+  return {
+    admin,
+    adminId: adminAccount.id,
+    rep,
+    repId: repAccount.id,
+    student,
+    studentId: studentAccount.id,
+    courseA,
+    courseB,
+    assignmentId: assignment,
+  };
+}
+
+describe('permission matrix', () => {
+  beforeAll(async () => {
+    await createTestDatabase();
+  });
+
+  beforeEach(async () => {
+    await clearDatabase();
+    signOut();
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Upload rights                                                           */
+  /* ---------------------------------------------------------------------- */
+
+  it('denies uploads from students, in the interface and through the API', async () => {
+    const f = await fixture();
+
+    // The interface: students are not offered an upload route at all.
+    const studentLinks = ROLE_NAV.student.flatMap((section) =>
+      section.items.map((item) => item.href),
+    );
+    expect(studentLinks).not.toContain('/upload');
+    expect(studentLinks).not.toContain('/submissions');
+
+    // The API: a student who forges the request is refused by the server.
+    const response = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Forged upload' }), pdfFile()),
+    );
+
+    expect(response.status).toBe(403);
+    const payload = await response.json();
+    expect(payload.ok).toBe(false);
+    expect(payload.error).toMatch(/students cannot upload/i);
+  });
+
+  it('lets a representative upload only into courses they are assigned to', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    const allowed = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Assigned course upload' }), pdfFile()),
+    );
+    expect(allowed.status).toBe(201);
+    const allowedPayload = await allowed.json();
+    expect(allowedPayload.material.status).toBe('pending');
+    expect(allowedPayload.material.courseId).toBe(f.courseA);
+
+    const denied = await uploadRoute(
+      uploadRequest(uploadFields(f.courseB, { title: 'Unassigned course upload' }), pdfFile()),
+    );
+    expect(denied.status).toBe(403);
+    const deniedPayload = await denied.json();
+    expect(deniedPayload.error).toMatch(/not assigned|representative/i);
+  });
+
+  it('blocks uploads immediately once a representative assignment is revoked', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    const before = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Before revocation' }), pdfFile()),
+    );
+    expect(before.status).toBe(201);
+
+    // The administrator revokes the assignment.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const revoked = await revokeRoute(
+      new Request(`http://localhost/api/admin/representatives/${f.assignmentId}`, {
+        method: 'DELETE',
+      }),
+      params(f.assignmentId),
+    );
+    expect(revoked.status).toBe(200);
+
+    // The representative tries again — with the same session and the same course.
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    const after = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'After revocation' }), pdfFile()),
+    );
+    expect(after.status).toBe(403);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Moderation                                                              */
+  /* ---------------------------------------------------------------------- */
+
+  it('does not let a representative approve or reject any submission', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Self moderation attempt' }), pdfFile()),
+    );
+    expect(uploaded.status).toBe(201);
+    const materialId = (await uploaded.json()).material.id as string;
+
+    const approve = await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+    expect(approve.status).toBe(403);
+
+    const reject = await rejectRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/reject`, { feedback: 'nope' }),
+      params(materialId),
+    );
+    expect(reject.status).toBe(403);
+
+    // Still pending afterwards.
+    const still = await withOwner(async (tx) => {
+      const result = await tx.query<{ status: string }>(
+        'SELECT status FROM public.materials WHERE id = $1',
+        [materialId],
+      );
+      return result.rows[0].status;
+    });
+    expect(still).toBe('pending');
+  });
+
+  it('does not let a representative promote themselves', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    // Through the API, as an authenticated representative.
+    const promote = await profileRoute(
+      jsonRequest(
+        `http://localhost/api/admin/profiles/${f.repId}`,
+        { role: 'student' },
+        'PATCH',
+      ),
+      params(f.repId),
+    );
+    expect(promote.status).toBe(403);
+
+    // Even the administrator cannot grant the admin role from the web.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const grantAdmin = await profileRoute(
+      jsonRequest(
+        `http://localhost/api/admin/profiles/${f.repId}`,
+        { role: 'admin' },
+        'PATCH',
+      ),
+      params(f.repId),
+    );
+    expect(grantAdmin.status).toBe(400);
+
+    // And a direct UPDATE is blocked by the database trigger, not just the API.
+    await expect(
+      withActor(f.repId, async (tx) => {
+        await tx.query(`UPDATE public.profiles SET role = 'admin' WHERE id = $1`, [f.repId]);
+      }),
+    ).rejects.toThrow();
+
+    const role = await withOwner(async (tx) => {
+      const result = await tx.query<{ role: string }>(
+        'SELECT role FROM public.profiles WHERE id = $1',
+        [f.repId],
+      );
+      return result.rows[0].role;
+    });
+    expect(role).toBe('course_rep');
+  });
+
+  it('lets an administrator approve a pending submission', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Needs approval' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const approved = await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+
+    expect(approved.status).toBe(200);
+    const payload = await approved.json();
+    expect(payload.material.status).toBe('approved');
+    expect(payload.material.approvedAt).toBeTruthy();
+  });
+
+  it('lets an administrator reject a submission with feedback for the uploader', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Outdated slides' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const rejected = await rejectRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/reject`, {
+        feedback: 'These are last year’s slides. Please upload the current version.',
+      }),
+      params(materialId),
+    );
+
+    expect(rejected.status).toBe(200);
+    const payload = await rejected.json();
+    expect(payload.material.status).toBe('rejected');
+
+    // The uploader sees the feedback on their own submission.
+    signOut();
+    const rep = await signIn('CSC/2021/010', PASSWORD);
+    const own = await getMaterial(rep, materialId);
+    expect(own.status).toBe('rejected');
+    expect(own.moderationFeedback).toMatch(/last year/i);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Visibility                                                              */
+  /* ---------------------------------------------------------------------- */
+
+  it('hides pending and rejected material from students', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Not ready yet' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    const student = await signIn('CSC/2021/011', PASSWORD);
+
+    // Service layer.
+    await expect(getMaterial(student, materialId)).rejects.toThrow();
+    const list = await listMaterials(student, {});
+    expect(list.items.map((item) => item.id)).not.toContain(materialId);
+
+    // Row-level security, underneath the service.
+    const visibleRows = await withActor(student.id, async (tx) => {
+      const result = await tx.query<{ id: string }>('SELECT id FROM public.materials');
+      return result.rows.map((row) => row.id);
+    });
+    expect(visibleRows).not.toContain(materialId);
+
+    // The file endpoint refuses as well.
+    const fileResponse = await fileRoute(
+      new Request(`http://localhost/api/materials/${materialId}/file`),
+      params(materialId),
+    );
+    expect(fileResponse.status).toBe(404);
+
+    // Rejection does not make it visible either.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const rejected = await rejectRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/reject`, { feedback: 'No.' }),
+      params(materialId),
+    );
+    expect(rejected.status).toBe(200);
+
+    signOut();
+    const studentAgain = await signIn('CSC/2021/011', PASSWORD);
+    await expect(getMaterial(studentAgain, materialId)).rejects.toThrow();
+
+    // Approval does.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const approvedResponse = await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+    expect(approvedResponse.status).toBe(200);
+
+    signOut();
+    const studentFinal = await signIn('CSC/2021/011', PASSWORD);
+    const approved = await getMaterial(studentFinal, materialId);
+    expect(approved.status).toBe('approved');
+  });
+
+  it('lets a student preview and download approved material', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Approved slides' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+
+    const inline = await fileRoute(
+      new Request(`http://localhost/api/materials/${materialId}/file?disposition=inline`),
+      params(materialId),
+    );
+    expect(inline.status).toBe(200);
+    expect(inline.headers.get('content-type')).toBe('application/pdf');
+    const inlineBytes = Buffer.from(await inline.arrayBuffer());
+    expect(inlineBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+
+    const download = await fileRoute(
+      new Request(`http://localhost/api/materials/${materialId}/file?disposition=attachment`),
+      params(materialId),
+    );
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-disposition') ?? '').toContain('attachment');
+  });
+
+  it('shows only approved material in the browse endpoint', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Pending one' }), pdfFile()),
+    );
+
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const response = await listRoute(new Request('http://localhost/api/materials'));
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.items).toHaveLength(0);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Requests                                                                */
+  /* ---------------------------------------------------------------------- */
+
+  it('lets students request missing material without gaining upload rights', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+
+    const response = await requestsRoute(
+      jsonRequest('http://localhost/api/requests', {
+        kind: 'missing_material',
+        title: 'Week 5 slides on normalisation are missing',
+        courseId: f.courseA,
+        academicYear: '2024/2025',
+        semester: 1,
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    const payload = await response.json();
+    expect(payload.request.status).toBe('open');
+    expect(payload.request.requesterId).toBe(f.studentId);
+
+    // A request is not an upload.
+    const materials = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: string }>('SELECT count(*)::text FROM public.materials');
+      return Number(result.rows[0].count);
+    });
+    expect(materials).toBe(0);
+
+    // And it did not change the student's role.
+    const role = await withOwner(async (tx) => {
+      const result = await tx.query<{ role: string }>(
+        'SELECT role FROM public.profiles WHERE id = $1',
+        [f.studentId],
+      );
+      return result.rows[0].role;
+    });
+    expect(role).toBe('student');
+
+    // Uploading is still refused.
+    const upload = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Still not allowed' }), pdfFile()),
+    );
+    expect(upload.status).toBe(403);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Appointment                                                             */
+  /* ---------------------------------------------------------------------- */
+
+  it('appoints a representative through the admin API', async () => {
+    const f = await fixture();
+    const studentAccount = await createAccount({
+      indexNumber: 'CSC/2021/012',
+      password: PASSWORD,
+      role: 'student',
+    });
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+
+    const response = await repsRoute(
+      jsonRequest('http://localhost/api/admin/representatives', {
+        profileId: studentAccount.id,
+        courseIds: [f.courseB],
+      }),
+    );
+    expect(response.status).toBe(201);
+
+    const list = await repsListRoute();
+    const payload = await list.json();
+    const assignment = payload.representatives.find(
+      (row: { profileId: string; courseId: string }) =>
+        row.profileId === studentAccount.id && row.courseId === f.courseB,
+    );
+    expect(assignment).toBeTruthy();
+
+    const role = await withOwner(async (tx) => {
+      const result = await tx.query<{ role: string }>(
+        'SELECT role FROM public.profiles WHERE id = $1',
+        [studentAccount.id],
+      );
+      return result.rows[0].role;
+    });
+    expect(role).toBe('course_rep');
+  });
+});

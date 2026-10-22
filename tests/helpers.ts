@@ -1,0 +1,193 @@
+/**
+ * Test helpers.
+ *
+ * The suite runs against the *same* PostgreSQL that production uses — PGlite is
+ * PostgreSQL 18 compiled to WebAssembly — so the migrations, the row-level
+ * security policies and the guard triggers under test are the real ones.
+ */
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { getDb, resetDb, withOwner } from '@/server/db/client';
+import { hashPassword } from '@/server/auth/password';
+import { login, registerStudent } from '@/server/services/auth';
+import { env } from '@/lib/env';
+import type { Actor, Role } from '@/lib/types';
+import { cookieJar } from './setup';
+
+export const MIGRATION_FILE = path.resolve(
+  process.cwd(),
+  'supabase',
+  'migrations',
+  '0001_init.sql',
+);
+
+/** A minimal but genuine PDF, used for upload tests. */
+export function samplePdf(name = 'lecture'): Buffer {
+  return Buffer.from(
+    `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n` +
+      `2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n` +
+      `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\n` +
+      `trailer<</Root 1 0 R>>\n%%EOF ${name}\n`,
+    'latin1',
+  );
+}
+
+/** Create a fresh in-memory database with the schema applied. */
+export async function createTestDatabase(): Promise<void> {
+  await resetDb();
+  const db = await getDb();
+  const sql = await readFile(MIGRATION_FILE, 'utf8');
+  await db.exec(sql);
+}
+
+/** Remove every row, so each test starts from a known state. */
+export async function clearDatabase(): Promise<void> {
+  await withOwner(async (tx) => {
+    await tx.exec(`
+      DELETE FROM public.download_events;
+      DELETE FROM public.material_views;
+      DELETE FROM public.bookmarks;
+      DELETE FROM public.material_requests;
+      DELETE FROM public.audit_logs;
+      DELETE FROM public.password_reset_requests;
+      DELETE FROM public.rate_limits;
+      DELETE FROM public.materials;
+      DELETE FROM public.course_representatives;
+      DELETE FROM public.sessions;
+      DELETE FROM public.courses;
+      DELETE FROM public.profiles;
+      DELETE FROM public.approved_students;
+    `);
+  });
+}
+
+/** Put an index number on the approved list, as an administrator would. */
+export async function approveIndexNumber(indexNumber: string, fullName?: string): Promise<void> {
+  await withOwner(async (tx) => {
+    await tx.query(
+      `INSERT INTO public.approved_students (index_number, full_name, approved)
+       VALUES ($1, $2, true)
+       ON CONFLICT (index_number) DO NOTHING`,
+      [indexNumber.toUpperCase(), fullName ?? null],
+    );
+  });
+}
+
+/**
+ * Create an account directly, bypassing registration.
+ *
+ * Used for administrators and course representatives, whose accounts are
+ * created through the provisioning path rather than by self-registration.
+ */
+export async function createAccount(options: {
+  indexNumber: string;
+  password?: string;
+  displayName?: string;
+  role?: Role;
+}): Promise<{ id: string; indexNumber: string }> {
+  const password = options.password ?? 'testpassword1';
+  const passwordHash = await hashPassword(password);
+  const role = options.role ?? 'student';
+
+  return withOwner(async (tx) => {
+    const result = await tx.query<{ id: string }>(
+      `INSERT INTO public.profiles
+         (index_number, display_name, role, account_status, password_hash)
+       VALUES ($1, $2, $3, 'active', $4)
+       RETURNING id`,
+      [options.indexNumber.toUpperCase(), options.displayName ?? null, role, passwordHash],
+    );
+    return { id: result.rows[0].id, indexNumber: options.indexNumber.toUpperCase() };
+  });
+}
+
+/** Register a student through the real registration flow. */
+export async function registerTestStudent(options: {
+  indexNumber: string;
+  password?: string;
+  displayName?: string;
+}): Promise<{ id: string; indexNumber: string }> {
+  const password = options.password ?? 'password123';
+  await approveIndexNumber(options.indexNumber, options.displayName);
+  const { profileId } = await registerStudent({
+    indexNumber: options.indexNumber,
+    password,
+    confirmPassword: password,
+    displayName: options.displayName ?? null,
+  });
+  return { id: profileId, indexNumber: options.indexNumber.toUpperCase() };
+}
+
+/** Sign in and place the session cookie in the jar. */
+export async function signIn(
+  indexNumber: string,
+  password = 'password123',
+): Promise<Actor> {
+  const result = await login({ indexNumber, password });
+  cookieJar.set(env.sessionCookieName, result.token);
+  return result.actor;
+}
+
+/** Remove the session cookie, i.e. sign out. */
+export function signOut(): void {
+  cookieJar.delete(env.sessionCookieName);
+}
+
+/** Create a course as an administrator. */
+export async function createCourse(
+  options: {
+    courseName?: string;
+    courseCode?: string | null;
+    academicYear?: string;
+    semester?: number;
+  } = {},
+): Promise<string> {
+  return withOwner(async (tx) => {
+    const result = await tx.query<{ id: string }>(
+      `INSERT INTO public.courses (course_code, course_name, academic_year, semester)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id`,
+      [
+        options.courseCode ?? 'CSC401',
+        options.courseName ?? 'Database Systems',
+        options.academicYear ?? '2024/2025',
+        options.semester ?? 1,
+      ],
+    );
+    return result.rows[0].id;
+  });
+}
+
+/** Appoint a course representative for one or more courses. */
+export async function appointRepresentative(
+  profileId: string,
+  courseIds: string[],
+  assignedBy?: string,
+): Promise<void> {
+  await withOwner(async (tx) => {
+    for (const courseId of courseIds) {
+      await tx.query(
+        `INSERT INTO public.course_representatives (profile_id, course_id, assigned_by)
+         VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING`,
+        [profileId, courseId, assignedBy ?? null],
+      );
+    }
+    await tx.query(`UPDATE public.profiles SET role = 'course_rep' WHERE id = $1`, [profileId]);
+  });
+}
+
+/** Build a multipart body for the upload endpoint. */
+export function uploadBody(fields: Record<string, string>, file?: File): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.set(key, value);
+  }
+  if (file) form.set('file', file);
+  return form;
+}
+
+/** A `File` that passes the content checks of the upload policy. */
+export function pdfFile(name = 'week-1.pdf', bytes: Buffer = samplePdf()): File {
+  return new File([new Uint8Array(bytes)], name, { type: 'application/pdf' });
+}

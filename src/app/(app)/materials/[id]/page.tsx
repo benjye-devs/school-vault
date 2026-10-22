@@ -1,0 +1,165 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import { Download, Eye, FileText } from 'lucide-react';
+import { requirePageActor } from '@/server/auth/guards';
+import { getMaterial } from '@/server/services/materials';
+import { isPreviewable } from '@/server/materials/file-policy';
+import {
+  Badge,
+  DetailRow,
+  Notice,
+  PageHeader,
+  StatusBadge,
+} from '@/components/ui';
+import { formatBytes, formatDateTime, roleLabel, semesterLabel } from '@/lib/format';
+
+export const metadata: Metadata = { title: 'Material' };
+
+export default async function MaterialPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const actor = await requirePageActor();
+  const { id } = await params;
+
+  let material;
+  try {
+    material = await getMaterial(actor, id);
+  } catch {
+    notFound();
+  }
+
+  const canPreview = isPreviewable(material.fileType) && material.status === 'approved';
+  const isOwner = material.uploadedBy === actor.id;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={material.title}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={material.status} />
+            <span>
+              {material.courseName}
+              {material.courseCode ? ` (${material.courseCode})` : ''} ·{' '}
+              {semesterLabel(material.semester)} · {material.academicYear}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            {material.status === 'approved' ? (
+              <a
+                href={`/api/materials/${material.id}/file?disposition=inline`}
+                className="cv-btn cv-btn-secondary"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Eye size={16} />
+                Preview
+              </a>
+            ) : null}
+            <a
+              href={`/api/materials/${material.id}/file?disposition=attachment`}
+              className="cv-btn cv-btn-primary"
+            >
+              <Download size={16} />
+              Download
+            </a>
+          </>
+        }
+      />
+
+      {material.status === 'rejected' && material.moderationFeedback ? (
+        <Notice tone="danger" title="This submission was rejected">
+          {material.moderationFeedback}
+        </Notice>
+      ) : null}
+
+      {material.status === 'pending' ? (
+        <Notice tone="warning" title="Awaiting review">
+          This material has not been approved yet, so it is not visible to students. You can still
+          download your own copy.
+        </Notice>
+      ) : null}
+
+      {actor.role === 'student' && material.status !== 'approved' ? (
+        <Notice tone="info">
+          Only approved material is shown to students. If something is missing, you can ask for it
+          from the requests page.
+        </Notice>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="space-y-5">
+          {material.description ? (
+            <section className="cv-card p-5">
+              <h2 className="text-sm font-semibold">Description</h2>
+              <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted">
+                {material.description}
+              </p>
+            </section>
+          ) : null}
+
+          {canPreview ? (
+            <section className="cv-card overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-sm font-medium">
+                <FileText size={16} className="text-muted" />
+                Preview
+              </div>
+              <object
+                data={`/api/materials/${material.id}/file?disposition=inline`}
+                type={material.fileType}
+                className="h-[70vh] w-full"
+              >
+                <p className="p-4 text-sm text-muted">
+                  This file cannot be shown inline. Use the download button to open it.
+                </p>
+              </object>
+            </section>
+          ) : null}
+        </div>
+
+        <aside className="space-y-4">
+          <section className="cv-card p-5">
+            <h2 className="text-sm font-semibold">Details</h2>
+            <dl className="mt-2">
+              <DetailRow label="Course">
+                <Link href={`/courses/${material.courseId}`} className="text-accent hover:underline">
+                  {material.courseName}
+                </Link>
+              </DetailRow>
+              {material.topic ? <DetailRow label="Topic">{material.topic}</DetailRow> : null}
+              {material.lecturerName ? (
+                <DetailRow label="Lecturer">{material.lecturerName}</DetailRow>
+              ) : null}
+              <DetailRow label="Semester">{semesterLabel(material.semester)}</DetailRow>
+              <DetailRow label="Academic year">{material.academicYear}</DetailRow>
+              <DetailRow label="File">
+                <span className="break-all">{material.originalFilename}</span>
+              </DetailRow>
+              <DetailRow label="Size">{formatBytes(material.fileSize)}</DetailRow>
+              <DetailRow label="Uploaded by">
+                {material.uploaderName ?? 'Unknown'}
+                {material.uploaderRole ? (
+                  <span className="text-muted"> ({roleLabel(material.uploaderRole)})</span>
+                ) : null}
+              </DetailRow>
+              <DetailRow label="Uploaded">{formatDateTime(material.createdAt)}</DetailRow>
+              {material.approvedAt ? (
+                <DetailRow label="Approved">{formatDateTime(material.approvedAt)}</DetailRow>
+              ) : null}
+              {isOwner ? (
+                <DetailRow label="Your copy">
+                  <Badge tone="accent">You uploaded this</Badge>
+                </DetailRow>
+              ) : null}
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,103 @@
+import Link from 'next/link';
+import { FileText, Download, Bookmark } from 'lucide-react';
+import type { Material } from '@/lib/types';
+import { formatBytes, formatDate, semesterLabel, fileTypeLabel } from '@/lib/format';
+import { Badge, StatusBadge } from '@/components/ui';
+
+export function MaterialCard({ material }: { material: Material }) {
+  return (
+    <article className="cv-card flex flex-col gap-3 p-4 transition-colors hover:border-line-strong">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted">
+          <FileText size={17} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <Link
+            href={`/materials/${material.id}`}
+            className="block truncate text-[15px] font-medium text-navy hover:text-accent"
+          >
+            {material.title}
+          </Link>
+          <p className="mt-0.5 truncate text-sm text-muted">
+            {material.courseName}
+            {material.courseCode ? ` (${material.courseCode})` : ''} · {semesterLabel(material.semester)}{' '}
+            · {material.academicYear}
+          </p>
+        </div>
+      </div>
+
+      {material.topic ? (
+        <p className="text-sm text-muted">
+          <span className="font-medium text-navy">Topic:</span> {material.topic}
+        </p>
+      ) : null}
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-faint">
+        <Badge>{fileTypeLabel(material.fileType)}</Badge>
+        <span>{formatBytes(material.fileSize)}</span>
+        <span aria-hidden>·</span>
+        <span>{formatDate(material.createdAt)}</span>
+        {material.status !== 'approved' ? (
+          <span className="ml-auto">
+            <StatusBadge status={material.status} />
+          </span>
+        ) : null}
+        {material.bookmarked ? (
+          <span className={material.status !== 'approved' ? '' : 'ml-auto'} title="Bookmarked">
+            <Bookmark size={13} className="fill-accent text-accent" />
+          </span>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function MaterialList({ materials }: { materials: Material[] }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {materials.map((material) => (
+        <MaterialCard key={material.id} material={material} />
+      ))}
+    </div>
+  );
+}
+
+export function MaterialRow({ material }: { material: Material }) {
+  return (
+    <tr>
+      <td>
+        <Link
+          href={`/materials/${material.id}`}
+          className="font-medium text-navy hover:text-accent hover:underline"
+        >
+          {material.title}
+        </Link>
+        {material.topic ? (
+          <p className="mt-0.5 text-xs text-muted">{material.topic}</p>
+        ) : null}
+      </td>
+      <td className="text-muted">
+        {material.courseName}
+        {material.courseCode ? ` (${material.courseCode})` : ''}
+      </td>
+      <td className="whitespace-nowrap text-muted">
+        {semesterLabel(material.semester)} · {material.academicYear}
+      </td>
+      <td className="whitespace-nowrap text-muted">{material.uploaderName ?? '—'}</td>
+      <td className="whitespace-nowrap text-muted">{formatDate(material.createdAt)}</td>
+      <td className="whitespace-nowrap">
+        <StatusBadge status={material.status} />
+      </td>
+      <td className="whitespace-nowrap">
+        <a
+          href={`/api/materials/${material.id}/file?disposition=attachment`}
+          className="cv-btn cv-btn-ghost px-2"
+          title="Download"
+        >
+          <Download size={16} />
+          <span className="sr-only">Download {material.title}</span>
+        </a>
+      </td>
+    </tr>
+  );
+}

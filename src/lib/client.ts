@@ -1,0 +1,124 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+/**
+ * A small client-side helper for the forms in the interface.
+ *
+ * Every form posts to a route handler, which performs the authorisation
+ * checks on the server. The interface only reflects the result.
+ */
+export function useApiForm<T = Record<string, unknown>>() {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(
+    action: () => Promise<{ ok: boolean; error?: string }>,
+    options: { refresh?: boolean } = {},
+  ): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await action();
+      if (!result.ok) {
+        setError(result.error ?? 'Something went wrong.');
+        return false;
+      }
+      if (options.refresh !== false) {
+        router.refresh();
+      }
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Something went wrong.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { error, busy, submit, setError };
+}
+
+/** POST JSON to an API route and normalise the response. */
+export async function apiPost<T = unknown>(
+  url: string,
+  body: unknown,
+): Promise<{ ok: boolean; error?: string; data?: T }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        typeof payload.error === 'string' ? payload.error : 'Something went wrong. Please try again.',
+    };
+  }
+
+  return { ok: true, data: payload as T };
+}
+
+/** PATCH JSON to an API route and normalise the response. */
+export async function apiPatch<T = unknown>(
+  url: string,
+  body: unknown,
+): Promise<{ ok: boolean; error?: string; data?: T }> {
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        typeof payload.error === 'string' ? payload.error : 'Something went wrong. Please try again.',
+    };
+  }
+
+  return { ok: true, data: payload as T };
+}
+
+/** DELETE an API route and normalise the response. */
+export async function apiDelete<T = unknown>(
+  url: string,
+): Promise<{ ok: boolean; error?: string; data?: T }> {
+  const response = await fetch(url, { method: 'DELETE' });
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        typeof payload.error === 'string' ? payload.error : 'Something went wrong. Please try again.',
+    };
+  }
+
+  return { ok: true, data: payload as T };
+}

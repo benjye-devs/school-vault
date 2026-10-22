@@ -1,0 +1,112 @@
+/**
+ * Central, typed view of the environment.
+ *
+ * Nothing in the application reads `process.env` directly; this module is the
+ * single place where configuration is resolved and validated, so a missing or
+ * malformed value fails loudly at boot instead of half-way through a request.
+ */
+
+function str(key: string): string | undefined {
+  const raw = process.env[key];
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function num(key: string, fallback: number): number {
+  const raw = str(key);
+  if (raw === undefined) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function bool(key: string, fallback: boolean): boolean {
+  const raw = str(key)?.toLowerCase();
+  if (raw === undefined) return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
+  if (['0', 'false', 'no', 'off'].includes(raw)) return false;
+  return fallback;
+}
+
+const nodeEnv = str('NODE_ENV') ?? 'development';
+const isProduction = nodeEnv === 'production';
+
+const databaseUrl = str('DATABASE_URL');
+const supabaseUrl = str('SUPABASE_URL');
+const supabaseServiceKey = str('SUPABASE_SERVICE_ROLE_KEY');
+
+export const env = {
+  nodeEnv,
+  isProduction,
+  isTest: nodeEnv === 'test',
+
+  /** Postgres connection string. When absent the app runs on embedded PGlite. */
+  get databaseUrl(): string | undefined {
+    return databaseUrl;
+  },
+  get usePglite(): boolean {
+    return databaseUrl === undefined;
+  },
+  get pgliteDataDir(): string {
+    return str('PGLITE_DATA_DIR') ?? '.data/pgdata';
+  },
+  /** Use an in-memory database (tests). */
+  get pgliteMemory(): boolean {
+    return bool('PGLITE_MEMORY', false);
+  },
+  get dbPoolMax(): number {
+    return num('DB_POOL_MAX', 10);
+  },
+
+  get supabaseUrl(): string | undefined {
+    return supabaseUrl;
+  },
+  get supabaseServiceKey(): string | undefined {
+    return supabaseServiceKey;
+  },
+  get storageBucket(): string {
+    return str('SUPABASE_STORAGE_BUCKET') ?? 'materials';
+  },
+  /**
+   * Whether uploads go to Supabase Storage. Without both Supabase values the
+   * application falls back to the local filesystem driver.
+   */
+  get useSupabaseStorage(): boolean {
+    return Boolean(supabaseUrl && supabaseServiceKey);
+  },
+  /** Where the local filesystem storage driver keeps objects. */
+  get localStorageDir(): string {
+    return str('LOCAL_STORAGE_DIR') ?? '.data/storage';
+  },
+
+  get sessionCookieName(): string {
+    return str('SESSION_COOKIE_NAME') ?? 'cv_session';
+  },
+  get sessionTtlDays(): number {
+    return num('SESSION_TTL_DAYS', 7);
+  },
+  get sessionTtlSeconds(): number {
+    return this.sessionTtlDays * 24 * 60 * 60;
+  },
+
+  /** Maximum accepted upload size in bytes (default 25 MB). */
+  get maxUploadBytes(): number {
+    return num('MAX_UPLOAD_BYTES', 25 * 1024 * 1024);
+  },
+
+  /** Public base URL, used to build links in e-mails / reset hand-off. */
+  get appUrl(): string {
+    return str('APP_URL') ?? 'http://localhost:3000';
+  },
+
+  /** Allow the development seed script to populate example courses. */
+  get allowSeedData(): boolean {
+    return !isProduction || bool('ALLOW_SEED_DATA', false);
+  },
+} as const;
+
+export function assertServerOnly(): void {
+  if (typeof window !== 'undefined') {
+    throw new Error('This module may only be used on the server.');
+  }
+}

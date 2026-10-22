@@ -1,0 +1,439 @@
+/**
+ * Administrative flows: password recovery, index-number import, course
+ * management and the audit trail.
+ */
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  approveIndexNumber,
+  clearDatabase,
+  createAccount,
+  createTestDatabase,
+  registerTestStudent,
+  signIn,
+  signOut,
+} from './helpers';
+import { withOwner } from '@/server/db/client';
+import { hashToken } from '@/server/auth/session';
+import { createCourse, listCourses, listCatalogFilters } from '@/server/services/catalog';
+
+import { POST as registerRoute } from '@/app/api/auth/register/route';
+import { POST as loginRoute } from '@/app/api/auth/login/route';
+import { POST as forgotRoute } from '@/app/api/auth/password/forgot/route';
+import { POST as resetRoute } from '@/app/api/auth/password/reset/route';
+import { GET as meRoute } from '@/app/api/auth/me/route';
+import { POST as issueRoute } from '@/app/api/admin/password-resets/[id]/route';
+import { GET as resetListRoute } from '@/app/api/admin/password-resets/route';
+import { POST as importRoute } from '@/app/api/admin/approved-students/import/route';
+import { PATCH as settingsRoute } from '@/app/api/admin/settings/route';
+
+const PASSWORD = 'password123';
+const NEW_PASSWORD = 'brandnewpass9';
+
+function jsonRequest(url: string, body: unknown, method = 'POST'): Request {
+  return new Request(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function params(id: string): { params: Promise<{ id: string }> } {
+  return { params: Promise.resolve({ id }) };
+}
+
+describe('administrative flows', () => {
+  beforeAll(async () => {
+    await createTestDatabase();
+  });
+
+  beforeEach(async () => {
+    await clearDatabase();
+    signOut();
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Password recovery                                                       */
+  /* ---------------------------------------------------------------------- */
+
+  it('walks through the admin-assisted password reset and invalidates old sessions', async () => {
+    const student = await registerTestStudent({
+      indexNumber: 'CSC/2021/020',
+      password: PASSWORD,
+      displayName: 'Reset Student',
+    });
+    await createAccount({
+      indexNumber: 'ADMIN/002',
+      password: PASSWORD,
+      displayName: 'Admin Two',
+      role: 'admin',
+    });
+
+    // 1. The student is signed in on one device.
+    signOut();
+    await signIn('CSC/2021/020', PASSWORD);
+    const before = await (await meRoute()).json();
+    expect(before.user).not.toBeNull();
+
+    // 2. They ask for help from the sign-in page.
+    signOut();
+    const forgot = await forgotRoute(
+      jsonRequest('http://localhost/api/auth/password/forgot', {
+        indexNumber: 'CSC/2021/020',
+        reason: 'I changed phones and lost my password.',
+      }),
+    );
+    expect(forgot.status).toBe(200);
+
+    // 3. The administrator sees the request.
+    signOut();
+    await signIn('ADMIN/002', PASSWORD);
+    const list = await resetListRoute();
+    const listPayload = await list.json();
+    const request = listPayload.requests.find(
+      (row: { profileId: string }) => row.profileId === student.id,
+    );
+    expect(request).toBeTruthy();
+    expect(request.status).toBe('pending');
+
+    // 4. The administrator issues a one-time link.
+    const issued = await issueRoute(
+      jsonRequest(`http://localhost/api/admin/password-resets/${request.id}`, { action: 'issue' }),
+      params(request.id),
+    );
+    expect(issued.status).toBe(200);
+    const issuedPayload = await issued.json();
+    const token = issuedPayload.token as string;
+    expect(typeof token).toBe('string');
+    expect(token.length).toBeGreaterThan(20);
+
+    // 5. Only the hash is stored — never the token itself.
+    const stored = await withOwner(async (tx) => {
+      const result = await tx.query<{ token_hash: string }>(
+        'SELECT token_hash FROM public.password_reset_requests WHERE id = $1',
+        [request.id],
+      );
+      return result.rows[0].token_hash;
+    });
+    expect(stored).toBe(hashToken(token));
+    expect(stored).not.toBe(token);
+
+    // 6. The student redeems it.
+    signOut();
+    const reset = await resetRoute(
+      jsonRequest('http://localhost/api/auth/password/reset', {
+        token,
+        newPassword: NEW_PASSWORD,
+        confirmPassword: NEW_PASSWORD,
+      }),
+    );
+    expect(reset.status).toBe(200);
+
+    // 7. The old session is gone and the old password no longer works.
+    const after = await (await meRoute()).json();
+    expect(after.user).toBeNull();
+
+    const oldPassword = await loginRoute(
+      jsonRequest('http://localhost/api/auth/login', {
+        indexNumber: 'CSC/2021/020',
+        password: PASSWORD,
+      }),
+    );
+    expect(oldPassword.status).toBe(401);
+
+    // 8. The new password works.
+    signOut();
+    const newPassword = await loginRoute(
+      jsonRequest('http://localhost/api/auth/login', {
+        indexNumber: 'CSC/2021/020',
+        password: NEW_PASSWORD,
+      }),
+    );
+    expect(newPassword.status).toBe(200);
+  });
+
+  it('does not let a reset token be used twice', async () => {
+    await registerTestStudent({ indexNumber: 'CSC/2021/021', password: PASSWORD });
+    await createAccount({
+      indexNumber: 'ADMIN/003',
+      password: PASSWORD,
+      role: 'admin',
+    });
+
+    await forgotRoute(
+      jsonRequest('http://localhost/api/auth/password/forgot', {
+        indexNumber: 'CSC/2021/021',
+      }),
+    );
+
+    signOut();
+    await signIn('ADMIN/003', PASSWORD);
+    const list = await (await resetListRoute()).json();
+    const request = list.requests[0];
+
+    const issued = await issueRoute(
+      jsonRequest(`http://localhost/api/admin/password-resets/${request.id}`, { action: 'issue' }),
+      params(request.id),
+    );
+    const token = (await issued.json()).token as string;
+
+    signOut();
+    const first = await resetRoute(
+      jsonRequest('http://localhost/api/auth/password/reset', {
+        token,
+        newPassword: NEW_PASSWORD,
+        confirmPassword: NEW_PASSWORD,
+      }),
+    );
+    expect(first.status).toBe(200);
+
+    const second = await resetRoute(
+      jsonRequest('http://localhost/api/auth/password/reset', {
+        token,
+        newPassword: 'anotherpass9',
+        confirmPassword: 'anotherpass9',
+      }),
+    );
+    expect(second.status).toBe(400);
+  });
+
+  it('answers a reset request identically for an unknown index number', async () => {
+    const response = await forgotRoute(
+      jsonRequest('http://localhost/api/auth/password/forgot', {
+        indexNumber: 'CSC/2021/999',
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.ok).toBe(true);
+    expect(payload.message).toMatch(/if that index number/i);
+
+    // Nothing was recorded.
+    const count = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: string }>(
+        'SELECT count(*)::text FROM public.password_reset_requests',
+      );
+      return Number(result.rows[0].count);
+    });
+    expect(count).toBe(0);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Index-number import                                                     */
+  /* ---------------------------------------------------------------------- */
+
+  it('imports index numbers from a pasted list, skipping a header and duplicates', async () => {
+    await createAccount({ indexNumber: 'ADMIN/004', password: PASSWORD, role: 'admin' });
+    await signIn('ADMIN/004', PASSWORD);
+
+    const content = [
+      'index_number,full_name',
+      'CSC/2021/101, Ama Boateng',
+      'CSC/2021/102',
+      'not an index number',
+      'CSC/2021/101, Ama Boateng',
+    ].join('\n');
+
+    const response = await importRoute(
+      jsonRequest('http://localhost/api/admin/approved-students/import', { content }),
+    );
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.result.total).toBe(5);
+    expect(payload.result.added).toBe(2);
+    expect(payload.result.failed).toBe(1);
+    expect(payload.result.skipped).toBe(2);
+
+    // The imported numbers can now register.
+    signOut();
+    const registration = await registerRoute(
+      jsonRequest('http://localhost/api/auth/register', {
+        indexNumber: 'CSC/2021/101',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+      }),
+    );
+    expect(registration.status).toBe(201);
+  });
+
+  it('refuses an import from a student', async () => {
+    await registerTestStudent({ indexNumber: 'CSC/2021/030', password: PASSWORD });
+    await signIn('CSC/2021/030', PASSWORD);
+
+    const response = await importRoute(
+      jsonRequest('http://localhost/api/admin/approved-students/import', {
+        content: 'CSC/2021/999',
+      }),
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Course catalogue                                                        */
+  /* ---------------------------------------------------------------------- */
+
+  it('lets an administrator create a course and blocks students from doing so', async () => {
+    const adminAccount = await createAccount({
+      indexNumber: 'ADMIN/005',
+      password: PASSWORD,
+      role: 'admin',
+    });
+    await registerTestStudent({ indexNumber: 'CSC/2021/040', password: PASSWORD });
+
+    await signIn('ADMIN/005', PASSWORD);
+    const admin = await signIn('ADMIN/005', PASSWORD);
+    const created = await createCourse(admin, {
+      courseName: 'Operating Systems',
+      courseCode: 'CSC403',
+      academicYear: '2025/2026',
+      semester: 1,
+      description: 'Processes, memory and file systems.',
+      lecturerName: 'Dr. Example',
+    });
+    expect(created.courseName).toBe('Operating Systems');
+    expect(created.status).toBe('active');
+
+    const filters = await listCatalogFilters(admin);
+    expect(filters.academicYears).toContain('2025/2026');
+
+    signOut();
+    const student = await signIn('CSC/2021/040', PASSWORD);
+    await expect(
+      createCourse(student, {
+        courseName: 'Unauthorised course',
+        academicYear: '2025/2026',
+        semester: 1,
+      }),
+    ).rejects.toThrow();
+
+    // The student may still read the catalogue.
+    const courses = await listCourses(student);
+    expect(courses.map((course) => course.courseCode)).toContain('CSC403');
+    expect(adminAccount.id).toBeTruthy();
+  });
+
+  it('hides archived courses from the student catalogue', async () => {
+    await createAccount({
+      indexNumber: 'ADMIN/006',
+      password: PASSWORD,
+      role: 'admin',
+    });
+
+    const admin = await signIn('ADMIN/006', PASSWORD);
+    const course = await createCourse(admin, {
+      courseName: 'Retired Course',
+      courseCode: 'OLD100',
+      academicYear: '2024/2025',
+      semester: 1,
+    });
+    const courseId = course.id;
+
+    const { setCourseArchived } = await import('@/server/services/catalog');
+    await setCourseArchived(admin, courseId, true);
+
+    const adminView = await listCourses(admin, { includeArchived: true });
+    expect(adminView.find((course) => course.id === courseId)?.status).toBe('archived');
+
+    signOut();
+    await registerTestStudent({ indexNumber: 'CSC/2021/041', password: PASSWORD });
+    const student = await signIn('CSC/2021/041', PASSWORD);
+    const studentView = await listCourses(student);
+    expect(studentView.map((course) => course.id)).not.toContain(courseId);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Settings                                                                */
+  /* ---------------------------------------------------------------------- */
+
+  it('records a settings change in the audit log', async () => {
+    await createAccount({ indexNumber: 'ADMIN/007', password: PASSWORD, role: 'admin' });
+    await signIn('ADMIN/007', PASSWORD);
+
+    const response = await settingsRoute(
+      jsonRequest(
+        'http://localhost/api/admin/settings',
+        { key: 'allow_admin_self_approval', enabled: false },
+        'PATCH',
+      ),
+    );
+    expect(response.status).toBe(200);
+
+    const entries = await withOwner(async (tx) => {
+      const result = await tx.query<{ action: string; details: Record<string, unknown> }>(
+        `SELECT action, details FROM public.audit_logs
+          WHERE action = 'settings.updated'
+          ORDER BY created_at DESC LIMIT 1`,
+      );
+      return result.rows;
+    });
+    expect(entries).toHaveLength(1);
+
+    const value = await withOwner(async (tx) => {
+      const result = await tx.query<{ value: { enabled: boolean } }>(
+        `SELECT value FROM public.settings WHERE key = 'allow_admin_self_approval'`,
+      );
+      return result.rows[0].value;
+    });
+    expect(value.enabled).toBe(false);
+  });
+
+  it('does not let a course representative change settings', async () => {
+    const rep = await createAccount({
+      indexNumber: 'CSC/2021/050',
+      password: PASSWORD,
+      role: 'course_rep',
+    });
+    await signIn('CSC/2021/050', PASSWORD);
+
+    const response = await settingsRoute(
+      jsonRequest(
+        'http://localhost/api/admin/settings',
+        { key: 'cr_auto_publish', enabled: true },
+        'PATCH',
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(rep.id).toBeTruthy();
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Double-claim protection                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  it('allows exactly one account per approved index number under a race', async () => {
+    await approveIndexNumber('CSC/2021/060');
+
+    const attempts = await Promise.allSettled([
+      registerRoute(
+        jsonRequest('http://localhost/api/auth/register', {
+          indexNumber: 'CSC/2021/060',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+        }),
+      ),
+      registerRoute(
+        jsonRequest('http://localhost/api/auth/register', {
+          indexNumber: 'CSC/2021/060',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+        }),
+      ),
+    ]);
+
+    const statuses = attempts.map((attempt) =>
+      attempt.status === 'fulfilled' ? attempt.value.status : 500,
+    );
+    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 400)).toHaveLength(1);
+
+    const profiles = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: string }>(
+        `SELECT count(*)::text FROM public.profiles WHERE index_number = 'CSC/2021/060'`,
+      );
+      return Number(result.rows[0].count);
+    });
+    expect(profiles).toBe(1);
+  });
+});
