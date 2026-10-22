@@ -165,6 +165,11 @@ Create a Supabase project, then note the **direct** connection string
 Use a direct connection or a session-mode pooler. The application switches roles inside a
 transaction, which transaction-mode pooling does not support.
 
+On many projects the direct host (`db.<ref>.supabase.co`) resolves to IPv6 only. If the
+machine or network has no IPv6 route, use the session pooler instead:
+`postgresql://postgres.<ref>:PASSWORD@aws-0-<region>.pooler.supabase.com:5432/postgres`
+— port **5432**, never the transaction-mode port 6543.
+
 ### 2. Apply the schema
 
 ```bash

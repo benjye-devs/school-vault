@@ -25,6 +25,9 @@ export default async function DashboardPage() {
   const isAdmin = actor.role === 'admin';
   const isRep = actor.role === 'course_rep';
 
+  const roleName = roleLabel(actor.role).toLowerCase();
+  const roleArticle = /^[aeiou]/.test(roleName) ? 'an' : 'a';
+
   const submissions = isAdmin || isRep ? await listOwnSubmissions(actor) : [];
   const pending = submissions.filter((material) => material.status === 'pending').length;
 
@@ -36,7 +39,7 @@ export default async function DashboardPage() {
     <div className="space-y-8">
       <PageHeader
         title={`Welcome back, ${actor.displayName ?? actor.indexNumber}`}
-        description={`You are signed in as a ${roleLabel(actor.role).toLowerCase()}.`}
+        description={`You are signed in as ${roleArticle} ${roleName}.`}
         actions={
           isAdmin || isRep ? (
             <Link href="/upload" className="cv-btn cv-btn-primary">
