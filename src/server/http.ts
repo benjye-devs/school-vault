@@ -2,6 +2,7 @@
  * Small helpers shared by the API route handlers.
  */
 import { NextResponse } from 'next/server';
+import { isIP } from 'node:net';
 import { ZodError, type ZodType } from 'zod';
 import { isAppError } from '@/server/errors';
 
@@ -54,14 +55,62 @@ export async function parseBody<T>(
   return schema.parse(raw);
 }
 
+/**
+ * Forwarded headers are only meaningful when a proxy we control writes them.
+ * Vercel overwrites `x-forwarded-for` at the edge and exposes `VERCEL=1` at
+ * runtime. Self-hosted deployments must opt in explicitly, and their own proxy
+ * must strip client-supplied values before the request reaches the app.
+ */
+function forwardedHeadersAreTrusted(): boolean {
+  return process.env.VERCEL === '1' || process.env.TRUST_PROXY_HEADERS === 'true';
+}
+
 /** Best-effort client IP for rate limiting and the audit trail. */
 export function clientIp(request: Request): string | null {
+  if (!forwardedHeadersAreTrusted()) return null;
+
+  // Vercel keeps this header accurate even when another proxy sits in front of
+  // it, unlike `x-forwarded-for`, which such a proxy may overwrite.
+  if (process.env.VERCEL === '1') {
+    const edge = normaliseIp(request.headers.get('x-vercel-forwarded-for'));
+    if (edge) return edge;
+  }
+
+  // `x-real-ip` carries a single address written by the proxy.
+  const real = normaliseIp(request.headers.get('x-real-ip'));
+  if (real) return real;
+
+  // Otherwise walk `x-forwarded-for` from the right. Each proxy appends the
+  // address it saw, so the right-most valid entry is the one added by the
+  // closest trusted proxy; anything to its left may have been sent by the
+  // client and must not be trusted.
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+    const hops = forwarded.split(',');
+    for (let index = hops.length - 1; index >= 0; index -= 1) {
+      const ip = normaliseIp(hops[index]);
+      if (ip) return ip;
+    }
   }
-  return request.headers.get('x-real-ip') ?? null;
+
+  return null;
+}
+
+/** Strip an optional port and validate the remaining address. */
+function normaliseIp(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let value = raw.trim();
+
+  if (value.startsWith('[')) {
+    // Bracketed IPv6, optionally followed by a port: [2001:db8::1]:443
+    const end = value.indexOf(']');
+    if (end > 0) value = value.slice(1, end);
+  } else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(value)) {
+    // IPv4 with a port: 203.0.113.7:443
+    value = value.slice(0, value.lastIndexOf(':'));
+  }
+
+  return isIP(value) ? value : null;
 }
 
 export function userAgent(request: Request): string | null {

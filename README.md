@@ -115,7 +115,12 @@ help; an administrator issues a one-time link whose hash is stored with a 1-hour
 the student redeems it once. The raw token is shown to the administrator exactly once.
 
 **Rate limiting.** Sign-in, registration, uploads, requests and reset attempts are throttled
-using a database-backed counter, so the limit holds across serverless instances.
+using a database-backed counter, so the limit holds across serverless instances. On Vercel the
+client address is read from `x-vercel-forwarded-for` (which the edge overwrites and which
+survives an additional proxy), falling back to `x-real-ip` and then the right-most
+`x-forwarded-for` hop. On any other host forwarded headers are ignored — and every request is
+counted against a single `unknown` bucket — unless `TRUST_PROXY_HEADERS=true` is set and the
+proxy is known to replace them.
 
 ---
 
@@ -322,6 +327,9 @@ Use this before putting an instance in front of real students.
       registration route.
 - [ ] `ALLOW_SEED_DATA` is unset in production.
 - [ ] Rate limits are appropriate for your cohort size.
+- [ ] Forwarded headers are trustworthy: deploy on Vercel, or set `TRUST_PROXY_HEADERS=true`
+      only behind a proxy that overwrites `X-Forwarded-For` and `X-Real-IP`. Otherwise clients
+      can spoof the address used for rate limiting.
 - [ ] Backups are enabled on the Supabase project.
 - [ ] The activity log fills up as you moderate — if it stays empty, something is bypassing
       the service layer.

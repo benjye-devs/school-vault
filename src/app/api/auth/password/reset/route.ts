@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { redeemPasswordReset } from '@/server/services/auth';
-import { errorResponse, json, parseBody } from '@/server/http';
+import { clientIp, errorResponse, json, parseBody } from '@/server/http';
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit';
 
 const schema = z.object({
@@ -11,8 +11,9 @@ const schema = z.object({
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    const ip = clientIp(request);
     const limit = await rateLimit(
-      'reset-redeem',
+      `reset-redeem:${ip ?? 'unknown'}`,
       RATE_LIMITS.resetRedeem.limit,
       RATE_LIMITS.resetRedeem.windowSeconds,
     );
