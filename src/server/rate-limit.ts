@@ -66,10 +66,24 @@ export async function pruneRateLimits(): Promise<void> {
 }
 
 export const RATE_LIMITS = {
+  /**
+   * Per account. Deliberately tight: one account must not be brute-forced even
+   * if an attacker controls many addresses.
+   */
   login: { limit: 10, windowSeconds: 15 * 60 },
-  register: { limit: 5, windowSeconds: 60 * 60 },
-  resetRequest: { limit: 5, windowSeconds: 60 * 60 },
-  resetRedeem: { limit: 10, windowSeconds: 60 * 60 },
+  /**
+   * Per address. Deliberately generous: an entire class sits behind one campus
+   * NAT address, so a low cap here would lock everybody out at once.
+   */
+  loginIp: { limit: 300, windowSeconds: 15 * 60 },
+  /**
+   * Also per address. The approved index list is the real gate; limiting new
+   * accounts per address only has to stop mass scripts, not classmates sharing
+   * the campus connection.
+   */
+  register: { limit: 300, windowSeconds: 60 * 60 },
+  resetRequest: { limit: 60, windowSeconds: 60 * 60 },
+  resetRedeem: { limit: 60, windowSeconds: 60 * 60 },
   upload: { limit: 30, windowSeconds: 60 * 60 },
   request: { limit: 20, windowSeconds: 60 * 60 },
 } as const;

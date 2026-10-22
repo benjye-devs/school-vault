@@ -24,8 +24,8 @@ export async function POST(request: Request): Promise<Response> {
     );
     const perAddress = await rateLimit(
       `login:ip:${ip ?? 'unknown'}`,
-      RATE_LIMITS.login.limit * 3,
-      RATE_LIMITS.login.windowSeconds,
+      RATE_LIMITS.loginIp.limit,
+      RATE_LIMITS.loginIp.windowSeconds,
     );
 
     if (!perAccount.allowed || !perAddress.allowed) {

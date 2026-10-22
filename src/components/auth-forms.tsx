@@ -59,7 +59,8 @@ export function LoginForm() {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Sign in</h1>
       <p className="mt-1 text-sm text-muted">
-        Use the index number that was approved by your administrator.
+        Use the index number and password you chose when creating your account. First time
+        here? Register first — an approved index number on its own does not create an account.
       </p>
 
       <div className="mt-5 space-y-4">
