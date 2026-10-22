@@ -76,22 +76,31 @@ export async function addApprovedStudent(
     throw badRequest('That index number is not in a valid format.');
   }
 
-  const row = await withActor(actor.id, async (tx) => {
-    const result = await tx.query<ApprovedStudentRow>(
-      `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
-       VALUES ($1, $2, true, $3)
-       RETURNING id, index_number, full_name, approved, claimed_at, created_at,
-                 NULL::uuid AS registered_profile_id, NULL::text AS registered_name`,
-      [normalised, fullName?.trim() || null, actor.id],
-    );
-    await tx.query(
-      `SELECT public.write_audit('approved_student.added', 'approved_student', $1, $2, $3)`,
-      [result.rows[0].id, JSON.stringify({ indexNumber: normalised }), actor.id],
-    );
-    return result.rows[0];
-  });
+  try {
+    const row = await withActor(actor.id, async (tx) => {
+      const result = await tx.query<ApprovedStudentRow>(
+        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
+         VALUES ($1, $2, true, $3)
+         RETURNING id, index_number, full_name, approved, claimed_at, created_at,
+                   NULL::uuid AS registered_profile_id, NULL::text AS registered_name`,
+        [normalised, fullName?.trim() || null, actor.id],
+      );
+      await tx.query(
+        `SELECT public.write_audit('approved_student.added', 'approved_student', $1, $2, $3)`,
+        [result.rows[0].id, JSON.stringify({ indexNumber: normalised }), actor.id],
+      );
+      return result.rows[0];
+    });
 
-  return mapApprovedStudent(row);
+    return mapApprovedStudent(row);
+  } catch (error) {
+    // Unique violation: the number is already on the list. Tell the
+    // administrator instead of returning a generic server error.
+    if ((error as { code?: string } | null)?.code === '23505') {
+      throw conflict('That index number is already on the approved list.');
+    }
+    throw error;
+  }
 }
 
 export async function setApprovedStudentApproval(
