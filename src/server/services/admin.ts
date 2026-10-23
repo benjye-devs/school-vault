@@ -403,6 +403,66 @@ export async function setProfileRole(
   });
 }
 
+/**
+ * Delete an account.
+ *
+ * The approved index number survives, and is released so the holder can
+ * register again with a fresh password. Sessions, bookmarks, downloads and
+ * requests are removed by the foreign-key cascades; an account that uploaded
+ * materials is refused (deleting those files is a separate, deliberate action).
+ */
+export async function deleteProfile(actor: Actor, profileId: string): Promise<void> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can delete accounts.');
+  if (profileId === actor.id) throw badRequest('You cannot delete your own account.');
+
+  await withActor(actor.id, async (tx) => {
+    const found = await tx.query<{
+      index_number: string;
+      display_name: string | null;
+      role: Role;
+      approved_student_id: string | null;
+    }>(
+      `SELECT index_number, display_name, role, approved_student_id
+         FROM public.profiles
+        WHERE id = $1`,
+      [profileId],
+    );
+    const profile = found.rows[0];
+    if (!profile) throw notFound('That account could not be found.');
+
+    const uploaded = await tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM public.materials WHERE uploaded_by = $1',
+      [profileId],
+    );
+    if ((uploaded.rows[0]?.count ?? 0) > 0) {
+      throw badRequest(
+        'This account has uploaded materials. Delete those materials before deleting the account.',
+      );
+    }
+
+    if (profile.approved_student_id) {
+      await tx.query(
+        'UPDATE public.approved_students SET claimed_at = NULL WHERE id = $1',
+        [profile.approved_student_id],
+      );
+    }
+
+    await tx.query('DELETE FROM public.profiles WHERE id = $1', [profileId]);
+
+    await tx.query(
+      `SELECT public.write_audit('profile.deleted', 'profile', NULL, $1, $2)`,
+      [
+        JSON.stringify({
+          indexNumber: profile.index_number,
+          displayName: profile.display_name,
+          role: profile.role,
+        }),
+        actor.id,
+      ],
+    );
+  });
+}
+
 /* -------------------------------------------------------------------------- */
 /* Course representatives                                                       */
 /* -------------------------------------------------------------------------- */

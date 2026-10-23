@@ -172,7 +172,7 @@ describe('authentication', () => {
 
     expect(response.status).toBe(400);
     const payload = await response.json();
-    expect(payload.error).toMatch(/10 characters/i);
+    expect(payload.error).toMatch(/6 characters/i);
   });
 
   it('rejects a sign-in attempt for an unknown index number', async () => {

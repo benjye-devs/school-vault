@@ -12,7 +12,13 @@ import {
   PageHeader,
   StatusBadge,
 } from '@/components/ui';
-import { formatBytes, formatDateTime, roleLabel, semesterLabel } from '@/lib/format';
+import {
+  formatBytes,
+  formatDateTime,
+  roleLabel,
+  semesterLabel,
+  uploaderLabel,
+} from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -142,8 +148,8 @@ export default async function MaterialPage({
               </DetailRow>
               <DetailRow label="Size">{formatBytes(material.fileSize)}</DetailRow>
               <DetailRow label="Uploaded by">
-                {material.uploaderName ?? 'Unknown'}
-                {material.uploaderRole ? (
+                {uploaderLabel(material.uploaderName, material.uploaderRole)}
+                {material.uploaderRole && material.uploaderRole !== 'admin' ? (
                   <span className="text-muted"> ({roleLabel(material.uploaderRole)})</span>
                 ) : null}
               </DetailRow>

@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import { FileText, Download, Bookmark } from 'lucide-react';
 import type { Material } from '@/lib/types';
-import { formatBytes, formatDate, semesterLabel, fileTypeLabel } from '@/lib/format';
+import {
+  formatBytes,
+  formatDate,
+  semesterLabel,
+  fileTypeLabel,
+  uploaderLabel,
+} from '@/lib/format';
 import { Badge, StatusBadge } from '@/components/ui';
 
 export function MaterialCard({ material }: { material: Material }) {
@@ -83,7 +89,9 @@ export function MaterialRow({ material }: { material: Material }) {
       <td className="whitespace-nowrap text-muted">
         {semesterLabel(material.semester)} · {material.academicYear}
       </td>
-      <td className="whitespace-nowrap text-muted">{material.uploaderName ?? '—'}</td>
+      <td className="whitespace-nowrap text-muted">
+        {uploaderLabel(material.uploaderName, material.uploaderRole)}
+      </td>
       <td className="whitespace-nowrap text-muted">{formatDate(material.createdAt)}</td>
       <td className="whitespace-nowrap">
         <StatusBadge status={material.status} />

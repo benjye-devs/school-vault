@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { apiPost } from '@/lib/client';
+import { PasswordInput } from '@/components/password-input';
 
 export function ChangePasswordForm() {
   const [error, setError] = useState<string | null>(null);
@@ -54,13 +55,10 @@ export function ChangePasswordForm() {
           <label className="cv-label" htmlFor="currentPassword">
             Current password
           </label>
-          <input
+          <PasswordInput
             id="currentPassword"
             name="currentPassword"
-            type="password"
-            className="cv-input"
             autoComplete="current-password"
-            required
           />
         </div>
 
@@ -68,16 +66,13 @@ export function ChangePasswordForm() {
           <label className="cv-label" htmlFor="newPassword">
             New password
           </label>
-          <input
+          <PasswordInput
             id="newPassword"
             name="newPassword"
-            type="password"
-            className="cv-input"
             autoComplete="new-password"
-            required
           />
           <p className="mt-1 text-xs text-faint">
-            At least 10 characters, including a letter and a number.
+            At least 6 characters, including a letter and a number.
           </p>
         </div>
 

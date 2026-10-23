@@ -37,8 +37,8 @@ export async function verifyPassword(storedHash: string, password: string): Prom
 
 /** Minimum accepted password strength. */
 export function validatePasswordStrength(password: string): string | null {
-  if (typeof password !== 'string' || password.length < 10) {
-    return 'Your password must be at least 10 characters long.';
+  if (typeof password !== 'string' || password.length < 6) {
+    return 'Your password must be at least 6 characters long.';
   }
   if (password.length > 200) {
     return 'Your password must be 200 characters or fewer.';

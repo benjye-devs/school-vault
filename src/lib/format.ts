@@ -1,5 +1,18 @@
 /** Small formatting helpers used by the interface. */
 
+/**
+ * What a material's uploader should be called in the catalogue. Administrator
+ * uploads are shown as a role rather than a person, since the admin is acting
+ * on behalf of the class rather than as an individual contributor.
+ */
+export function uploaderLabel(
+  name: string | null | undefined,
+  role: string | null | undefined,
+): string {
+  if (role === 'admin') return 'Administrator';
+  return name ?? 'Unknown';
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
   const units = ['B', 'KB', 'MB', 'GB'];

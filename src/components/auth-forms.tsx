@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
 import { apiPost } from '@/lib/client';
+import { PasswordInput } from '@/components/password-input';
 
 function Message({ tone, children }: { tone: 'error' | 'success'; children: string }) {
   if (tone === 'error') {
@@ -85,13 +86,10 @@ export function LoginForm() {
           <label className="cv-label" htmlFor="password">
             Password
           </label>
-          <input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
-            className="cv-input"
             autoComplete="current-password"
-            required
           />
         </div>
 
@@ -177,16 +175,13 @@ export function RegisterForm() {
           <label className="cv-label" htmlFor="password">
             Password
           </label>
-          <input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
-            className="cv-input"
             autoComplete="new-password"
-            required
           />
           <p className="mt-1 text-xs text-faint">
-            At least 10 characters, including a letter and a number.
+            At least 6 characters, including a letter and a number.
           </p>
         </div>
 
@@ -194,13 +189,10 @@ export function RegisterForm() {
           <label className="cv-label" htmlFor="confirmPassword">
             Confirm password
           </label>
-          <input
+          <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
-            type="password"
-            className="cv-input"
             autoComplete="new-password"
-            required
           />
         </div>
 
@@ -336,17 +328,14 @@ export function ResetPasswordForm({ token }: { token: string }) {
           <label className="cv-label" htmlFor="newPassword">
             New password
           </label>
-          <input
+          <PasswordInput
             id="newPassword"
             name="newPassword"
-            type="password"
-            className="cv-input"
             autoComplete="new-password"
-            required
             autoFocus
           />
           <p className="mt-1 text-xs text-faint">
-            At least 10 characters, including a letter and a number.
+            At least 6 characters, including a letter and a number.
           </p>
         </div>
 
@@ -354,13 +343,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
           <label className="cv-label" htmlFor="confirmPassword">
             Confirm new password
           </label>
-          <input
+          <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
-            type="password"
-            className="cv-input"
             autoComplete="new-password"
-            required
           />
         </div>
 

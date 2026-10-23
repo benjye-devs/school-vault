@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { setAccountStatus, setProfileRole } from '@/server/services/admin';
+import { deleteProfile, setAccountStatus, setProfileRole } from '@/server/services/admin';
 import { errorResponse, json, parseBody } from '@/server/http';
 import { requireActor } from '@/server/auth/guards';
 
@@ -25,6 +25,20 @@ export async function PATCH(
     }
 
     return json({ ok: true, message: 'The account has been updated.' });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const actor = await requireActor();
+    const { id } = await context.params;
+    await deleteProfile(actor, id);
+    return json({ ok: true, message: 'The account has been deleted.' });
   } catch (error) {
     return errorResponse(error);
   }
