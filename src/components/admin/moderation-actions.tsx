@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiDelete, apiPost } from '@/lib/client';
 
-/** Approve or reject a pending submission. Administrators only. */
+/** Approve, reject or delete a material. Administrators moderate; a course
+ * representative can delete their own submission. */
 export function ModerationActions({
   materialId,
   canApprove,

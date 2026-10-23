@@ -377,13 +377,20 @@ export async function rejectMaterial(
 }
 
 export async function deleteMaterial(actor: Actor, materialId: string): Promise<void> {
-  if (actor.role !== 'admin') {
+  if (actor.role === 'student') {
     throw forbidden(
-      'Only an administrator can delete materials. Request a removal instead and an administrator will act on it.',
+      'Students cannot delete materials. Request a removal instead and a course representative or administrator will act on it.',
     );
   }
 
   const material = await getMaterial(actor, materialId);
+
+  // A representative may withdraw their own submission, but only while they
+  // still hold the assignment — checked here so a revoked representative
+  // cannot delete their way out of a course they no longer look after.
+  if (actor.role === 'course_rep' && material.uploadedBy !== actor.id) {
+    throw forbidden('You can only delete your own submissions.');
+  }
 
   await withActor(actor.id, async (tx) => {
     await tx.query(

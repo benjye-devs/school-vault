@@ -81,7 +81,10 @@ export async function PATCH(
   }
 }
 
-/** Deleting a material is reserved for administrators. */
+/**
+ * A material may be deleted by an administrator, or by the course
+ * representative who uploaded it.
+ */
 export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> },

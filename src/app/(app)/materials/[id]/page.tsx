@@ -19,6 +19,7 @@ import {
   semesterLabel,
   uploaderLabel,
 } from '@/lib/format';
+import { ModerationActions } from '@/components/admin/moderation-actions';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -164,6 +165,18 @@ export default async function MaterialPage({
               ) : null}
             </dl>
           </section>
+
+          {actor.role !== 'student' && (actor.role === 'admin' || isOwner) ? (
+            <section className="cv-card p-5">
+              <h2 className="text-sm font-semibold">Manage</h2>
+              <p className="mt-1 text-xs text-faint">
+                Deleting removes the stored file for everyone. This cannot be undone.
+              </p>
+              <div className="mt-3">
+                <ModerationActions materialId={material.id} canApprove={false} canDelete />
+              </div>
+            </section>
+          ) : null}
         </aside>
       </div>
     </div>

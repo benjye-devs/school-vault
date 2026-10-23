@@ -27,10 +27,11 @@ import { POST as approveRoute } from '@/app/api/materials/[id]/approve/route';
 import { POST as rejectRoute } from '@/app/api/materials/[id]/reject/route';
 import { GET as fileRoute } from '@/app/api/materials/[id]/file/route';
 import { POST as requestsRoute } from '@/app/api/requests/route';
-import { PATCH as profileRoute } from '@/app/api/admin/profiles/[id]/route';
+import { PATCH as profileRoute, DELETE as deleteProfileRoute } from '@/app/api/admin/profiles/[id]/route';
 import { POST as repsRoute } from '@/app/api/admin/representatives/route';
 import { DELETE as revokeRoute } from '@/app/api/admin/representatives/[id]/route';
 import { GET as repsListRoute } from '@/app/api/admin/representatives/route';
+import { DELETE as deleteMaterialRoute } from '@/app/api/materials/[id]/route';
 
 const PASSWORD = 'password123';
 
@@ -254,6 +255,63 @@ describe('permission matrix', () => {
       return result.rows[0].status;
     });
     expect(still).toBe('pending');
+  });
+
+  it('lets a representative delete their own submission but nobody else\'s', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Rep upload' }), pdfFile()),
+    );
+    expect(uploaded.status).toBe(201);
+    const repMaterialId = (await uploaded.json()).material.id as string;
+
+    // An administrator's upload, in a course the representative also looks after.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const adminUpload = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Admin upload' }), pdfFile()),
+    );
+    expect(adminUpload.status).toBe(201);
+    const adminMaterialId = (await adminUpload.json()).material.id as string;
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    // Somebody else's material is off limits. (Pending material is only visible
+    // to its uploader and administrators, so this reads as "not found" — either
+    // way the representative cannot touch it.)
+    const foreign = await deleteMaterialRoute(
+      new Request(`http://localhost/api/materials/${adminMaterialId}`, { method: 'DELETE' }),
+      params(adminMaterialId),
+    );
+    expect([403, 404]).toContain(foreign.status);
+
+    // Their own submission can be withdrawn.
+    const own = await deleteMaterialRoute(
+      new Request(`http://localhost/api/materials/${repMaterialId}`, { method: 'DELETE' }),
+      params(repMaterialId),
+    );
+    expect(own.status).toBe(200);
+
+    const remaining = await withOwner(async (tx) => {
+      const result = await tx.query<{ id: string }>('SELECT id FROM public.materials WHERE id = $1', [
+        repMaterialId,
+      ]);
+      return result.rowCount;
+    });
+    expect(remaining).toBe(0);
+
+    // A student still cannot delete anything.
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const asStudent = await deleteMaterialRoute(
+      new Request(`http://localhost/api/materials/${adminMaterialId}`, { method: 'DELETE' }),
+      params(adminMaterialId),
+    );
+    expect(asStudent.status).toBe(403);
   });
 
   it('does not let a representative promote themselves', async () => {
