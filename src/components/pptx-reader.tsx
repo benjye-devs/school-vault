@@ -154,7 +154,11 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
 
   return (
     <div ref={shellRef} className="flex flex-col bg-surface-2">
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/95 px-3 py-2 backdrop-blur">
+      <div
+        className={`sticky ${
+          fullscreen ? 'top-0' : 'top-16'
+        } z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/95 px-3 py-2 backdrop-blur`}
+      >
         <div className="flex items-center gap-1">
           <button
             type="button"

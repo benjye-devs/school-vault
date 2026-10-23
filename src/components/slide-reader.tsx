@@ -181,7 +181,7 @@ export function SlideReader({ materialId, title }: { materialId: string; title: 
 
   return (
     <div>
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/95 px-3 py-2 backdrop-blur">
+      <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/95 px-3 py-2 backdrop-blur">
         <button
           type="button"
           className="cv-btn cv-btn-secondary px-2 py-1"
