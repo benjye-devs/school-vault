@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Info } from 'lucide-react';
 import { requirePageUploader } from '@/server/auth/guards';
 import { listUploadableCourses } from '@/server/services/catalog';
+import { listTopicsForCourses } from '@/server/services/materials';
 import { env } from '@/lib/env';
 import { EmptyState, Notice, PageHeader } from '@/components/ui';
 import { UploadForm } from '@/components/upload-form';
@@ -12,6 +13,10 @@ export const metadata: Metadata = { title: 'Upload material' };
 export default async function UploadPage() {
   const actor = await requirePageUploader();
   const courses = await listUploadableCourses(actor);
+  const topicsByCourse = await listTopicsForCourses(
+    actor,
+    courses.map((course) => course.id),
+  );
 
   return (
     <div className="space-y-6">
@@ -45,6 +50,7 @@ export default async function UploadPage() {
               courseCode: course.courseCode,
               academicYear: course.academicYear,
               semester: course.semester,
+              topics: topicsByCourse[course.id] ?? [],
             }))}
             maxUploadMb={Math.floor(env.maxUploadBytes / (1024 * 1024))}
           />

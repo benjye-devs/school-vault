@@ -9,6 +9,7 @@ import { env } from '@/lib/env';
 const querySchema = z.object({
   q: z.string().optional(),
   courseId: z.string().optional(),
+  topic: z.string().optional(),
   semester: z.coerce.number().int().min(1).max(3).optional(),
   academicYear: z.string().optional(),
   fileType: z.string().optional(),

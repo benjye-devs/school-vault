@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BookOpen, Filter } from 'lucide-react';
+import { BookOpen, Filter, Folder } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { listCatalogFilters, listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader } from '@/components/ui';
@@ -135,7 +135,14 @@ export default async function CoursesPage({
                   className="cv-card flex flex-col gap-2 p-4 transition-colors hover:border-line-strong"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[15px] font-medium text-navy">{course.courseName}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                        <Folder size={16} />
+                      </span>
+                      <span className="truncate text-[15px] font-medium text-navy">
+                        {course.courseName}
+                      </span>
+                    </span>
                     {course.courseCode ? (
                       <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
                         {course.courseCode}

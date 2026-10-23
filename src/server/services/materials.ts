@@ -88,8 +88,7 @@ const SELECT_MATERIAL = `
     LEFT JOIN public.bookmarks b ON b.material_id = m.id AND b.student_id = $1
 `;
 
-function isUniqueViolation(error: unknown): boolean {
-  return (
+function isUniqueViolation(error: unknown): boolean {  return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
@@ -101,9 +100,14 @@ function isUniqueViolation(error: unknown): boolean {
 /* Queries                                                                      */
 /* -------------------------------------------------------------------------- */
 
+/** Sentinel used in the `topic` filter to mean "material with no topic". */
+export const UNFILED_TOPIC = '__unfiled__';
+
 export interface MaterialQuery {
   q?: string;
   courseId?: string;
+  /** The exact topic of a folder, or {@link UNFILED_TOPIC} for material with none. */
+  topic?: string;
   semester?: number;
   academicYear?: string;
   fileType?: string;
@@ -147,6 +151,12 @@ export async function listMaterials(
     conditions.push(`m.semester = ${push(query.semester)}`);
   }
   if (query.academicYear) conditions.push(`m.academic_year = ${push(query.academicYear)}`);
+  if (query.topic === UNFILED_TOPIC) {
+    conditions.push(`(m.topic IS NULL OR btrim(m.topic) = '')`);
+  } else if (query.topic) {
+    // Case-insensitive so that a folder gathers every near-identical spelling.
+    conditions.push(`lower(btrim(m.topic)) = lower(btrim(${push(query.topic)}))`);
+  }
   if (query.fileType) conditions.push(`m.file_type = ${push(query.fileType)}`);
   if (query.status) conditions.push(`m.status = ${push(query.status)}`);
   if (query.uploadedBy) conditions.push(`m.uploaded_by = ${push(query.uploadedBy)}`);
@@ -180,6 +190,91 @@ export async function listMaterials(
     pageSize,
     pageCount: Math.max(1, Math.ceil(total / pageSize)),
   };
+}
+
+export interface TopicFolder {
+  /** The stored topic text, or null for material that was never filed. */
+  topic: string | null;
+  count: number;
+}
+
+/**
+ * The topics used in one course, each acting as a folder.
+ *
+ * Counts follow the same visibility rules as the list itself, so a student's
+ * folder numbers only ever include approved material. Topics are compared
+ * case-insensitively so "SQL joins" and "sql joins" stay one folder.
+ */
+export async function listCourseTopics(actor: Actor, courseId: string): Promise<TopicFolder[]> {
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ topic: string | null; count: number | string }>(
+      `SELECT min(btrim(m.topic)) AS topic, count(*)::int AS count
+         FROM public.materials m
+        WHERE m.course_id = $1
+          AND m.topic IS NOT NULL
+          AND btrim(m.topic) <> ''
+        GROUP BY lower(btrim(m.topic))
+        ORDER BY lower(min(btrim(m.topic))) ASC`,
+      [courseId],
+    );
+    return result.rows;
+  });
+
+  const folders: TopicFolder[] = rows.map((row) => ({
+    topic: row.topic,
+    count: toNumber(row.count),
+  }));
+
+  // Anything without a topic still needs somewhere to live.
+  const unfiled = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ count: number | string }>(
+      `SELECT count(*)::int AS count
+         FROM public.materials m
+        WHERE m.course_id = $1
+          AND (m.topic IS NULL OR btrim(m.topic) = '')`,
+      [courseId],
+    );
+    return toNumber(result.rows[0]?.count ?? 0);
+  });
+
+  if (unfiled > 0) folders.push({ topic: null, count: unfiled });
+  return folders;
+}
+
+/**
+ * The topic names used across several courses at once, keyed by course id.
+ *
+ * The upload form uses this to offer a representative the folders that
+ * already exist for each course they can upload into, so a new upload joins
+ * an existing topic instead of accidentally spawning a near-duplicate one.
+ * Only named topics are returned; the "Unfiled" bucket is not a choice here.
+ */
+export async function listTopicsForCourses(
+  actor: Actor,
+  courseIds: string[],
+): Promise<Record<string, string[]>> {
+  if (courseIds.length === 0) return {};
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ course_id: string; topic: string }>(
+      `SELECT m.course_id, min(btrim(m.topic)) AS topic
+         FROM public.materials m
+        WHERE m.course_id = ANY($1::uuid[])
+          AND m.topic IS NOT NULL
+          AND btrim(m.topic) <> ''
+        GROUP BY m.course_id, lower(btrim(m.topic))
+        ORDER BY m.course_id, lower(min(btrim(m.topic))) ASC`,
+      [courseIds],
+    );
+    return result.rows;
+  });
+
+  const byCourse: Record<string, string[]> = {};
+  for (const id of courseIds) byCourse[id] = [];
+  for (const row of rows) {
+    (byCourse[row.course_id] ??= []).push(row.topic);
+  }
+  return byCourse;
 }
 
 export async function getMaterial(actor: Actor, materialId: string): Promise<Material> {

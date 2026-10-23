@@ -1,0 +1,7 @@
+﻿Browse courses as folders of topics
+
+A course is now a folder: opening one lists its topics as folders, and opening a topic shows only the slides filed under it. Material that was never given a topic collects in an Unfiled folder that always sorts last, and the folder list is ordered by most recent upload. A breadcrumb and a Back to topics link make the two levels easy to move between.
+
+The folders come from the existing topic field, grouped case-insensitively so near-duplicate spellings ("SQL joins" and "sql JOINS") stay one folder. listCourseTopics and listTopicsForCourses drive the folder list and the upload picker; listMaterials gained a topic filter with an __unfiled__ sentinel, exposed on /api/materials too. The upload form's Topic box became a folder picker: the chosen course's existing topics are offered as chips and in a datalist, while a new name can still be typed to create a folder.
+
+Covered by a test that uploads material across two spellings of one topic plus an unfiled item, checks the folders collapse correctly, that opening a folder returns only its slides, and that the unfiled sentinel works through both the service and the API.

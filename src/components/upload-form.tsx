@@ -10,6 +10,8 @@ interface CourseOption {
   courseCode: string | null;
   academicYear: string;
   semester: number;
+  /** Topic folders that already exist for this course. */
+  topics: string[];
 }
 
 const ACCEPT = '.pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png';
@@ -20,6 +22,7 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [courseId, setCourseId] = useState('');
 
   const years = useMemo(() => {
     const set = new Set<string>(courses.map((course) => course.academicYear));
@@ -28,6 +31,13 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
     set.add(`${current - 1}/${current}`);
     return [...set].sort().reverse();
   }, [courses]);
+
+  const selectedCourse = useMemo(
+    () => courses.find((course) => course.id === courseId),
+    [courses, courseId],
+  );
+  const topics = selectedCourse?.topics ?? [];
+  const topicListId = 'topic-options';
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,7 +93,14 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
             <label className="cv-label" htmlFor="courseId">
               Course
             </label>
-            <select id="courseId" name="courseId" className="cv-input" required defaultValue="">
+            <select
+              id="courseId"
+              name="courseId"
+              className="cv-input"
+              required
+              value={courseId}
+              onChange={(event) => setCourseId(event.target.value)}
+            >
               <option value="" disabled>
                 Choose a course…
               </option>
@@ -142,15 +159,61 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
 
           <div className="sm:col-span-2">
             <label className="cv-label" htmlFor="topic">
-              Topic <span className="font-normal text-faint">(optional)</span>
+              Topic folder <span className="font-normal text-faint">(optional)</span>
             </label>
             <input
               id="topic"
               name="topic"
               className="cv-input"
-              placeholder="e.g. Functional dependencies"
+              placeholder={
+                courseId
+                  ? topics.length > 0
+                    ? 'Pick an existing folder or type a new name'
+                    : 'e.g. Functional dependencies'
+                  : 'Choose a course first'
+              }
               maxLength={300}
+              list={topics.length > 0 ? topicListId : undefined}
+              autoComplete="off"
             />
+            {topics.length > 0 ? (
+              <datalist id={topicListId}>
+                {topics.map((topic) => (
+                  <option key={topic} value={topic} />
+                ))}
+              </datalist>
+            ) : null}
+            <p className="mt-1 text-xs text-faint">
+              {topics.length > 0 ? (
+                <>
+                  Material with the same topic groups into one folder on the course page. Pick one
+                  of these folders, or type a new name to create one:
+                </>
+              ) : (
+                'Material with the same topic groups into one folder on the course page.'
+              )}
+            </p>
+            {topics.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {topics.map((topic) => (
+                  <button
+                    key={topic}
+                    type="button"
+                    className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs text-navy transition-colors hover:border-line-strong hover:text-accent"
+                    onClick={() => {
+                      const input = document.getElementById('topic') as HTMLInputElement | null;
+                      if (input) {
+                        input.value = topic;
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                        input.focus();
+                      }
+                    }}
+                  >
+                    {topic}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           <div className="sm:col-span-2">

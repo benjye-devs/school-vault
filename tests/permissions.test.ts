@@ -19,7 +19,7 @@ import {
 } from './helpers';
 import { ROLE_NAV } from '@/lib/navigation';
 import { withActor, withOwner } from '@/server/db/client';
-import { listMaterials, getMaterial } from '@/server/services/materials';
+import { listMaterials, getMaterial, listCourseTopics, listTopicsForCourses, UNFILED_TOPIC } from '@/server/services/materials';
 import type { Actor } from '@/lib/types';
 
 import { POST as uploadRoute, GET as listRoute } from '@/app/api/materials/route';
@@ -531,6 +531,89 @@ describe('permission matrix', () => {
     expect(response.status).toBe(200);
     const payload = await response.json();
     expect(payload.items).toHaveLength(0);
+  });
+
+  it('groups a course into topic folders and filters material by folder', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    // Two uploads share a topic (differing only in case and spacing), one is
+    // filed elsewhere, and one is left unfiled.
+    const shared = await uploadRoute(
+      uploadRequest(
+        uploadFields(f.courseA, { title: 'Joins I', topic: 'SQL joins' }),
+        pdfFile(),
+      ),
+    );
+    const sameFolder = await uploadRoute(
+      uploadRequest(
+        uploadFields(f.courseA, { title: 'Joins II', topic: '  sql JOINS ' }),
+        pdfFile(),
+      ),
+    );
+    const other = await uploadRoute(
+      uploadRequest(
+        uploadFields(f.courseA, { title: 'Keys', topic: 'Keys and constraints' }),
+        pdfFile(),
+      ),
+    );
+    const unfiled = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Loose notes', topic: '' }), pdfFile()),
+    );
+    expect(
+      [shared, sameFolder, other, unfiled].every((response) => response.status === 201),
+    ).toBe(true);
+
+    // Approve them so an ordinary student can see the folders too.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    for (const response of [shared, sameFolder, other, unfiled]) {
+      const materialId = (await response.json()).material.id as string;
+      await approveRoute(
+        jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+        params(materialId),
+      );
+    }
+
+    // The folder list collapses the near-duplicate spellings.
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const folders = await listCourseTopics(f.student, f.courseA);
+    const named = folders.filter((folder) => folder.topic !== null);
+    expect(named).toHaveLength(2);
+    expect(named.find((folder) => folder.topic === 'Keys and constraints')?.count).toBe(1);
+    // Whichever spelling won, both rows landed in the same folder.
+    const joins = named.find((folder) => /joins/i.test(folder.topic ?? ''));
+    expect(joins?.count).toBe(2);
+    expect(folders.at(-1)?.topic).toBeNull();
+    expect(folders.at(-1)?.count).toBe(1);
+
+    // Opening a folder returns only that topic's slides.
+    const inJoins = await listMaterials(f.student, { courseId: f.courseA, topic: 'SQL JOINS' });
+    expect(inJoins.items.map((item) => item.title).sort()).toEqual(['Joins I', 'Joins II']);
+
+    // The unfiled folder collects material that was never filed.
+    const noTopic = await listMaterials(f.student, {
+      courseId: f.courseA,
+      topic: UNFILED_TOPIC,
+    });
+    expect(noTopic.items.map((item) => item.title)).toEqual(['Loose notes']);
+
+    // The API exposes the same filter.
+    const response = await listRoute(
+      new Request(`http://localhost/api/materials?courseId=${f.courseA}&topic=${UNFILED_TOPIC}`),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).items.map((item: { title: string }) => item.title)).toEqual([
+      'Loose notes',
+    ]);
+
+    // The upload picker is offered the folders that already exist.
+    const topicsByCourse = await listTopicsForCourses(f.student, [f.courseA, f.courseB]);
+    expect(topicsByCourse[f.courseA]).toContain('Keys and constraints');
+    expect(topicsByCourse[f.courseB]).toEqual([]);
   });
 
   /* ---------------------------------------------------------------------- */
