@@ -27,15 +27,26 @@ import { SlideReader } from './slide-reader';
  */
 export function PptxReader({ materialId, title }: { materialId: string; title: string }) {
   const shellRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PptxViewer | null>(null);
 
   const [view, setView] = useState<'slides' | 'text'>('slides');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [slide, setSlide] = useState(1);
+  const [slide, setSlideState] = useState(1);
   const [count, setCount] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+
+  // The viewer's own `onSlideChange` reports the slide with the largest visible
+  // area. On a wide screen two short slides can both be fully visible, so that
+  // report ties and it can name the slide below the one being read. Navigation
+  // therefore follows the slide under the toolbar, measured from the DOM.
+  const slideRef = useRef(1);
+  const setSlide = useCallback((value: number) => {
+    slideRef.current = value;
+    setSlideState(value);
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -75,7 +86,6 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
             initialSlides: 3,
             showSlideLabels: true,
           },
-          onSlideChange: (index) => setSlide(index + 1),
         });
 
         if (cancelled) {
@@ -114,12 +124,86 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
-  const go = useCallback((delta: number) => {
+  // Keep the counter on the slide under the toolbar. The full-screen shell is
+  // its own scroll container, so listen there as well as on the page.
+  const updateActiveSlide = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const frames = container.querySelectorAll<HTMLElement>('[data-slide-index]');
+    if (!frames.length) return;
+
+    const threshold = (toolbarRef.current?.getBoundingClientRect().bottom ?? 0) + 4;
+    let active = Number(frames[frames.length - 1].dataset.slideIndex ?? 0);
+    for (const frame of frames) {
+      if (frame.getBoundingClientRect().bottom > threshold) {
+        active = Number(frame.dataset.slideIndex ?? 0);
+        break;
+      }
+    }
+    setSlide(active + 1);
+  }, [setSlide]);
+
+  useEffect(() => {
+    let frame = 0;
+    function onScroll() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateActiveSlide);
+    }
+
+    const shell = shellRef.current;
+    window.addEventListener('scroll', onScroll, { passive: true });
+    shell?.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', onScroll);
+      shell?.removeEventListener('scroll', onScroll);
+    };
+  }, [updateActiveSlide]);
+
+  // Slides mount lazily, so measure again once drawing starts and when the
+  // text view hands the slides back.
+  useEffect(() => {
+    if (status !== 'ready' || view !== 'slides') return;
+    const frame = requestAnimationFrame(updateActiveSlide);
+    return () => cancelAnimationFrame(frame);
+  }, [status, view, updateActiveSlide]);
+
+  // The page itself cannot scroll while an element is full screen, so the
+  // full-screen shell becomes the scroll container. Once the slides have been
+  // laid out for the larger screen, jump to the slide that was being read.
+  const hadFullscreen = useRef(false);
+  useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer || viewer.slideCount === 0) return;
-    const next = Math.min(Math.max(viewer.currentSlideIndex + delta, 0), viewer.slideCount - 1);
-    void viewer.goToSlide(next, { behavior: 'smooth', block: 'start' });
-  }, []);
+    if (!viewer) return;
+
+    if (fullscreen) {
+      hadFullscreen.current = true;
+      const target = slideRef.current - 1;
+      const timer = window.setTimeout(() => {
+        void viewer.goToSlide(target, { block: 'start' });
+      }, 350);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!hadFullscreen.current) return;
+    hadFullscreen.current = false;
+    const target = slideRef.current - 1;
+    const timer = window.setTimeout(() => {
+      void viewer.goToSlide(target, { block: 'start' });
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [fullscreen]);
+
+  const go = useCallback(
+    (delta: number) => {
+      const viewer = viewerRef.current;
+      if (!viewer || viewer.slideCount === 0) return;
+      const next = Math.min(Math.max(slideRef.current + delta, 1), viewer.slideCount);
+      setSlide(next);
+      void viewer.goToSlide(next - 1, { behavior: 'smooth', block: 'start' });
+    },
+    [setSlide],
+  );
 
   // Arrow keys move through the deck, except while typing in a field.
   useEffect(() => {
@@ -153,8 +237,12 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
   const ready = status === 'ready';
 
   return (
-    <div ref={shellRef} className="flex flex-col bg-surface-2">
+    <div
+      ref={shellRef}
+      className={`flex flex-col bg-surface-2 ${fullscreen ? 'overflow-y-auto' : ''}`}
+    >
       <div
+        ref={toolbarRef}
         className={`sticky ${
           fullscreen ? 'top-0' : 'top-16'
         } z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/95 px-3 py-2 backdrop-blur`}
