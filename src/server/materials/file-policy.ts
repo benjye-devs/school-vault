@@ -10,8 +10,6 @@ import { badRequest } from '@/server/errors';
 export interface AllowedFormat {
   extension: string;
   mimeTypes: string[];
-  /** `true` when a browser can display the file inline. */
-  previewable: boolean;
   label: string;
 }
 
@@ -19,13 +17,11 @@ export const ALLOWED_FORMATS: AllowedFormat[] = [
   {
     extension: 'pdf',
     mimeTypes: ['application/pdf'],
-    previewable: true,
     label: 'PDF document',
   },
   {
     extension: 'ppt',
     mimeTypes: ['application/vnd.ms-powerpoint'],
-    previewable: false,
     label: 'PowerPoint presentation (97-2003)',
   },
   {
@@ -35,13 +31,11 @@ export const ALLOWED_FORMATS: AllowedFormat[] = [
       'application/zip',
       'application/octet-stream',
     ],
-    previewable: false,
     label: 'PowerPoint presentation (2007+)',
   },
   {
     extension: 'doc',
     mimeTypes: ['application/msword'],
-    previewable: false,
     label: 'Word document (97-2003)',
   },
   {
@@ -51,25 +45,21 @@ export const ALLOWED_FORMATS: AllowedFormat[] = [
       'application/zip',
       'application/octet-stream',
     ],
-    previewable: false,
     label: 'Word document (2007+)',
   },
   {
     extension: 'jpg',
     mimeTypes: ['image/jpeg'],
-    previewable: true,
     label: 'JPEG image',
   },
   {
     extension: 'jpeg',
     mimeTypes: ['image/jpeg'],
-    previewable: true,
     label: 'JPEG image',
   },
   {
     extension: 'png',
     mimeTypes: ['image/png'],
-    previewable: true,
     label: 'PNG image',
   },
 ];
@@ -121,7 +111,6 @@ export interface ValidatedUpload {
   extension: string;
   contentType: string;
   size: number;
-  previewable: boolean;
   originalFilename: string;
 }
 
@@ -180,14 +169,8 @@ export function validateUpload(file: {
     extension,
     contentType: canonicalMime(extension),
     size: file.size,
-    previewable: format.previewable,
     originalFilename,
   };
-}
-
-export function isPreviewable(fileType: string): boolean {
-  const extension = fileType.split('/').pop() ?? '';
-  return findFormat(extension)?.previewable ?? false;
 }
 
 /** How a material can be read in the browser. */
