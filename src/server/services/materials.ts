@@ -695,7 +695,8 @@ export async function recordMaterialView(actor: Actor, materialId: string): Prom
  * Authorise access to the stored file.
  *
  * Row-level security already hides pending and rejected material from
- * students; this function additionally records the download and the view.
+ * students; this function additionally records the interaction. Opening a file
+ * to read it counts as a view; only an actual download is counted as one.
  */
 export async function authoriseFileAccess(
   actor: Actor,
@@ -705,10 +706,12 @@ export async function authoriseFileAccess(
   const material = await authoriseMaterialRead(actor, materialId);
 
   await withActor(actor.id, async (tx) => {
-    await tx.query(
-      `INSERT INTO public.download_events (student_id, material_id) VALUES ($1, $2)`,
-      [actor.id, materialId],
-    );
+    if (disposition === 'attachment') {
+      await tx.query(
+        `INSERT INTO public.download_events (student_id, material_id) VALUES ($1, $2)`,
+        [actor.id, materialId],
+      );
+    }
     await tx.query(
       `INSERT INTO public.material_views (profile_id, material_id, viewed_at, view_count)
        VALUES ($1, $2, now(), 1)

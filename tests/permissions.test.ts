@@ -545,12 +545,37 @@ describe('permission matrix', () => {
     const inlineBytes = Buffer.from(await inline.arrayBuffer());
     expect(inlineBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
 
+    // Reading in the page is a view, not a download.
+    const afterRead = await withOwner(async (tx) => {
+      const views = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM public.material_views WHERE material_id = $1',
+        [materialId],
+      );
+      const downloads = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM public.download_events WHERE material_id = $1',
+        [materialId],
+      );
+      return { views: Number(views.rows[0].count), downloads: Number(downloads.rows[0].count) };
+    });
+    expect(afterRead.views).toBeGreaterThan(0);
+    expect(afterRead.downloads).toBe(0);
+
     const download = await fileRoute(
       new Request(`http://localhost/api/materials/${materialId}/file?disposition=attachment`),
       params(materialId),
     );
     expect(download.status).toBe(200);
     expect(download.headers.get('content-disposition') ?? '').toContain('attachment');
+
+    // Only the explicit download is counted as one.
+    const afterDownload = await withOwner(async (tx) => {
+      const downloads = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM public.download_events WHERE material_id = $1',
+        [materialId],
+      );
+      return Number(downloads.rows[0].count);
+    });
+    expect(afterDownload).toBe(1);
   });
 
   it('shows only approved material in the browse endpoint', async () => {

@@ -4,11 +4,13 @@ import type { Actor } from '@/lib/types';
 import { roleLabel } from '@/lib/format';
 import { MobileNav } from '@/components/mobile-nav';
 import { SignOutButton } from '@/components/sign-out-button';
+import { BackButton } from '@/components/back-button';
 
 export function SiteHeader({ actor }: { actor: Actor | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:px-6">
+        {actor ? <BackButton /> : null}
         <Link href={actor ? '/dashboard' : '/login'} className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-navy text-white">
             <Library size={17} />

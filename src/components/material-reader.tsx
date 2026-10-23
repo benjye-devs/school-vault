@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Maximize2, Minimize2 } from 'lucide-react';
+import { PptxReader } from './pptx-reader';
 import { SlideReader } from './slide-reader';
 
 export type ReaderKind = 'pdf' | 'image' | 'slides' | 'document';
@@ -10,7 +11,8 @@ export type ReaderKind = 'pdf' | 'image' | 'slides' | 'document';
  * Read a material inside the page, without downloading it.
  *
  * PDFs and pictures are shown by the browser itself from the authorised file
- * route; presentations and documents are shown by {@link SlideReader}.
+ * route; presentations are drawn with their real layout by {@link PptxReader};
+ * word-processing documents are shown as text by {@link SlideReader}.
  */
 export function MaterialReader({
   materialId,
@@ -42,7 +44,11 @@ export function MaterialReader({
     await frameRef.current?.requestFullscreen?.();
   }
 
-  if (kind === 'slides' || kind === 'document') {
+  if (kind === 'slides') {
+    return <PptxReader materialId={materialId} title={title} />;
+  }
+
+  if (kind === 'document') {
     return <SlideReader materialId={materialId} title={title} />;
   }
 
