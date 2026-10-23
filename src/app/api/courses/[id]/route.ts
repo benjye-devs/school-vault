@@ -66,13 +66,21 @@ export async function DELETE(
     const actor = await requireActor();
     const { id } = await context.params;
 
+    // The request may or may not carry a body; read it defensively so that a
+    // bare DELETE from a script is treated as "do not force".
     let force = false;
+    let raw = '';
     try {
-      const body = await parseBody(request, deleteSchema);
-      force = body.force === true;
+      raw = await request.text();
     } catch {
-      // A bare DELETE with no body is fine; it simply does not force.
-      force = false;
+      raw = '';
+    }
+    if (raw.trim().length > 0) {
+      try {
+        force = deleteSchema.parse(JSON.parse(raw)).force === true;
+      } catch {
+        force = false;
+      }
     }
 
     await deleteCourse(actor, id, { force });
