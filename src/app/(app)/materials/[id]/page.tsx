@@ -124,7 +124,7 @@ export default async function MaterialPage({
           ) : null}
 
           {canRead && kind ? (
-            <section className="cv-card overflow-hidden">
+            <section className="cv-card overflow-clip">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
                   <BookOpen size={16} className="text-muted" />
