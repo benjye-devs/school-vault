@@ -583,13 +583,28 @@ export async function updateMaterial(
     return material;
   }
 
-  // A representative's edit sends the material back for review.
-  const resetsStatus = actor.role !== 'admin';
+  // A representative's edit sends the material back for review — but only when
+  // the content actually changed. Moving a slide between topic folders is
+  // housekeeping, and it would be unreasonable to hide an approved slide from
+  // students just because it was re-filed.
+  const contentChanged =
+    validated !== null ||
+    input.title !== undefined ||
+    input.description !== undefined ||
+    input.lecturerName !== undefined ||
+    input.academicYear !== undefined ||
+    input.semester !== undefined;
+  const resetsStatus = actor.role !== 'admin' && contentChanged;
   if (resetsStatus) {
     updates.push(`status = ${push('pending' as MaterialStatus)}`);
     updates.push(`moderation_feedback = ${push(null)}`);
-    updates.push(`approved_by = ${push(null)}`);
-    updates.push(`approved_at = ${push(null)}`);
+    // The database guard lets a representative move their own material back to
+    // pending, but reserves the approval columns themselves for administrators.
+    // They are left alone here and overwritten when the material is re-approved.
+    if (actor.role === 'admin') {
+      updates.push(`approved_by = ${push(null)}`);
+      updates.push(`approved_at = ${push(null)}`);
+    }
   }
 
   if (validated && newStoragePath) {
@@ -605,6 +620,12 @@ export async function updateMaterial(
           materialId,
           JSON.stringify({
             replacedFile: Boolean(validated),
+            topic:
+              input.topic === undefined
+                ? undefined
+                : input.topic?.trim()
+                  ? input.topic.trim()
+                  : null,
             statusReset: resetsStatus,
             previousStatus: material.status,
           }),

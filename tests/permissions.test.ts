@@ -32,7 +32,7 @@ import { PATCH as profileRoute, DELETE as deleteProfileRoute } from '@/app/api/a
 import { POST as repsRoute } from '@/app/api/admin/representatives/route';
 import { DELETE as revokeRoute } from '@/app/api/admin/representatives/[id]/route';
 import { GET as repsListRoute } from '@/app/api/admin/representatives/route';
-import { DELETE as deleteMaterialRoute } from '@/app/api/materials/[id]/route';
+import { DELETE as deleteMaterialRoute, PATCH as patchMaterialRoute } from '@/app/api/materials/[id]/route';
 
 const PASSWORD = 'password123';
 
@@ -641,6 +641,118 @@ describe('permission matrix', () => {
     const topicsByCourse = await listTopicsForCourses(f.student, [f.courseA, f.courseB]);
     expect(topicsByCourse[f.courseA]).toContain('Keys and constraints');
     expect(topicsByCourse[f.courseB]).toEqual([]);
+  });
+
+  it('lets an administrator re-file a material between topic folders', async () => {
+    const f = await fixture();
+
+    // A representative uploads something with no topic, then it is approved.
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Stray handout', topic: '' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+
+    // It starts in Unfiled.
+    const before = await listMaterials(f.admin, { courseId: f.courseA, topic: UNFILED_TOPIC });
+    expect(before.items.map((item) => item.title)).toContain('Stray handout');
+
+    // The administrator files it under a topic.
+    const filed = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { topic: 'Week 2' }, 'PATCH'),
+      params(materialId),
+    );
+    expect(filed.status).toBe(200);
+    expect((await filed.json()).material.topic).toBe('Week 2');
+
+    // It now lives in that folder, not in Unfiled.
+    const inFolder = await listMaterials(f.admin, { courseId: f.courseA, topic: 'week 2' });
+    expect(inFolder.items.map((item) => item.title)).toEqual(['Stray handout']);
+    const nowUnfiled = await listMaterials(f.admin, { courseId: f.courseA, topic: UNFILED_TOPIC });
+    expect(nowUnfiled.items).toHaveLength(0);
+
+    // Re-filing back to nothing returns it to Unfiled.
+    await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { topic: null }, 'PATCH'),
+      params(materialId),
+    );
+    const backToUnfiled = await listMaterials(f.admin, { courseId: f.courseA, topic: UNFILED_TOPIC });
+    expect(backToUnfiled.items.map((item) => item.title)).toEqual(['Stray handout']);
+
+    // A student may not re-file anything.
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const denied = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { topic: 'Hijacked' }, 'PATCH'),
+      params(materialId),
+    );
+    expect(denied.status).toBe(403);
+  });
+
+  it('keeps an approved slide visible when a representative only re-files it', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Own slides', topic: 'Draft topic' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+
+    // The owning representative moves it to another folder — it stays approved.
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const refiled = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { topic: 'Final topic' }, 'PATCH'),
+      params(materialId),
+    );
+    expect(refiled.status).toBe(200);
+    expect((await refiled.json()).material.status).toBe('approved');
+
+    // But changing the content does send it back for review.
+    const edited = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { title: 'Own slides v2' }, 'PATCH'),
+      params(materialId),
+    );
+    expect(edited.status).toBe(200);
+    expect((await edited.json()).material.status).toBe('pending');
+
+    // A representative may not re-file somebody else's material. The admin
+    // approves their own upload first, so the representative can see it and the
+    // refusal is the ownership check, not a visibility one.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const foreignUpload = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Admin slides' }), pdfFile()),
+    );
+    const foreignId = (await foreignUpload.json()).material.id as string;
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${foreignId}/approve`, {}),
+      params(foreignId),
+    );
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const notMine = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${foreignId}`, { topic: 'Hijacked' }, 'PATCH'),
+      params(foreignId),
+    );
+    expect(notMine.status).toBe(403);
   });
 
   /* ---------------------------------------------------------------------- */

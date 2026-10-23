@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Download, Eye, FileText } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
-import { getMaterial } from '@/server/services/materials';
+import { getMaterial, listCourseTopics } from '@/server/services/materials';
 import { isPreviewable } from '@/server/materials/file-policy';
 import {
   Badge,
@@ -20,6 +20,7 @@ import {
   uploaderLabel,
 } from '@/lib/format';
 import { ModerationActions } from '@/components/admin/moderation-actions';
+import { TopicEditor } from '@/components/topic-editor';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -40,6 +41,14 @@ export default async function MaterialPage({
 
   const canPreview = isPreviewable(material.fileType) && material.status === 'approved';
   const isOwner = material.uploadedBy === actor.id;
+  // The server allows an administrator to edit anything, and a course
+  // representative to edit their own upload. Students edit nothing.
+  const canManage = actor.role === 'admin' || (actor.role === 'course_rep' && isOwner);
+  const courseTopics = canManage
+    ? (await listCourseTopics(actor, material.courseId))
+        .map((folder) => folder.topic)
+        .filter((topic): topic is string => topic !== null)
+    : [];
 
   return (
     <div className="space-y-6">
@@ -138,7 +147,13 @@ export default async function MaterialPage({
                   {material.courseName}
                 </Link>
               </DetailRow>
-              {material.topic ? <DetailRow label="Topic">{material.topic}</DetailRow> : null}
+              <DetailRow label="Topic">
+                {material.topic ? (
+                  material.topic
+                ) : (
+                  <span className="text-faint">Unfiled — not in a topic folder</span>
+                )}
+              </DetailRow>
               {material.lecturerName ? (
                 <DetailRow label="Lecturer">{material.lecturerName}</DetailRow>
               ) : null}
@@ -166,13 +181,18 @@ export default async function MaterialPage({
             </dl>
           </section>
 
-          {actor.role !== 'student' && (actor.role === 'admin' || isOwner) ? (
+          {canManage ? (
             <section className="cv-card p-5">
               <h2 className="text-sm font-semibold">Manage</h2>
               <p className="mt-1 text-xs text-faint">
                 Deleting removes the stored file for everyone. This cannot be undone.
               </p>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-col gap-3">
+                <TopicEditor
+                  materialId={material.id}
+                  currentTopic={material.topic}
+                  courseTopics={courseTopics}
+                />
                 <ModerationActions materialId={material.id} canApprove={false} canDelete />
               </div>
             </section>
