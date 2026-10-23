@@ -190,6 +190,28 @@ export function isPreviewable(fileType: string): boolean {
   return findFormat(extension)?.previewable ?? false;
 }
 
+/** How a material can be read in the browser. */
+export type PreviewKind = 'pdf' | 'image' | 'slides' | 'document';
+
+/**
+ * Choose the reader for a stored file.
+ *
+ * Takes the original filename rather than the MIME type: Office MIME types end
+ * in `.presentation` or `.document`, so the extension cannot be recovered from
+ * them. PDFs and pictures render natively; presentations and word-processing
+ * files are unpacked by `readOfficeOutline` and shown as text and pictures.
+ * Everything else (legacy `.ppt` / `.doc`, which are binary rather than zipped
+ * XML) has no reader and must be downloaded.
+ */
+export function previewKind(filename: string): PreviewKind | null {
+  const extension = filename.split('.').pop()?.toLowerCase() ?? '';
+  if (extension === 'pdf') return 'pdf';
+  if (extension === 'jpg' || extension === 'jpeg' || extension === 'png') return 'image';
+  if (extension === 'pptx') return 'slides';
+  if (extension === 'docx') return 'document';
+  return null;
+}
+
 export function fileExtensionLabel(filename: string): string {
   const extension = filename.split('.').pop()?.toLowerCase() ?? '';
   return extension.toUpperCase();

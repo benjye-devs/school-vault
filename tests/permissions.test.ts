@@ -33,6 +33,9 @@ import { POST as repsRoute } from '@/app/api/admin/representatives/route';
 import { DELETE as revokeRoute } from '@/app/api/admin/representatives/[id]/route';
 import { GET as repsListRoute } from '@/app/api/admin/representatives/route';
 import { DELETE as deleteMaterialRoute, PATCH as patchMaterialRoute } from '@/app/api/materials/[id]/route';
+import { GET as slidesRoute } from '@/app/api/materials/[id]/slides/route';
+import { GET as slideMediaRoute } from '@/app/api/materials/[id]/slide-media/route';
+import { pptxBuffer } from './office';
 
 const PASSWORD = 'password123';
 
@@ -64,6 +67,13 @@ function uploadFields(courseId: string, extra: Record<string, string> = {}): Rec
     semester: '1',
     ...extra,
   };
+}
+
+/** A presentation that passes the upload checks and can be unpacked by the reader. */
+function pptxFile(name = 'week-1.pptx'): File {
+  return new File([new Uint8Array(pptxBuffer())], name, {
+    type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  });
 }
 
 interface Fixture {
@@ -753,6 +763,140 @@ describe('permission matrix', () => {
       params(foreignId),
     );
     expect(notMine.status).toBe(403);
+  });
+
+  it('lets a student read a presentation online without downloading it', async () => {
+    const f = await fixture();
+
+    // A representative uploads a deck; it starts pending.
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Week 1 deck' }), pptxFile()),
+    );
+    expect(uploaded.status).toBe(201);
+    const materialId = (await uploaded.json()).material.id as string;
+
+    // A student cannot read it before approval.
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const hidden = await slidesRoute(
+      new Request(`http://localhost/api/materials/${materialId}/slides`),
+      params(materialId),
+    );
+    expect(hidden.status).toBe(404);
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+
+    // Now the student can read the text and pictures in the page.
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const response = await slidesRoute(
+      new Request(`http://localhost/api/materials/${materialId}/slides`),
+      params(materialId),
+    );
+    expect(response.status).toBe(200);
+
+    const body = (await response.json()) as {
+      kind: string;
+      slides: { number: number; title: string; paragraphs: string[]; images: string[] }[];
+    };
+    expect(body.kind).toBe('slides');
+    expect(body.slides.map((slide) => slide.number)).toEqual([1, 2, 10]);
+    expect(body.slides[0].title).toBe('Week 1 & welcome');
+    expect(body.slides[0].paragraphs).toEqual(['First point', 'Second point']);
+
+    // A picture on a slide is served from the archive itself.
+    const picture = await slideMediaRoute(
+      new Request(
+        `http://localhost/api/materials/${materialId}/slide-media?name=${encodeURIComponent('ppt/media/image1.png')}`,
+      ),
+      params(materialId),
+    );
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get('content-type')).toBe('image/png');
+
+    // Anything that is not an embedded picture is refused.
+    const xml = await slideMediaRoute(
+      new Request(
+        `http://localhost/api/materials/${materialId}/slide-media?name=${encodeURIComponent('ppt/slides/slide1.xml')}`,
+      ),
+      params(materialId),
+    );
+    expect(xml.status).toBe(404);
+
+    // Reading counts as a view, never as a download.
+    const counts = await withOwner(async (tx) => {
+      const views = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM public.material_views WHERE material_id = $1',
+        [materialId],
+      );
+      const downloads = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM public.download_events WHERE material_id = $1',
+        [materialId],
+      );
+      return { views: Number(views.rows[0].count), downloads: Number(downloads.rows[0].count) };
+    });
+    expect(counts.views).toBeGreaterThan(0);
+    expect(counts.downloads).toBe(0);
+  });
+
+  it('shows a reader for PDFs and refuses to unpack the legacy formats', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Lecture notes' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    // A legacy binary .ppt cannot be unpacked and must fall back to a download.
+    const legacy = await uploadRoute(
+      uploadRequest(
+        uploadFields(f.courseA, { title: 'Old deck' }),
+        new File(
+          [new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0])],
+          'old-deck.ppt',
+          { type: 'application/vnd.ms-powerpoint' },
+        ),
+      ),
+    );
+    expect(legacy.status).toBe(201);
+    const legacyId = (await legacy.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}/approve`, {}),
+      params(materialId),
+    );
+    await approveRoute(
+      jsonRequest(`http://localhost/api/materials/${legacyId}/approve`, {}),
+      params(legacyId),
+    );
+
+    signOut();
+    await signIn('CSC/2021/011', PASSWORD);
+    const response = await slidesRoute(
+      new Request(`http://localhost/api/materials/${materialId}/slides`),
+      params(materialId),
+    );
+    expect(response.status).toBe(200);
+    // The browser renders the PDF itself; no extraction is involved.
+    expect((await response.json()).kind).toBe('pdf');
+
+    const unsupported = await slidesRoute(
+      new Request(`http://localhost/api/materials/${legacyId}/slides`),
+      params(legacyId),
+    );
+    expect(unsupported.status).toBe(200);
+    expect((await unsupported.json()).kind).toBe('unsupported');
   });
 
   /* ---------------------------------------------------------------------- */

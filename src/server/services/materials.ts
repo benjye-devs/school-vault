@@ -662,6 +662,36 @@ export interface MaterialAccess {
 }
 
 /**
+ * Authorise reading a material in the browser.
+ *
+ * Students only ever see approved material; the uploader and administrators may
+ * also open something that is still awaiting review.
+ */
+export async function authoriseMaterialRead(actor: Actor, materialId: string): Promise<Material> {
+  const material = await getMaterial(actor, materialId);
+
+  const isOwner = material.uploadedBy === actor.id;
+  if (material.status !== 'approved' && !isOwner && actor.role !== 'admin') {
+    throw notFound('That material is not available.');
+  }
+
+  return material;
+}
+
+/** Count one read of a material, for the "most viewed" statistics. */
+export async function recordMaterialView(actor: Actor, materialId: string): Promise<void> {
+  await withActor(actor.id, async (tx) => {
+    await tx.query(
+      `INSERT INTO public.material_views (profile_id, material_id, viewed_at, view_count)
+       VALUES ($1, $2, now(), 1)
+       ON CONFLICT (profile_id, material_id)
+       DO UPDATE SET viewed_at = now(), view_count = public.material_views.view_count + 1`,
+      [actor.id, materialId],
+    );
+  });
+}
+
+/**
  * Authorise access to the stored file.
  *
  * Row-level security already hides pending and rejected material from
@@ -672,12 +702,7 @@ export async function authoriseFileAccess(
   materialId: string,
   disposition: 'inline' | 'attachment',
 ): Promise<MaterialAccess> {
-  const material = await getMaterial(actor, materialId);
-
-  const isOwner = material.uploadedBy === actor.id;
-  if (material.status !== 'approved' && !isOwner && actor.role !== 'admin') {
-    throw notFound('That material is not available.');
-  }
+  const material = await authoriseMaterialRead(actor, materialId);
 
   await withActor(actor.id, async (tx) => {
     await tx.query(

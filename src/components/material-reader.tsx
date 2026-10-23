@@ -1,0 +1,88 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, Maximize2, Minimize2 } from 'lucide-react';
+import { SlideReader } from './slide-reader';
+
+export type ReaderKind = 'pdf' | 'image' | 'slides' | 'document';
+
+/**
+ * Read a material inside the page, without downloading it.
+ *
+ * PDFs and pictures are shown by the browser itself from the authorised file
+ * route; presentations and documents are shown by {@link SlideReader}.
+ */
+export function MaterialReader({
+  materialId,
+  kind,
+  title,
+}: {
+  materialId: string;
+  kind: ReaderKind;
+  title: string;
+}) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+
+  const fileUrl = `/api/materials/${materialId}/file?disposition=inline`;
+
+  useEffect(() => {
+    function onChange() {
+      setFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    await frameRef.current?.requestFullscreen?.();
+  }
+
+  if (kind === 'slides' || kind === 'document') {
+    return <SlideReader materialId={materialId} title={title} />;
+  }
+
+  return (
+    <div ref={frameRef} className="flex flex-col bg-surface-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line px-3 py-1.5">
+        <a
+          href={fileUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
+        >
+          <ExternalLink size={14} />
+          Open in new tab
+        </a>
+        <button
+          type="button"
+          className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
+          onClick={toggleFullscreen}
+        >
+          {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          {fullscreen ? 'Exit full screen' : 'Full screen'}
+        </button>
+      </div>
+
+      {kind === 'pdf' ? (
+        <iframe
+          src={`${fileUrl}#view=FitH`}
+          title={title}
+          className="h-[78vh] w-full bg-white"
+        />
+      ) : (
+        <div className="flex justify-center bg-surface p-4">
+          <img
+            src={fileUrl}
+            alt={title}
+            className="max-h-[78vh] w-auto max-w-full rounded border border-line object-contain"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

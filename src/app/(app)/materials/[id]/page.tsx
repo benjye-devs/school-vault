@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { Download, Eye, FileText } from 'lucide-react';
+import { BookOpen, Download, Eye } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { getMaterial, listCourseTopics } from '@/server/services/materials';
-import { isPreviewable } from '@/server/materials/file-policy';
+import { previewKind } from '@/server/materials/file-policy';
 import {
   Badge,
   DetailRow,
@@ -21,6 +21,7 @@ import {
 } from '@/lib/format';
 import { ModerationActions } from '@/components/admin/moderation-actions';
 import { TopicEditor } from '@/components/topic-editor';
+import { MaterialReader } from '@/components/material-reader';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -39,11 +40,14 @@ export default async function MaterialPage({
     notFound();
   }
 
-  const canPreview = isPreviewable(material.fileType) && material.status === 'approved';
+  const kind = previewKind(material.originalFilename);
   const isOwner = material.uploadedBy === actor.id;
   // The server allows an administrator to edit anything, and a course
   // representative to edit their own upload. Students edit nothing.
   const canManage = actor.role === 'admin' || (actor.role === 'course_rep' && isOwner);
+  // Students only ever read approved material; the uploader and administrators
+  // may also read a submission that is still awaiting review.
+  const canRead = kind !== null && (material.status === 'approved' || isOwner || actor.role === 'admin');
   const courseTopics = canManage
     ? (await listCourseTopics(actor, material.courseId))
         .map((folder) => folder.topic)
@@ -66,7 +70,7 @@ export default async function MaterialPage({
         }
         actions={
           <>
-            {material.status === 'approved' ? (
+            {canRead && (kind === 'pdf' || kind === 'image') ? (
               <a
                 href={`/api/materials/${material.id}/file?disposition=inline`}
                 className="cv-btn cv-btn-secondary"
@@ -119,21 +123,16 @@ export default async function MaterialPage({
             </section>
           ) : null}
 
-          {canPreview ? (
+          {canRead && kind ? (
             <section className="cv-card overflow-hidden">
-              <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-sm font-medium">
-                <FileText size={16} className="text-muted" />
-                Preview
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <BookOpen size={16} className="text-muted" />
+                  Read online
+                </h2>
+                <span className="text-xs text-faint">No download needed</span>
               </div>
-              <object
-                data={`/api/materials/${material.id}/file?disposition=inline`}
-                type={material.fileType}
-                className="h-[70vh] w-full"
-              >
-                <p className="p-4 text-sm text-muted">
-                  This file cannot be shown inline. Use the download button to open it.
-                </p>
-              </object>
+              <MaterialReader materialId={material.id} kind={kind} title={material.title} />
             </section>
           ) : null}
         </div>

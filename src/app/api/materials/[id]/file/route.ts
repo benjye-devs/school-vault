@@ -30,7 +30,12 @@ export async function GET(
     const signed = await storage.signedUrl(material.storagePath, 60).catch(() => null);
     if (signed) {
       const target = new URL(signed);
-      target.searchParams.set('download', filename);
+      // Supabase turns the presence of `download` into a Content-Disposition
+      // attachment. Adding it unconditionally made "Preview" save the file
+      // instead of opening it, so it is only set for real downloads.
+      if (disposition === 'attachment') {
+        target.searchParams.set('download', filename);
+      }
       return Response.redirect(target.toString(), 302);
     }
 
