@@ -102,8 +102,14 @@ export async function apiPatch<T = unknown>(
 /** DELETE an API route and normalise the response. */
 export async function apiDelete<T = unknown>(
   url: string,
+  body?: unknown,
 ): Promise<{ ok: boolean; error?: string; data?: T }> {
-  const response = await fetch(url, { method: 'DELETE' });
+  const response = await fetch(url, {
+    method: 'DELETE',
+    ...(body === undefined
+      ? {}
+      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
 
   let payload: Record<string, unknown> = {};
   try {

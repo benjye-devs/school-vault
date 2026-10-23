@@ -3,7 +3,11 @@ import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader } from '@/components/ui';
-import { ArchiveCourseButton, CreateCourseForm } from '@/components/admin/courses-actions';
+import {
+  ArchiveCourseButton,
+  CreateCourseForm,
+  DeleteCourseButton,
+} from '@/components/admin/courses-actions';
 import { semesterLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Manage courses' };
@@ -36,6 +40,7 @@ export default async function AdminCoursesPage() {
                 <th>Lecturer</th>
                 <th>Material</th>
                 <th>Status</th>
+                <th />
                 <th />
               </tr>
             </thead>
@@ -71,6 +76,13 @@ export default async function AdminCoursesPage() {
                   </td>
                   <td className="whitespace-nowrap text-right">
                     <ArchiveCourseButton courseId={course.id} archived={course.status === 'archived'} />
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <DeleteCourseButton
+                      courseId={course.id}
+                      courseName={course.courseName}
+                      materialCount={course.materialCount ?? 0}
+                    />
                   </td>
                 </tr>
               ))}

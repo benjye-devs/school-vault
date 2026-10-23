@@ -14,7 +14,7 @@ import {
 } from './helpers';
 import { withOwner } from '@/server/db/client';
 import { hashToken } from '@/server/auth/session';
-import { createCourse, listCourses, listCatalogFilters } from '@/server/services/catalog';
+import { createCourse, listCourses, listCatalogFilters, deleteCourse } from '@/server/services/catalog';
 
 import { POST as registerRoute } from '@/app/api/auth/register/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
@@ -25,6 +25,7 @@ import { POST as issueRoute } from '@/app/api/admin/password-resets/[id]/route';
 import { GET as resetListRoute } from '@/app/api/admin/password-resets/route';
 import { POST as importRoute } from '@/app/api/admin/approved-students/import/route';
 import { PATCH as settingsRoute } from '@/app/api/admin/settings/route';
+import { DELETE as deleteCourseRoute } from '@/app/api/courses/[id]/route';
 
 const PASSWORD = 'password123';
 const NEW_PASSWORD = 'brandnewpass9';
@@ -341,6 +342,96 @@ describe('administrative flows', () => {
     const student = await signIn('CSC/2021/041', PASSWORD);
     const studentView = await listCourses(student);
     expect(studentView.map((course) => course.id)).not.toContain(courseId);
+  });
+
+  it('deletes a course, its material and its representative assignments', async () => {
+    await createAccount({ indexNumber: 'ADMIN/008', password: PASSWORD, role: 'admin' });
+    await registerTestStudent({ indexNumber: 'CSC/2021/042', password: PASSWORD });
+
+    const admin = await signIn('ADMIN/008', PASSWORD);
+    const course = await createCourse(admin, {
+      courseName: 'Doomed Course',
+      courseCode: 'DOOM101',
+      academicYear: '2025/2026',
+      semester: 2,
+    });
+    const courseId = course.id;
+
+    // A representative, one material and one request hang off the course.
+    const rep = await withOwner(async (tx) => {
+      const profile = await tx.query<{ id: string }>(
+        `SELECT id FROM public.profiles WHERE index_number = 'CSC/2021/042'`,
+      );
+      const repId = profile.rows[0].id;
+      await tx.query(
+        `INSERT INTO public.course_representatives (profile_id, course_id, assigned_by)
+         VALUES ($1, $2, $3)`,
+        [repId, courseId, admin.id],
+      );
+      await tx.query(
+        `INSERT INTO public.materials
+           (title, course_id, academic_year, semester, storage_path, original_filename,
+            file_type, file_size, uploaded_by, status)
+         VALUES ('Slides', $1, '2025/2026', 2, $2, 'slides.pdf', 'application/pdf', 1024, $3, 'approved')`,
+        [courseId, `materials/${courseId}/seed/file.pdf`, repId],
+      );
+      await tx.query(
+        `INSERT INTO public.material_requests (requester_id, course_id, title)
+         VALUES ($1, $2, 'Missing notes')`,
+        [repId, courseId],
+      );
+      return repId;
+    });
+    expect(rep).toBeTruthy();
+
+    // A student cannot reach the route at all.
+    signOut();
+    await signIn('CSC/2021/042', PASSWORD);
+    const denied = await deleteCourseRoute(
+      jsonRequest(`http://localhost/api/courses/${courseId}`, { force: true }, 'DELETE'),
+      params(courseId),
+    );
+    expect(denied.status).toBe(403);
+
+    // The administrator deletes it.
+    signOut();
+    await signIn('ADMIN/008', PASSWORD);
+    const deleted = await deleteCourseRoute(
+      jsonRequest(`http://localhost/api/courses/${courseId}`, { force: true }, 'DELETE'),
+      params(courseId),
+    );
+    expect(deleted.status).toBe(200);
+
+    const leftovers = await withOwner(async (tx) => {
+      const result = await tx.query<{ courses: number; materials: number; reps: number; requests: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.courses WHERE id = $1) AS courses,
+           (SELECT count(*)::int FROM public.materials WHERE course_id = $1) AS materials,
+           (SELECT count(*)::int FROM public.course_representatives WHERE course_id = $1) AS reps,
+           (SELECT count(*)::int FROM public.material_requests WHERE course_id = $1) AS requests`,
+        [courseId],
+      );
+      return result.rows[0];
+    });
+    expect(leftovers).toEqual({ courses: 0, materials: 0, reps: 0, requests: 0 });
+
+    // And a course that still holds material asks to be forced.
+    const guarded = await createCourse(admin, {
+      courseName: 'Guarded Course',
+      academicYear: '2025/2026',
+      semester: 1,
+    });
+    await withOwner(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.materials
+           (title, course_id, academic_year, semester, storage_path, original_filename,
+            file_type, file_size, uploaded_by, status)
+         VALUES ('Kept', $1, '2025/2026', 1, $2, 'kept.pdf', 'application/pdf', 10, $3, 'approved')`,
+        [guarded.id, `materials/${guarded.id}/seed/kept.pdf`, admin.id],
+      );
+    });
+    await expect(deleteCourse(admin, guarded.id)).rejects.toThrow(/confirm/i);
+    await expect(deleteCourse(admin, guarded.id, { force: true })).resolves.toBeUndefined();
   });
 
   /* ---------------------------------------------------------------------- */

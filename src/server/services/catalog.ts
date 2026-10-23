@@ -1,10 +1,11 @@
 /**
- * Course catalogue — browse, create, edit and archive courses.
+ * Course catalogue — browse, create, edit, archive and delete courses.
  */
 import type { Actor, Course } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toNumber } from '@/server/db/values';
 import { badRequest, forbidden, notFound } from '@/server/errors';
+import { getStorage } from '@/server/storage';
 
 interface CourseRow {
   id: string;
@@ -196,6 +197,64 @@ export async function setCourseArchived(
   });
 
   return getCourse(actor, courseId);
+}
+
+/**
+ * Delete a course.
+ *
+ * The materials, representative assignments and requests that point at the
+ * course cascade away with it, so the stored files are gathered first and
+ * removed from the bucket afterwards. A course with material in it needs the
+ * `force` flag, which is what the confirmation dialog on the admin screen sets.
+ */
+export async function deleteCourse(
+  actor: Actor,
+  courseId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can delete courses.');
+
+  const course = await getCourse(actor, courseId);
+
+  const paths = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ storage_path: string }>(
+      'SELECT storage_path FROM public.materials WHERE course_id = $1',
+      [courseId],
+    );
+    return result.rows.map((row) => row.storage_path);
+  });
+
+  if (paths.length > 0 && !options.force) {
+    throw badRequest(
+      `This course still holds ${paths.length} material file${paths.length === 1 ? '' : 's'}. Confirm the deletion to remove the course and its material together.`,
+    );
+  }
+
+  await withActor(actor.id, async (tx) => {
+    // Materials first: the delete policy on that table belongs to administrators.
+    await tx.query('DELETE FROM public.materials WHERE course_id = $1', [courseId]);
+    await tx.query('DELETE FROM public.courses WHERE id = $1', [courseId]);
+    await tx.query(
+      `SELECT public.write_audit('course.deleted', 'course', NULL, $1, $2)`,
+      [
+        JSON.stringify({
+          courseName: course.courseName,
+          courseCode: course.courseCode,
+          academicYear: course.academicYear,
+          semester: course.semester,
+          materialsRemoved: paths.length,
+        }),
+        actor.id,
+      ],
+    );
+  });
+
+  const storage = getStorage();
+  for (const objectPath of paths) {
+    await storage
+      .remove(objectPath)
+      .catch((error) => console.error('[classvault] failed to remove stored object:', error));
+  }
 }
 
 export interface CatalogFilters {

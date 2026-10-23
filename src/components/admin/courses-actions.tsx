@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiPatch, apiPost } from '@/lib/client';
+import { apiDelete, apiPatch, apiPost } from '@/lib/client';
 
 export function CreateCourseForm() {
   const router = useRouter();
@@ -151,6 +151,53 @@ export function CreateCourseForm() {
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+export function DeleteCourseButton({
+  courseId,
+  courseName,
+  materialCount,
+}: {
+  courseId: string;
+  courseName: string;
+  materialCount: number;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    const warning =
+      materialCount > 0
+        ? `Delete "${courseName}" and its ${materialCount} material file${materialCount === 1 ? '' : 's'}?\n\nThe stored files are removed for everyone. This cannot be undone.`
+        : `Delete "${courseName}"?\n\nThis cannot be undone.`;
+    if (!window.confirm(warning)) return;
+
+    setBusy(true);
+    setError(null);
+    const result = await apiDelete(`/api/courses/${courseId}`, { force: true });
+    setBusy(false);
+
+    if (!result.ok) {
+      setError(result.error ?? 'Could not delete the course.');
+      return;
+    }
+    router.refresh();
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        className="cv-btn cv-btn-danger px-2 py-1 text-xs"
+        disabled={busy}
+        onClick={remove}
+      >
+        {busy ? 'Deleting…' : 'Delete'}
+      </button>
+      {error ? <span className="max-w-56 text-xs text-danger">{error}</span> : null}
     </div>
   );
 }

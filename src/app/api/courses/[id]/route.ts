@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { getCourse, setCourseArchived, updateCourse } from '@/server/services/catalog';
+import {
+  deleteCourse,
+  getCourse,
+  setCourseArchived,
+  updateCourse,
+} from '@/server/services/catalog';
 import { errorResponse, json, parseBody } from '@/server/http';
 import { requireActor } from '@/server/auth/guards';
 
@@ -27,6 +32,10 @@ const schema = z.object({
   archived: z.boolean().optional(),
 });
 
+const deleteSchema = z.object({
+  force: z.boolean().optional(),
+});
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -43,6 +52,31 @@ export async function PATCH(
     }
 
     return json({ ok: true, course });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/** Deleting a course is reserved for administrators. */
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const actor = await requireActor();
+    const { id } = await context.params;
+
+    let force = false;
+    try {
+      const body = await parseBody(request, deleteSchema);
+      force = body.force === true;
+    } catch {
+      // A bare DELETE with no body is fine; it simply does not force.
+      force = false;
+    }
+
+    await deleteCourse(actor, id, { force });
+    return json({ ok: true, message: 'The course has been deleted.' });
   } catch (error) {
     return errorResponse(error);
   }
