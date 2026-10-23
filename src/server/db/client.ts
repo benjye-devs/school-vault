@@ -32,6 +32,18 @@ export interface Db {
 /* pg driver                                                                    */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Supabase reports a full pooler as XX000 / EMAXCONNSESSION. It is transient:
+ * another instance's connections are released moments later.
+ */
+function isPoolerExhausted(error: unknown): boolean {
+  const candidate = error as { code?: string; message?: string } | null;
+  return (
+    candidate?.code === 'XX000' &&
+    /max clients reached/i.test(candidate.message ?? '')
+  );
+}
+
 class PgDb implements Db {
   private pool: import('pg').Pool;
 
@@ -40,7 +52,8 @@ class PgDb implements Db {
     this.pool = new Pool({
       connectionString,
       max: env.dbPoolMax,
-      idleTimeoutMillis: 30_000,
+      // Release Supabase pooler slots quickly between bursts of requests.
+      idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 15_000,
       ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
         ? undefined
@@ -60,8 +73,27 @@ class PgDb implements Db {
     await this.pool.query(sql);
   }
 
+  /**
+   * Acquire a connection, riding out a momentarily full pooler.
+   *
+   * Nothing has been executed yet at this point, so retrying is safe.
+   */
+  private async connect(): Promise<import('pg').PoolClient> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.pool.connect();
+      } catch (error) {
+        lastError = error;
+        if (!isPoolerExhausted(error) || attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    throw lastError;
+  }
+
   async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
+    const client = await this.connect();
     try {
       await client.query('BEGIN');
       const tx: Db = {

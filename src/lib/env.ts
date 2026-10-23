@@ -54,8 +54,16 @@ export const env = {
   get pgliteMemory(): boolean {
     return bool('PGLITE_MEMORY', false);
   },
+  /**
+   * Keep this small on serverless hosting.
+   *
+   * Supabase's session pooler caps concurrent clients (15 on the current
+   * plan), and every warm Vercel instance keeps its own pool. A large
+   * per-instance pool lets two or three instances exhaust the cap, which
+   * surfaces as `(EMAXCONNSESSION) max clients reached in session mode`.
+   */
   get dbPoolMax(): number {
-    return num('DB_POOL_MAX', 10);
+    return num('DB_POOL_MAX', 3);
   },
 
   get supabaseUrl(): string | undefined {
