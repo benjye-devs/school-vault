@@ -19,6 +19,7 @@ import {
 } from './helpers';
 import { ROLE_NAV } from '@/lib/navigation';
 import { withActor, withOwner } from '@/server/db/client';
+import { canUploadIntoCourse } from '@/server/auth/guards';
 import { listMaterials, getMaterial, listCourseTopics, listTopicsForCourses, UNFILED_TOPIC } from '@/server/services/materials';
 import type { Actor } from '@/lib/types';
 
@@ -185,6 +186,32 @@ describe('permission matrix', () => {
     expect(denied.status).toBe(403);
     const deniedPayload = await denied.json();
     expect(deniedPayload.error).toMatch(/not assigned|representative/i);
+  });
+
+  it('offers the course-page upload button only to those who may actually upload', async () => {
+    const f = await fixture();
+
+    // The administrator may upload anywhere, so the button appears everywhere.
+    expect(await canUploadIntoCourse(f.admin, f.courseA)).toBe(true);
+    expect(await canUploadIntoCourse(f.admin, f.courseB)).toBe(true);
+
+    // The representative only for the course they hold; a student for none.
+    expect(await canUploadIntoCourse(f.rep, f.courseA)).toBe(true);
+    expect(await canUploadIntoCourse(f.rep, f.courseB)).toBe(false);
+    expect(await canUploadIntoCourse(f.student, f.courseA)).toBe(false);
+
+    // Revoking the assignment hides it immediately.
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const revoked = await revokeRoute(
+      jsonRequest(`http://localhost/api/admin/representatives/${f.assignmentId}`, {}, 'DELETE'),
+      params(f.assignmentId),
+    );
+    expect(revoked.status).toBe(200);
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    expect(await canUploadIntoCourse(f.rep, f.courseA)).toBe(false);
   });
 
   it('blocks uploads immediately once a representative assignment is revoked', async () => {

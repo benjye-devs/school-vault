@@ -16,13 +16,28 @@ interface CourseOption {
 
 const ACCEPT = '.pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png';
 
-export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; maxUploadMb: number }) {
+export function UploadForm({
+  courses,
+  maxUploadMb,
+  initialCourseId,
+  lockCourse = false,
+  initialTopic = '',
+}: {
+  courses: CourseOption[];
+  maxUploadMb: number;
+  /** Pre-select a course, e.g. when arriving from that course's page. */
+  initialCourseId?: string;
+  /** Hide the course picker and upload only into {@link initialCourseId}. */
+  lockCourse?: boolean;
+  /** Pre-fill the topic folder, e.g. when uploading into an open folder. */
+  initialTopic?: string;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [courseId, setCourseId] = useState('');
+  const [courseId, setCourseId] = useState(initialCourseId ?? '');
 
   const years = useMemo(() => {
     const set = new Set<string>(courses.map((course) => course.academicYear));
@@ -38,6 +53,8 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
   );
   const topics = selectedCourse?.topics ?? [];
   const topicListId = 'topic-options';
+  const initialYear = selectedCourse?.academicYear ?? '';
+  const initialSemester = selectedCourse ? String(selectedCourse.semester) : '';
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,31 +110,49 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
             <label className="cv-label" htmlFor="courseId">
               Course
             </label>
-            <select
-              id="courseId"
-              name="courseId"
-              className="cv-input"
-              required
-              value={courseId}
-              onChange={(event) => setCourseId(event.target.value)}
-            >
-              <option value="" disabled>
-                Choose a course…
-              </option>
-              {courses.map((course) => (
-                <option key={course.id} value={course.id}>
-                  {course.courseCode ? `${course.courseCode} — ` : ''}
-                  {course.courseName} ({course.academicYear}, semester {course.semester})
+            {lockCourse ? (
+              <>
+                <input type="hidden" name="courseId" value={courseId} />
+                <p className="cv-input flex items-center bg-surface-2 text-muted" id="courseId">
+                  {selectedCourse
+                    ? `${selectedCourse.courseCode ? `${selectedCourse.courseCode} — ` : ''}${selectedCourse.courseName} (${selectedCourse.academicYear}, semester ${selectedCourse.semester})`
+                    : 'Course'}
+                </p>
+              </>
+            ) : (
+              <select
+                id="courseId"
+                name="courseId"
+                className="cv-input"
+                required
+                value={courseId}
+                onChange={(event) => setCourseId(event.target.value)}
+              >
+                <option value="" disabled>
+                  Choose a course…
                 </option>
-              ))}
-            </select>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.courseCode ? `${course.courseCode} — ` : ''}
+                    {course.courseName} ({course.academicYear}, semester {course.semester})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div>
             <label className="cv-label" htmlFor="academicYear">
               Academic year
             </label>
-            <select id="academicYear" name="academicYear" className="cv-input" required defaultValue="">
+            <select
+              id="academicYear"
+              name="academicYear"
+              className="cv-input"
+              required
+              defaultValue={years.includes(initialYear) ? initialYear : ''}
+              key={`year-${initialYear}`}
+            >
               <option value="" disabled>
                 Choose…
               </option>
@@ -133,7 +168,14 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
             <label className="cv-label" htmlFor="semester">
               Semester
             </label>
-            <select id="semester" name="semester" className="cv-input" required defaultValue="">
+            <select
+              id="semester"
+              name="semester"
+              className="cv-input"
+              required
+              defaultValue={initialSemester}
+              key={`sem-${initialSemester}`}
+            >
               <option value="" disabled>
                 Choose…
               </option>
@@ -175,6 +217,7 @@ export function UploadForm({ courses, maxUploadMb }: { courses: CourseOption[]; 
               maxLength={300}
               list={topics.length > 0 ? topicListId : undefined}
               autoComplete="off"
+              defaultValue={initialTopic}
             />
             {topics.length > 0 ? (
               <datalist id={topicListId}>

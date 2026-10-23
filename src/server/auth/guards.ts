@@ -77,6 +77,24 @@ export async function assertUploadAllowed(actor: Actor, courseId: string): Promi
   }
 }
 
+/**
+ * The non-throwing form of {@link assertUploadAllowed}, for pages that simply
+ * want to know whether to offer an upload link.
+ */
+export async function canUploadIntoCourse(actor: Actor, courseId: string): Promise<boolean> {
+  if (actor.role === 'admin') return true;
+  if (actor.role !== 'course_rep') return false;
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ allowed: boolean }>(
+      'SELECT public.is_representative_for($1) AS allowed',
+      [courseId],
+    );
+    return result.rows;
+  });
+  return rows[0]?.allowed === true;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Page guards (redirect instead of throwing)                                  */
 /* -------------------------------------------------------------------------- */

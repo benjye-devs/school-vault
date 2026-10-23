@@ -10,19 +10,34 @@ import { UploadForm } from '@/components/upload-form';
 
 export const metadata: Metadata = { title: 'Upload material' };
 
-export default async function UploadPage() {
+export default async function UploadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ courseId?: string; topic?: string }>;
+}) {
   const actor = await requirePageUploader();
+  const params = await searchParams;
   const courses = await listUploadableCourses(actor);
   const topicsByCourse = await listTopicsForCourses(
     actor,
     courses.map((course) => course.id),
   );
 
+  // Arriving from a course page pins the upload to that course; the picker is
+  // hidden so there is no risk of filing the slide under the wrong course.
+  const pinnedCourse = params.courseId
+    ? courses.find((course) => course.id === params.courseId)
+    : undefined;
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Upload material"
-        description="Share lecture slides, notes or documents with the students of a course you represent."
+        title={pinnedCourse ? `Upload to ${pinnedCourse.courseName}` : 'Upload material'}
+        description={
+          pinnedCourse
+            ? 'The slide will be filed under this course. Choose a topic folder so it appears in the right place.'
+            : 'Share lecture slides, notes or documents with the students of a course you represent.'
+        }
       />
 
       {courses.length === 0 ? (
@@ -39,9 +54,19 @@ export default async function UploadPage() {
       ) : (
         <>
           <Notice tone="info">
-            You can only upload for the courses listed below. Every upload is checked against your
-            current assignment on the server, and is reviewed by an administrator before students
-            see it.
+            {pinnedCourse ? (
+              <>
+                Uploading for <strong>{pinnedCourse.courseName}</strong>. Every upload is checked
+                against your current assignment on the server, and is reviewed by an administrator
+                before students see it.
+              </>
+            ) : (
+              <>
+                You can only upload for the courses listed below. Every upload is checked against
+                your current assignment on the server, and is reviewed by an administrator before
+                students see it.
+              </>
+            )}
           </Notice>
           <UploadForm
             courses={courses.map((course) => ({
@@ -53,6 +78,9 @@ export default async function UploadPage() {
               topics: topicsByCourse[course.id] ?? [],
             }))}
             maxUploadMb={Math.floor(env.maxUploadBytes / (1024 * 1024))}
+            initialCourseId={pinnedCourse?.id}
+            lockCourse={Boolean(pinnedCourse)}
+            initialTopic={params.topic ?? ''}
           />
         </>
       )}

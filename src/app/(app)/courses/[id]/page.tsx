@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, Folder } from 'lucide-react';
-import { requirePageActor } from '@/server/auth/guards';
+import { ChevronRight, Folder, Upload } from 'lucide-react';
+import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getCourse } from '@/server/services/catalog';
 import {
   UNFILED_TOPIC,
@@ -36,6 +36,11 @@ export default async function CoursePage({
   } catch {
     notFound();
   }
+
+  const canUploadHere = await canUploadIntoCourse(actor, course.id);
+  const uploadHref = `/upload?courseId=${course.id}${
+    topic && topic !== UNFILED_TOPIC ? `&topic=${encodeURIComponent(topic)}` : ''
+  }`;
 
   const sortByNewest = (a: { createdAt: string }, b: { createdAt: string }) =>
     b.createdAt.localeCompare(a.createdAt);
@@ -105,6 +110,14 @@ export default async function CoursePage({
             {course.lecturerName ? ` · ${course.lecturerName}` : ''}
           </>
         }
+        actions={
+          canUploadHere ? (
+            <Link href={uploadHref} className="cv-btn cv-btn-primary">
+              <Upload size={16} />
+              Upload a slide
+            </Link>
+          ) : undefined
+        }
       />
 
       {course.description ? (
@@ -122,7 +135,19 @@ export default async function CoursePage({
           {folders.length === 0 ? (
             <EmptyState
               title="No material for this course yet"
-              description="Nothing has been shared for this course. Students can ask for material from the requests page."
+              description={
+                canUploadHere
+                  ? 'Nothing has been shared for this course yet. Upload the first slides, and file them under a topic to start a folder.'
+                  : 'Nothing has been shared for this course. Students can ask for material from the requests page.'
+              }
+              action={
+                canUploadHere ? (
+                  <Link href={uploadHref} className="cv-btn cv-btn-primary">
+                    <Upload size={16} />
+                    Upload a slide
+                  </Link>
+                ) : undefined
+              }
             />
           ) : (
             <TopicFolders courseId={course.id} folders={folders} />
@@ -144,7 +169,19 @@ export default async function CoursePage({
           {!selected || selected.items.length === 0 ? (
             <EmptyState
               title="This folder is empty"
-              description="Nothing has been filed under this topic yet. Head back to the topics and pick another folder."
+              description={
+                canUploadHere
+                  ? 'Nothing has been filed under this topic yet. Upload a slide straight into this folder, or head back to the topics and pick another.'
+                  : 'Nothing has been filed under this topic yet. Head back to the topics and pick another folder.'
+              }
+              action={
+                canUploadHere ? (
+                  <Link href={uploadHref} className="cv-btn cv-btn-primary">
+                    <Upload size={16} />
+                    Upload into this folder
+                  </Link>
+                ) : undefined
+              }
             />
           ) : (
             <>
