@@ -5,6 +5,7 @@ import { getAdminStats, listAuditLogs } from '@/server/services/admin';
 import { listMaterials } from '@/server/services/materials';
 import { listRequests } from '@/server/services/requests';
 import { PageHeader, StatTile, StatusBadge } from '@/components/ui';
+import { DonutChart } from '@/components/donut-chart';
 import { formatDateTime, titleCase } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Administration' };
@@ -42,7 +43,31 @@ export default async function AdminPage() {
         <StatTile label="Downloads" value={stats.downloads} hint="Recorded events" />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-3">
+        <section className="cv-card p-5">
+          <h2 className="text-sm font-semibold">Accounts by role</h2>
+          <p className="mt-1 text-xs text-faint">
+            {stats.registeredProfiles} registered account{stats.registeredProfiles === 1 ? '' : 's'} in
+            total.
+          </p>
+          <div className="mt-4">
+            <DonutChart
+              ariaLabel={`Accounts by role: ${stats.students} students, ${stats.representatives} course representatives, ${stats.admins} administrators.`}
+              centerValue={stats.registeredProfiles}
+              centerLabel="accounts"
+              slices={[
+                { label: 'Students', value: stats.students, color: 'var(--color-accent)' },
+                {
+                  label: 'Course reps',
+                  value: stats.representatives,
+                  color: 'var(--color-ok)',
+                },
+                { label: 'Administrators', value: stats.admins, color: 'var(--color-warn)' },
+              ]}
+            />
+          </div>
+        </section>
+
         <section className="cv-card p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Waiting for review</h2>

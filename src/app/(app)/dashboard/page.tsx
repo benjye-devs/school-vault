@@ -5,8 +5,10 @@ import { requirePageActor } from '@/server/auth/guards';
 import { listRecentlyViewed, listMaterials, listOwnSubmissions } from '@/server/services/materials';
 import { listRequests } from '@/server/services/requests';
 import { getAdminStats } from '@/server/services/admin';
+import { getRepresentativeEngagement } from '@/server/services/engagement';
 import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader, StatTile, StatusBadge } from '@/components/ui';
+import { DonutChart } from '@/components/donut-chart';
 import { MaterialList } from '@/components/material-card';
 import { formatDate, roleLabel, semesterLabel } from '@/lib/format';
 
@@ -32,6 +34,7 @@ export default async function DashboardPage() {
   const pending = submissions.filter((material) => material.status === 'pending').length;
 
   const stats = isAdmin ? await getAdminStats(actor) : null;
+  const engagement = isRep ? await getRepresentativeEngagement(actor) : null;
 
   const latest = await listMaterials(actor, { pageSize: 6 });
 
@@ -151,6 +154,49 @@ export default async function DashboardPage() {
         </div>
 
         <aside className="space-y-4">
+          {engagement ? (
+            <section className="cv-card p-4">
+              <h2 className="text-sm font-semibold">Students in your courses</h2>
+              {engagement.courseCount === 0 ? (
+                <p className="mt-1 text-xs text-faint">
+                  You are not assigned to a course yet, so there is nothing to measure.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-1 text-xs text-faint">
+                    Registered students who have read, bookmarked or downloaded material in the{' '}
+                    {engagement.courseCount} course
+                    {engagement.courseCount === 1 ? '' : 's'} you represent.
+                  </p>
+                  <div className="mt-4">
+                    <DonutChart
+                      size={128}
+                      thickness={14}
+                      ariaLabel={`${engagement.engagedStudents} of ${engagement.totalStudents} registered students have engaged with your courses.`}
+                      centerValue={engagement.engagedStudents}
+                      centerLabel="engaged"
+                      slices={[
+                        {
+                          label: 'Engaged',
+                          value: engagement.engagedStudents,
+                          color: 'var(--color-accent)',
+                        },
+                        {
+                          label: 'Not yet engaged',
+                          value: Math.max(
+                            engagement.totalStudents - engagement.engagedStudents,
+                            0,
+                          ),
+                          color: 'var(--color-line-strong)',
+                        },
+                      ]}
+                    />
+                  </div>
+                </>
+              )}
+            </section>
+          ) : null}
+
           <section className="cv-card p-4">
             <h2 className="text-sm font-semibold">At a glance</h2>
             <dl className="mt-3 space-y-2 text-sm">

@@ -5,7 +5,7 @@
  * PostgreSQL 18 compiled to WebAssembly — so the migrations, the row-level
  * security policies and the guard triggers under test are the real ones.
  */
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getDb, resetDb, withOwner } from '@/server/db/client';
 import { hashPassword } from '@/server/auth/password';
@@ -14,12 +14,7 @@ import { env } from '@/lib/env';
 import type { Actor, Role } from '@/lib/types';
 import { cookieJar } from './setup';
 
-export const MIGRATION_FILE = path.resolve(
-  process.cwd(),
-  'supabase',
-  'migrations',
-  '0001_init.sql',
-);
+export const MIGRATIONS_DIR = path.resolve(process.cwd(), 'supabase', 'migrations');
 
 /** A minimal but genuine PDF, used for upload tests. */
 export function samplePdf(name = 'lecture'): Buffer {
@@ -32,12 +27,14 @@ export function samplePdf(name = 'lecture'): Buffer {
   );
 }
 
-/** Create a fresh in-memory database with the schema applied. */
+/** Create a fresh in-memory database with every migration applied in order. */
 export async function createTestDatabase(): Promise<void> {
   await resetDb();
   const db = await getDb();
-  const sql = await readFile(MIGRATION_FILE, 'utf8');
-  await db.exec(sql);
+  const files = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith('.sql')).sort();
+  for (const file of files) {
+    await db.exec(await readFile(path.join(MIGRATIONS_DIR, file), 'utf8'));
+  }
 }
 
 /** Remove every row, so each test starts from a known state. */

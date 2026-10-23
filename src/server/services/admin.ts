@@ -699,6 +699,7 @@ export async function listAuditLogs(actor: Actor, query: AuditQuery = {}): Promi
 export interface AdminStats {
   students: number;
   representatives: number;
+  admins: number;
   registeredProfiles: number;
   approvedMaterials: number;
   pendingMaterials: number;
@@ -715,6 +716,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
     const result = await tx.query<{
       students: number | string;
       representatives: number | string;
+      admins: number | string;
       registered_profiles: number | string;
       approved_materials: number | string;
       pending_materials: number | string;
@@ -726,6 +728,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
       `SELECT
         (SELECT count(*) FROM public.profiles WHERE role = 'student')                        AS students,
         (SELECT count(*) FROM public.profiles WHERE role = 'course_rep')                     AS representatives,
+        (SELECT count(*) FROM public.profiles WHERE role = 'admin')                          AS admins,
         (SELECT count(*) FROM public.profiles)                                             AS registered_profiles,
         (SELECT count(*) FROM public.materials WHERE status = 'approved')                   AS approved_materials,
         (SELECT count(*) FROM public.materials WHERE status = 'pending')                    AS pending_materials,
@@ -741,6 +744,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
   return {
     students: toNumber(row?.students ?? 0),
     representatives: toNumber(row?.representatives ?? 0),
+    admins: toNumber(row?.admins ?? 0),
     registeredProfiles: toNumber(row?.registered_profiles ?? 0),
     approvedMaterials: toNumber(row?.approved_materials ?? 0),
     pendingMaterials: toNumber(row?.pending_materials ?? 0),
