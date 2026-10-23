@@ -141,3 +141,9 @@ export function buildMaterialPath(courseId: string, materialId: string, extensio
   const safeExtension = extension.replace(/[^a-z0-9]/gi, '').toLowerCase();
   return `materials/${courseId}/${materialId}/file.${safeExtension}`;
 }
+
+/** Timetable documents live beside materials but are keyed by timetable id. */
+export function buildTimetablePath(timetableId: string, extension: string): string {
+  const safeExtension = extension.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return `timetables/${timetableId}/file.${safeExtension}`;
+}

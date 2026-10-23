@@ -129,6 +129,7 @@ export function StatusBadge({ status }: { status: string | null | undefined }) {
     pending: 'Pending review',
     rejected: 'Rejected',
     active: 'Active',
+    superseded: 'Previous version',
     suspended: 'Suspended',
     disabled: 'Disabled',
     open: 'Open',

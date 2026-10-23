@@ -62,6 +62,15 @@ export const ALLOWED_FORMATS: AllowedFormat[] = [
     mimeTypes: ['image/png'],
     label: 'PNG image',
   },
+  {
+    extension: 'xlsx',
+    mimeTypes: [
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/zip',
+      'application/octet-stream',
+    ],
+    label: 'Excel spreadsheet (2007+)',
+  },
 ];
 
 export function findFormat(extension: string): AllowedFormat | undefined {
@@ -90,6 +99,8 @@ export function canonicalMime(extension: string): string {
       return 'image/jpeg';
     case 'png':
       return 'image/png';
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     default:
       return 'application/octet-stream';
   }
@@ -105,6 +116,7 @@ const SIGNATURES: Record<string, Buffer[]> = {
   doc: [Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])],
   pptx: [Buffer.from([0x50, 0x4b, 0x03, 0x04])],
   docx: [Buffer.from([0x50, 0x4b, 0x03, 0x04])],
+  xlsx: [Buffer.from([0x50, 0x4b, 0x03, 0x04])],
 };
 
 export interface ValidatedUpload {
@@ -133,7 +145,7 @@ export function validateUpload(file: {
   const format = findFormat(extension);
   if (!format) {
     throw badRequest(
-      'That file type is not supported. Upload a PDF, PPT, PPTX, DOC, DOCX, JPG, JPEG or PNG file.',
+      'That file type is not supported. Upload a PDF, PPT, PPTX, DOC, DOCX, JPG, JPEG, PNG or XLSX file.',
     );
   }
 

@@ -6,6 +6,7 @@ export type MaterialStatus = 'pending' | 'approved' | 'rejected';
 export type CourseStatus = 'active' | 'archived';
 export type RequestStatus = 'open' | 'in_progress' | 'fulfilled' | 'rejected';
 export type RequestKind = 'missing_material' | 'report' | 'removal_request';
+export type TimetableStatus = 'pending' | 'active' | 'superseded' | 'rejected';
 
 export interface Actor {
   id: string;
@@ -53,6 +54,29 @@ export interface Material {
   createdAt: string;
   updatedAt: string;
   bookmarked?: boolean;
+}
+
+export interface Timetable {
+  id: string;
+  title: string;
+  description: string | null;
+  academicYear: string;
+  semester: number;
+  storagePath: string;
+  originalFilename: string;
+  fileType: string;
+  fileSize: number;
+  uploadedBy: string;
+  uploaderName: string | null;
+  uploaderRole: Role | null;
+  status: TimetableStatus;
+  replacesId: string | null;
+  moderationFeedback: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MaterialRequest {
