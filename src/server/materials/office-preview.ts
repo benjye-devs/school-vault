@@ -150,9 +150,14 @@ function readParagraphs(xml: string, paragraphTag: string, textTag: string): str
   const paragraphs: string[] = [];
   const paragraphPattern = new RegExp(`<${paragraphTag}(?:\\s[^>]*)?>([\\s\\S]*?)</${paragraphTag}>`, 'g');
   const textPattern = new RegExp(`<${textTag}(?:\\s[^>]*)?>([\\s\\S]*?)</${textTag}>`, 'g');
+  // A line break or tab inside a paragraph separates words, which would
+  // otherwise be glued together when the runs are joined.
+  const prefix = textTag.split(':')[0];
+  const breaks = new RegExp(`<${prefix}:(?:br|tab)(?:\\s[^>]*)?\\/?>`, 'g');
 
   for (const paragraph of xml.matchAll(paragraphPattern)) {
-    const runs = [...paragraph[1].matchAll(textPattern)].map((run) => decodeEntities(run[1]));
+    const runs = [...paragraph[1].replace(breaks, `<${textTag}> </${textTag}>`).matchAll(textPattern)]
+      .map((run) => decodeEntities(run[1]));
     const line = collapse(runs.join(''));
     if (line) paragraphs.push(line);
     if (paragraphs.length >= MAX_PARAGRAPHS) break;

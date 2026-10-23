@@ -86,6 +86,13 @@ export const PNG_BYTES = Buffer.from(
 );
 
 function slide(title: string, body: string[], pictureId?: string): string {
+  // A newline in the fixture title becomes a real line break between text runs,
+  // which is how PowerPoint stores a title broken over two lines.
+  const titleRuns = title
+    .split('\n')
+    .map((part, index) => `${index > 0 ? '<a:br/>' : ''}<a:r><a:t>${part}</a:t></a:r>`)
+    .join('');
+
   const bodyShapes = body
     .map(
       (line) =>
@@ -101,7 +108,7 @@ function slide(title: string, body: string[], pictureId?: string): string {
     `<p:cSld><p:spTree>` +
     `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr>` +
     `<p:ph type="title"/></p:nvPr></p:nvSpPr>` +
-    `<p:txBody><a:bodyPr/><a:p><a:r><a:t>${title}</a:t></a:r></a:p></p:txBody></p:sp>` +
+    `<p:txBody><a:bodyPr/><a:p>${titleRuns}</a:p></p:txBody></p:sp>` +
     bodyShapes +
     (pictureId ? `<p:pic><p:blipFill><a:blip r:embed="${pictureId}"/></p:blipFill></p:pic>` : '') +
     `</p:spTree></p:cSld></p:sld>`
@@ -111,7 +118,7 @@ function slide(title: string, body: string[], pictureId?: string): string {
 /** A three-slide deck: numbered 1, 2 and 10 to prove the ordering is numeric. */
 export function pptxBuffer(): Buffer {
   return buildZip({
-    'ppt/slides/slide1.xml': slide('Week 1 &amp; welcome', ['First point', 'Second point'], 'rId2'),
+    'ppt/slides/slide1.xml': slide('Week 1\n&amp; welcome', ['First point', 'Second point'], 'rId2'),
     'ppt/slides/_rels/slide1.xml.rels':
       '<Relationships><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>',
     'ppt/slides/slide2.xml': slide('Week 2', ['Vectors'], 'rId2'),
