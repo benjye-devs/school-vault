@@ -19,9 +19,9 @@ export function SiteHeader({ actor }: { actor: Actor | null }) {
         </Link>
 
         {actor ? (
-          <form action="/materials" method="get" className="ml-auto hidden max-w-sm flex-1 md:block">
+          <form action="/search" method="get" className="ml-auto hidden max-w-sm flex-1 md:block">
             <label htmlFor="site-search" className="sr-only">
-              Search materials
+              Search materials and courses
             </label>
             <div className="relative">
               <Search
@@ -32,7 +32,7 @@ export function SiteHeader({ actor }: { actor: Actor | null }) {
                 id="site-search"
                 name="q"
                 type="search"
-                placeholder="Search slides, notes, topics…"
+                placeholder="Search everything…"
                 className="cv-input py-1.5 pr-3 pl-8 text-sm"
               />
             </div>

@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Download, Eye } from 'lucide-react';
-import { requirePageActor } from '@/server/auth/guards';
+import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getMaterial, listCourseTopics } from '@/server/services/materials';
+import { listMaterialQuestions } from '@/server/services/material-questions';
 import { previewKind } from '@/server/materials/file-policy';
 import {
   Badge,
@@ -22,6 +23,7 @@ import {
 import { ModerationActions } from '@/components/admin/moderation-actions';
 import { TopicEditor } from '@/components/topic-editor';
 import { MaterialReader } from '@/components/material-reader';
+import { MaterialQuestions } from '@/components/material-questions';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -53,6 +55,16 @@ export default async function MaterialPage({
         .map((folder) => folder.topic)
         .filter((topic): topic is string => topic !== null)
     : [];
+
+  // Questions exist only on approved material. A representative can answer
+  // when they are currently assigned to the material's course; administrators
+  // can answer anywhere.
+  const questions =
+    material.status === 'approved' ? await listMaterialQuestions(actor, material.id) : [];
+  const canAnswer =
+    material.status === 'approved'
+      ? await canUploadIntoCourse(actor, material.courseId)
+      : false;
 
   return (
     <div className="space-y-6">
@@ -134,6 +146,16 @@ export default async function MaterialPage({
               </div>
               <MaterialReader materialId={material.id} kind={kind} title={material.title} />
             </section>
+          ) : null}
+
+          {material.status === 'approved' ? (
+            <MaterialQuestions
+              materialId={material.id}
+              questions={questions}
+              currentUserId={actor.id}
+              canAnswer={canAnswer}
+              isAdmin={actor.role === 'admin'}
+            />
           ) : null}
         </div>
 

@@ -34,8 +34,10 @@ Designed to be deployed on Vercel with Supabase for the database and file storag
 | Uploads | Course representatives upload for the courses they are assigned to. Every upload is validated on the server and stored privately. |
 | Moderation | An administrator approves or rejects each submission. Rejected uploads show the reviewer's feedback to the uploader. |
 | Library | Only approved material is visible to students. Browse and filter by course, academic year, semester, file type and free-text search. |
+| Search | One search bar covers materials, courses, Q&A, published timetables and the caller's own bookmarks. A type filter narrows the results; row-level security still hides pending submissions and other people's private data. |
 | Files | PDFs preview inline. Every download is authorised server-side and served as a short-lived signed URL (Supabase) or a private stream (local). |
 | Requests | Students can ask for missing material or report a wrong file. A request never creates a material and never grants upload rights. |
+| Questions | Students can ask questions on an approved material. Course representatives for that course and administrators answer, mark resolved and moderate the thread. |
 | Administration | Approved index numbers (single or CSV import), course catalogue, representative assignments, accounts, password resets, settings and an audit log. |
 
 ---
@@ -47,7 +49,11 @@ Designed to be deployed on Vercel with Supabase for the database and file storag
 | Browse approved material | ✅ | ✅ | ✅ |
 | Preview / download approved material | ✅ | ✅ | ✅ |
 | Bookmark material | ✅ | ✅ | ✅ |
+| Search all academic content | ✅ | ✅ | ✅ |
 | Request missing material | ✅ | ✅ | ✅ |
+| Ask a question on approved material | ✅ | ✅ | ✅ |
+| Answer or resolve questions | ❌ | ✅ *assigned courses only* | ✅ any course |
+| Delete own question or answer | ✅ | ✅ | ✅ *and anyone's* |
 | Upload material | ❌ | ✅ *assigned courses only* | ✅ any course |
 | See own pending / rejected uploads | — | ✅ | ✅ |
 | Approve or reject a submission | ❌ | ❌ | ✅ |
@@ -338,7 +344,7 @@ Use this before putting an instance in front of real students.
 
 ## Deliberately out of scope
 
-This is the MVP. The following are explicitly not built: notifications, comments, public
-profiles, social feeds, AI features and advanced analytics. The schema keeps room for them
+This is the MVP. The following are explicitly not built: notifications, threaded discussions,
+public profiles, social feeds, AI features and advanced analytics. The schema keeps room for them
 (the audit log, download events and view counts are already recorded), but no interface
 exposes them.

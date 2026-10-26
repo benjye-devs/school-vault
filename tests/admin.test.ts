@@ -25,6 +25,7 @@ import { POST as issueRoute } from '@/app/api/admin/password-resets/[id]/route';
 import { GET as resetListRoute } from '@/app/api/admin/password-resets/route';
 import { POST as importRoute } from '@/app/api/admin/approved-students/import/route';
 import { PATCH as settingsRoute } from '@/app/api/admin/settings/route';
+import { DELETE as deleteApprovedStudentRoute } from '@/app/api/admin/approved-students/[id]/route';
 import { DELETE as deleteCourseRoute } from '@/app/api/courses/[id]/route';
 
 const PASSWORD = 'password123';
@@ -258,8 +259,100 @@ describe('administrative flows', () => {
     expect(registration.status).toBe(201);
   });
 
-  it('refuses an import from a student', async () => {
-    await registerTestStudent({ indexNumber: 'CSC/2021/030', password: PASSWORD });
+  it('deletes an unregistered index number and audits it', async () => {
+    await createAccount({ indexNumber: 'ADMIN/006', password: PASSWORD, role: 'admin' });
+    await approveIndexNumber('CSC/2021/201', 'Removed Student');
+    await signIn('ADMIN/006', PASSWORD);
+
+    const [row] = await withOwner(async (tx) => {
+      const result = await tx.query<{ id: string }>(
+        `SELECT id FROM public.approved_students WHERE index_number = 'CSC/2021/201'`,
+      );
+      return result.rows;
+    });
+
+    const response = await deleteApprovedStudentRoute(
+      new Request(`http://localhost/api/admin/approved-students/${row.id}`, { method: 'DELETE' }),
+      params(row.id),
+    );
+    expect(response.status).toBe(200);
+
+    const remaining = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM public.approved_students WHERE index_number = 'CSC/2021/201'`,
+      );
+      return result.rows[0]?.count ?? 0;
+    });
+    expect(remaining).toBe(0);
+
+    const audited = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM public.audit_logs
+          WHERE action = 'approved_student.deleted'
+            AND details->>'indexNumber' = 'CSC/2021/201'`,
+      );
+      return result.rows[0]?.count ?? 0;
+    });
+    expect(audited).toBe(1);
+  });
+
+  it('allows deleting an index number that is already registered and unlinks the account', async () => {
+    await createAccount({ indexNumber: 'ADMIN/007', password: PASSWORD, role: 'admin' });
+    const student = await registerTestStudent({ indexNumber: 'CSC/2021/202', password: PASSWORD });
+    await signIn('ADMIN/007', PASSWORD);
+
+    const [row] = await withOwner(async (tx) => {
+      const result = await tx.query<{ id: string }>(
+        `SELECT id FROM public.approved_students WHERE index_number = 'CSC/2021/202'`,
+      );
+      return result.rows;
+    });
+
+    const response = await deleteApprovedStudentRoute(
+      new Request(`http://localhost/api/admin/approved-students/${row.id}`, { method: 'DELETE' }),
+      params(row.id),
+    );
+    expect(response.status).toBe(200);
+
+    const remaining = await withOwner(async (tx) => {
+      const result = await tx.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM public.approved_students WHERE index_number = 'CSC/2021/202'`,
+      );
+      return result.rows[0]?.count ?? 0;
+    });
+    expect(remaining).toBe(0);
+
+    const profile = await withOwner(async (tx) => {
+      const result = await tx.query<{ approved_student_id: string | null }>(
+        `SELECT approved_student_id FROM public.profiles WHERE id = $1`,
+        [student.id],
+      );
+      return result.rows[0];
+    });
+    expect(profile?.approved_student_id).toBeNull();
+  });
+
+  it('refuses an index-number deletion from a student', async () => {
+    await registerTestStudent({ indexNumber: 'CSC/2021/203', password: PASSWORD });
+    await approveIndexNumber('CSC/2021/204');
+    await signIn('CSC/2021/203', PASSWORD);
+
+    const [row] = await withOwner(async (tx) => {
+      const result = await tx.query<{ id: string }>(
+        `SELECT id FROM public.approved_students WHERE index_number = 'CSC/2021/204'`,
+      );
+      return result.rows;
+    });
+
+    const response = await deleteApprovedStudentRoute(
+      new Request(`http://localhost/api/admin/approved-students/${row.id}`, { method: 'DELETE' }),
+      params(row.id),
+    );
+    expect(response.status).toBe(403);
+  });
+
+  it('refuses an import from a student', async () => {    await registerTestStudent({ indexNumber: 'CSC/2021/030', password: PASSWORD });
     await signIn('CSC/2021/030', PASSWORD);
 
     const response = await importRoute(

@@ -3,7 +3,7 @@ import { requirePageAdmin } from '@/server/auth/guards';
 import { listApprovedStudents, listProfiles } from '@/server/services/admin';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { AddApprovedStudentForm, ImportApprovedStudentsForm } from '@/components/admin/students-actions';
-import { DeleteProfileButton } from '@/components/admin/profile-actions';
+import { DeleteApprovedStudentButton, DeleteProfileButton } from '@/components/admin/profile-actions';
 import { formatDate, roleLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Manage students' };
@@ -46,6 +46,7 @@ export default async function AdminStudentsPage() {
                   <th>Status</th>
                   <th>Registered</th>
                   <th>Approved on</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -70,6 +71,16 @@ export default async function AdminStudentsPage() {
                     </td>
                     <td className="whitespace-nowrap text-muted">
                       {formatDate(student.createdAt)}
+                    </td>
+                    <td>
+                      {student.registeredProfileId ? (
+                        <span className="text-xs text-faint">Registered</span>
+                      ) : (
+                        <DeleteApprovedStudentButton
+                          approvedStudentId={student.id}
+                          indexNumber={student.indexNumber}
+                        />
+                      )}
                     </td>
                   </tr>
                 ))}

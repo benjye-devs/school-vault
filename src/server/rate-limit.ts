@@ -86,4 +86,6 @@ export const RATE_LIMITS = {
   resetRedeem: { limit: 60, windowSeconds: 60 * 60 },
   upload: { limit: 30, windowSeconds: 60 * 60 },
   request: { limit: 20, windowSeconds: 60 * 60 },
+  question: { limit: 20, windowSeconds: 60 * 60 },
+  answer: { limit: 60, windowSeconds: 60 * 60 },
 } as const;

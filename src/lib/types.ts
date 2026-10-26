@@ -79,6 +79,34 @@ export interface Timetable {
   updatedAt: string;
 }
 
+export interface MaterialAnswer {
+  id: string;
+  questionId: string;
+  authorId: string;
+  authorName: string | null;
+  authorRole: Role | null;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MaterialQuestion {
+  id: string;
+  materialId: string;
+  authorId: string;
+  authorName: string | null;
+  authorRole: Role | null;
+  body: string;
+  isResolved: boolean;
+  resolvedBy: string | null;
+  resolvedByName: string | null;
+  resolvedByRole: Role | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  answers: MaterialAnswer[];
+}
+
 export interface MaterialRequest {
   id: string;
   kind: RequestKind;

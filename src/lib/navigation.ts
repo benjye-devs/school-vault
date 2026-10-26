@@ -25,6 +25,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
+        { href: '/search', label: 'Search', description: 'Find materials and courses quickly' },
         { href: '/materials', label: 'Browse materials', description: 'Everything shared with the class' },
         { href: '/courses', label: 'Courses', description: 'Courses by year and semester' },
         { href: '/bookmarks', label: 'Bookmarks', description: 'Material you saved for later' },

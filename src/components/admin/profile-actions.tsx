@@ -48,3 +48,48 @@ export function DeleteProfileButton({
     </div>
   );
 }
+
+export function DeleteApprovedStudentButton({
+  approvedStudentId,
+  indexNumber,
+}: {
+  approvedStudentId: string;
+  indexNumber: string;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onClick() {
+    const confirmed = window.confirm(
+      `Remove index number ${indexNumber} from the approved list?\n\nIt will no longer be able to register. This cannot be undone from this page.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError(null);
+    const result = await apiDelete(`/api/admin/approved-students/${approvedStudentId}`);
+    setBusy(false);
+
+    if (!result.ok) {
+      setError(result.error ?? 'Could not remove the index number.');
+      return;
+    }
+
+    router.refresh();
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        className="cv-btn cv-btn-danger px-2 py-1 text-xs"
+        onClick={onClick}
+        disabled={busy}
+      >
+        {busy ? 'Removing…' : 'Delete'}
+      </button>
+      {error ? <span className="max-w-48 text-xs text-danger">{error}</span> : null}
+    </div>
+  );
+}

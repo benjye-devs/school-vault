@@ -127,6 +127,58 @@ export async function setApprovedStudentApproval(
   });
 }
 
+/**
+ * Remove an index number from the approved list.
+ *
+ * Deleting an approved index releases any linked account (profiles.approved_student_id
+ * is set to NULL on delete). The deletion is audited so there is still a record of
+ * which index numbers were removed and by whom.
+ */
+export async function deleteApprovedStudent(
+  actor: Actor,
+  approvedStudentId: string,
+): Promise<void> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can delete index numbers.');
+
+  await withActor(actor.id, async (tx) => {
+    const found = await tx.query<{
+      index_number: string;
+      full_name: string | null;
+      approved: boolean;
+      registered_profile_id: string | null;
+    }>(
+      `SELECT a.index_number, a.full_name, a.approved, p.id AS registered_profile_id
+         FROM public.approved_students a
+         LEFT JOIN public.profiles p ON p.approved_student_id = a.id
+        WHERE a.id = $1`,
+      [approvedStudentId],
+    );
+    const student = found.rows[0];
+    if (!student) throw notFound('That index number could not be found.');
+
+    const deleted = await tx.query(
+      'DELETE FROM public.approved_students WHERE id = $1',
+      [approvedStudentId],
+    );
+    if (deleted.rowCount === 0) {
+      throw notFound('That index number could not be found.');
+    }
+
+    await tx.query(
+      `SELECT public.write_audit('approved_student.deleted', 'approved_student', NULL, $1, $2)`,
+      [
+        JSON.stringify({
+          indexNumber: student.index_number,
+          fullName: student.full_name,
+          approved: student.approved,
+          hadRegisteredProfile: Boolean(student.registered_profile_id),
+        }),
+        actor.id,
+      ],
+    );
+  });
+}
+
 export interface ImportResult {
   total: number;
   added: number;
