@@ -94,7 +94,7 @@ export default async function TimetableDetailPage({
       ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {timetable.description ? (
             <section className="cv-card p-5">
               <h2 className="text-sm font-semibold">Description</h2>
@@ -121,7 +121,7 @@ export default async function TimetableDetailPage({
               </p>
               <a
                 href={`/api/timetables/${timetable.id}/file?disposition=attachment`}
-                className="cv-btn cv-btn-primary mt-3"
+                className="cv-btn cv-btn-primary mt-3 max-w-full break-all text-left"
               >
                 <Download size={16} />
                 Download {timetable.originalFilename}
@@ -130,7 +130,7 @@ export default async function TimetableDetailPage({
           )}
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <section className="cv-card p-5">
             <h2 className="text-sm font-semibold">Details</h2>
             <dl className="mt-2">

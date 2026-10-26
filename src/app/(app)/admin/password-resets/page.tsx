@@ -2,10 +2,7 @@ import type { Metadata } from 'next';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listResetRequests } from '@/server/services/auth';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui';
-import {
-  IssueResetTokenButton,
-  RevokeResetButton,
-} from '@/components/admin/password-resets-actions';
+import { ResetRequestActions } from '@/components/admin/password-resets-actions';
 import { formatDateTime } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Password resets' };
@@ -51,13 +48,8 @@ export default async function AdminPasswordResetsPage() {
                   </p>
                 </div>
 
-                <div className="flex shrink-0 flex-col items-end gap-2">
-                  {request.status === 'pending' ? (
-                    <IssueResetTokenButton requestId={request.id} />
-                  ) : null}
-                  {request.status === 'issued' ? (
-                    <RevokeResetButton requestId={request.id} />
-                  ) : null}
+                <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:shrink-0 sm:items-end">
+                  <ResetRequestActions requestId={request.id} status={request.status} />
                 </div>
               </div>
             </li>

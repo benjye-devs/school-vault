@@ -119,7 +119,7 @@ export default async function DashboardPage() {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {isAdmin || isRep ? (
             <section>
               <div className="mb-3 flex items-center justify-between">
@@ -202,7 +202,7 @@ export default async function DashboardPage() {
           </section>
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           {engagement ? (
             <section className="cv-card p-4">
               <h2 className="text-sm font-semibold">Students in your courses</h2>
