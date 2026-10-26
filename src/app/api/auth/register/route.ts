@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const body = await parseBody(request, schema);
-    await registerStudent({
+    const account = await registerStudent({
       indexNumber: body.indexNumber,
       password: body.password,
       confirmPassword: body.confirmPassword,
@@ -36,11 +36,15 @@ export async function POST(request: Request): Promise<Response> {
       ip,
     });
 
+    const autoApproved = account.registrationStatus === 'approved';
+
     return json(
       {
         ok: true,
-        message:
-          'Your account has been created. An administrator must approve it before you can sign in fully.',
+        registrationStatus: account.registrationStatus,
+        message: autoApproved
+          ? 'Your account is ready. Your index number was already on the class list, so you can sign in straight away.'
+          : 'Your account has been created. An administrator must approve it before you can use the library.',
       },
       { status: 201 },
     );

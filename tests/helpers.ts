@@ -111,7 +111,11 @@ export async function registerTestStudent(options: {
   email?: string;
   programme?: string;
   level?: string;
-  /** Most tests need a usable account, so approval is the default. */
+  /**
+   * By default the index number is pre-approved, so the new account is usable
+   * immediately. Pass false to register like an unknown index number and stay
+   * pending for an administrator.
+   */
   approve?: boolean;
 }): Promise<{ id: string; indexNumber: string }> {
   const password = options.password ?? 'password123';
@@ -119,7 +123,9 @@ export async function registerTestStudent(options: {
     options.email ??
     `${options.indexNumber.replace(/[^a-z0-9]/gi, '').toLowerCase()}@example.test`;
   const displayName = options.displayName ?? `Student ${options.indexNumber}`;
-  await approveIndexNumber(options.indexNumber, displayName);
+  if (options.approve !== false) {
+    await approveIndexNumber(options.indexNumber, displayName);
+  }
   const { profileId } = await registerStudent({
     indexNumber: options.indexNumber,
     password,
@@ -129,23 +135,7 @@ export async function registerTestStudent(options: {
     programme: options.programme ?? null,
     level: options.level ?? null,
   });
-  if (options.approve !== false) {
-    await approveRegistration(profileId);
-  }
   return { id: profileId, indexNumber: options.indexNumber.toUpperCase() };
-}
-
-/** Approve a pending registration directly, as an administrator would. */
-export async function approveRegistration(profileId: string): Promise<void> {
-  await withOwner(async (tx) => {
-    await tx.query(
-      `UPDATE public.profiles
-          SET registration_status = 'approved',
-              registration_reviewed_at = now()
-        WHERE id = $1`,
-      [profileId],
-    );
-  });
 }
 
 /** Sign in and place the session cookie in the jar. */

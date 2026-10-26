@@ -31,9 +31,11 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState<string | null>(
-    params.get('registered')
-      ? 'Account created. You can sign in, but an administrator must approve it before you can use the library.'
-      : null,
+    params.get('registered') === 'approved'
+      ? 'Account created. Your index number was already approved, so you can sign in right away.'
+      : params.get('registered')
+        ? 'Account created. You can sign in, but an administrator must approve it before you can use the library.'
+        : null,
   );
   const [busy, setBusy] = useState(false);
 
@@ -62,8 +64,9 @@ export function LoginForm() {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Sign in</h1>
       <p className="mt-1 text-sm text-muted">
-        Use the index number and password you chose when creating your account. New accounts can
-        sign in straight away, but stay pending until an administrator approves them.
+        Use the index number and password you chose when creating your account. Accounts for index
+        numbers already on the class list are ready immediately; new index numbers wait for
+        administrator approval.
       </p>
 
       <div className="mt-5 space-y-4">
@@ -123,7 +126,7 @@ export function RegisterForm() {
     setError(null);
 
     const form = new FormData(event.currentTarget);
-    const result = await apiPost('/api/auth/register', {
+    const result = await apiPost<{ registrationStatus?: string }>('/api/auth/register', {
       indexNumber: String(form.get('indexNumber') ?? ''),
       displayName: String(form.get('displayName') ?? ''),
       email: String(form.get('email') ?? ''),
@@ -139,7 +142,8 @@ export function RegisterForm() {
       return;
     }
 
-    router.push('/login?registered=1');
+    const autoApproved = result.data?.registrationStatus === 'approved';
+    router.push(autoApproved ? '/login?registered=approved' : '/login?registered=pending');
     router.refresh();
   }
 
@@ -147,8 +151,8 @@ export function RegisterForm() {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Create your account</h1>
       <p className="mt-1 text-sm text-muted">
-        Anyone with a valid index number can register. Every new account stays pending until an
-        administrator approves it.
+        Anyone with a valid index number can register. If your index number is already on the class
+        list you can use the library immediately; otherwise an administrator must approve you first.
       </p>
 
       <div className="mt-5 space-y-4">

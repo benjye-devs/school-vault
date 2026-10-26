@@ -55,7 +55,12 @@ export interface RegisterInput {
   ip?: string | null;
 }
 
-export async function registerStudent(input: RegisterInput): Promise<{ profileId: string }> {
+export interface RegisterResult {
+  profileId: string;
+  registrationStatus: Actor['registrationStatus'];
+}
+
+export async function registerStudent(input: RegisterInput): Promise<RegisterResult> {
   const indexNumber = normaliseIndexNumber(input.indexNumber ?? '');
   if (!isValidIndexNumber(indexNumber)) {
     throw badRequest('Enter a valid index number.');
@@ -83,8 +88,11 @@ export async function registerStudent(input: RegisterInput): Promise<{ profileId
     const rows = await withActor(
       null,
       async (tx) => {
-        const result = await tx.query<{ profile_id: string }>(
-          'SELECT public.register_student($1, $2, $3, $4, $5, $6) AS profile_id',
+        const result = await tx.query<{
+          profile_id: string;
+          registration_status: Actor['registrationStatus'];
+        }>(
+          'SELECT profile_id, registration_status FROM public.register_student($1, $2, $3, $4, $5, $6)',
           [
             indexNumber,
             passwordHash,
@@ -98,7 +106,10 @@ export async function registerStudent(input: RegisterInput): Promise<{ profileId
       },
       { allowAuth: true },
     );
-    return { profileId: rows[0].profile_id };
+    return {
+      profileId: rows[0].profile_id,
+      registrationStatus: rows[0].registration_status,
+    };
   } catch (error) {
     throw translateRegistrationError(error);
   }

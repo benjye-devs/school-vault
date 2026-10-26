@@ -53,7 +53,7 @@ export default async function AdminRegistrationsPage({
     <div className="space-y-6">
       <PageHeader
         title="Registrations"
-        description="Every new account waits here until you approve it. Approving gives the student access to the library and their course assignments."
+        description="New accounts for index numbers that are not already on the approved list wait here until you approve them. Approving gives the student access to the library and their course assignments."
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -174,8 +174,8 @@ export default async function AdminRegistrationsPage({
       )}
 
       <p className="text-xs text-faint">
-        New accounts stay pending until they are approved here. Pending and rejected accounts can
-        sign in, but cannot read the library or assignments.
+        Index numbers on the approved list skip this queue. Pending and rejected accounts can sign
+        in, but cannot read the library or assignments.
       </p>
     </div>
   );

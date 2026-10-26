@@ -21,7 +21,7 @@ export default async function AdminStudentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Manage students"
-        description="Review accounts and their registration status. The optional index list below can pre-approve students, but anyone may register and wait for approval."
+        description="Review accounts and their registration status. Index numbers on the approved list can register and start using the library immediately; anyone else may register and wait for approval."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">

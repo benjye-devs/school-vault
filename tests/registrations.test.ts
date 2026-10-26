@@ -1,9 +1,11 @@
 /**
  * Self-registration with administrator approval.
  *
- * A new account can sign in but can read nothing until an administrator
- * approves it. Pending and rejected accounts are refused by the service layer
- * and by row-level security underneath it.
+ * A student whose index number is already on the approved list is signed in
+ * with library access immediately. Any other new account can sign in but can
+ * read nothing until an administrator approves it. Pending and rejected
+ * accounts are refused by the service layer and by row-level security
+ * underneath it.
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -74,6 +76,20 @@ describe('registration approval', () => {
       new Request('http://localhost/api/assignments'),
     );
     expect(deniedAssignments.status).toBe(403);
+  });
+
+  it('gives a pre-approved index number immediate access without review', async () => {
+    await registerTestStudent({ indexNumber: 'CSC/2021/300', password: PASSWORD });
+    signOut();
+
+    const actor = await signIn('CSC/2021/300', PASSWORD);
+    expect(actor.registrationStatus).toBe('approved');
+
+    const materials = await materialsRoute(new Request('http://localhost/api/materials'));
+    expect(materials.status).toBe(200);
+
+    const assignments = await assignmentsRoute(new Request('http://localhost/api/assignments'));
+    expect(assignments.status).toBe(200);
   });
 
   it('shows pending registrations to an administrator and approves one', async () => {

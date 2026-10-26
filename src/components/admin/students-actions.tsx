@@ -29,7 +29,9 @@ export function AddApprovedStudentForm() {
       return;
     }
 
-    setMessage('Index number approved. The student can now register.');
+    setMessage(
+      'Index number approved. The student can register and start using the library immediately.',
+    );
     (event.target as HTMLFormElement).reset();
     router.refresh();
   }
