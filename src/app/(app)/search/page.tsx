@@ -219,7 +219,7 @@ export default async function SearchPage({
                       <span>•</span>
                       <span>{formatDate(question.createdAt)}</span>
                     </div>
-                    <p className="mt-2 line-clamp-3 text-sm text-navy">{question.body}</p>
+                    <p className="mt-2 line-clamp-3 break-words text-sm text-navy">{question.body}</p>
                     <p className="mt-2 text-xs text-muted">
                       {question.answerCount} answer{question.answerCount === 1 ? '' : 's'}
                       {question.isResolved ? ' • Resolved' : ' • Open'}

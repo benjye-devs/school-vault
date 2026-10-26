@@ -19,9 +19,9 @@ export function SiteHeader({ actor }: { actor: Actor | null }) {
         </Link>
 
         {actor ? (
-          <form action="/search" method="get" className="ml-auto hidden max-w-sm flex-1 md:block">
+          <form action="/search" method="get" className="ml-auto hidden max-w-sm flex-1 lg:block">
             <label htmlFor="site-search" className="sr-only">
-              Search materials and courses
+              Search all academic content
             </label>
             <div className="relative">
               <Search
@@ -50,24 +50,31 @@ export function SiteHeader({ actor }: { actor: Actor | null }) {
 
         {actor ? (
           <>
-            <div className="ml-auto flex items-center gap-2 md:ml-0">
-              <Link
-                href="/account"
-                className="hidden items-center gap-2 rounded-md px-2 py-1 hover:bg-surface sm:flex"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-hover">
-                  {(actor.displayName ?? actor.indexNumber).slice(0, 1).toUpperCase()}
+            <Link
+              href="/search"
+              aria-label="Search all academic content"
+              title="Search"
+              className="cv-btn cv-btn-ghost ml-auto px-2 lg:hidden"
+            >
+              <Search size={20} />
+            </Link>
+
+            <Link
+              href="/account"
+              className="hidden items-center gap-2 rounded-md px-2 py-1 hover:bg-surface lg:flex"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-hover">
+                {(actor.displayName ?? actor.indexNumber).slice(0, 1).toUpperCase()}
+              </span>
+              <span className="text-left leading-tight">
+                <span className="block text-xs font-medium text-navy">
+                  {actor.displayName ?? actor.indexNumber}
                 </span>
-                <span className="text-left leading-tight">
-                  <span className="block text-xs font-medium text-navy">
-                    {actor.displayName ?? actor.indexNumber}
-                  </span>
-                  <span className="block text-[11px] text-faint">{roleLabel(actor.role)}</span>
-                </span>
-              </Link>
-              <div className="hidden sm:block">
-                <SignOutButton />
-              </div>
+                <span className="block text-[11px] text-faint">{roleLabel(actor.role)}</span>
+              </span>
+            </Link>
+            <div className="hidden lg:block">
+              <SignOutButton />
             </div>
             <MobileNav role={actor.role} />
           </>

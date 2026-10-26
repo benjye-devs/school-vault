@@ -52,12 +52,16 @@ export default async function AdminStudentsPage() {
               <tbody>
                 {approved.map((student) => (
                   <tr key={student.id}>
-                    <td className="font-mono text-xs">{student.indexNumber}</td>
-                    <td className="text-muted">{student.fullName ?? '—'}</td>
-                    <td>
+                    <td data-label="Index number" className="font-mono text-xs">
+                      {student.indexNumber}
+                    </td>
+                    <td data-label="Name" className="text-muted">
+                      {student.fullName ?? '—'}
+                    </td>
+                    <td data-label="Status">
                       <StatusBadge status={student.approved ? 'active' : 'disabled'} />
                     </td>
-                    <td className="text-muted">
+                    <td data-label="Registered" className="text-muted">
                       {student.registeredProfileId ? (
                         <>
                           {student.registeredName ?? 'Registered'}
@@ -69,10 +73,10 @@ export default async function AdminStudentsPage() {
                         'Not yet'
                       )}
                     </td>
-                    <td className="whitespace-nowrap text-muted">
+                    <td data-label="Approved on" className="whitespace-nowrap text-muted">
                       {formatDate(student.createdAt)}
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       {student.registeredProfileId ? (
                         <span className="text-xs text-faint">Registered</span>
                       ) : (
@@ -110,16 +114,22 @@ export default async function AdminStudentsPage() {
               <tbody>
                 {profiles.items.map((profile) => (
                   <tr key={profile.id}>
-                    <td className="font-mono text-xs">{profile.indexNumber}</td>
-                    <td className="text-muted">{profile.displayName ?? '—'}</td>
-                    <td className="text-muted">{roleLabel(profile.role)}</td>
-                    <td>
+                    <td data-label="Index number" className="font-mono text-xs">
+                      {profile.indexNumber}
+                    </td>
+                    <td data-label="Name" className="text-muted">
+                      {profile.displayName ?? '—'}
+                    </td>
+                    <td data-label="Role" className="text-muted">
+                      {roleLabel(profile.role)}
+                    </td>
+                    <td data-label="Status">
                       <StatusBadge status={profile.accountStatus} />
                     </td>
-                    <td className="whitespace-nowrap text-muted">
+                    <td data-label="Last seen" className="whitespace-nowrap text-muted">
                       {profile.lastActiveAt ? formatDate(profile.lastActiveAt) : '—'}
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       {profile.id === actor.id ? (
                         <span className="text-xs text-faint">—</span>
                       ) : (

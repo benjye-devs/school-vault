@@ -142,12 +142,18 @@ export default async function AdminPage() {
             <tbody>
               {audit.items.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="whitespace-nowrap text-muted">{formatDateTime(entry.createdAt)}</td>
-                  <td className="text-muted">{entry.actorName ?? 'System'}</td>
-                  <td>
+                  <td data-label="When" className="whitespace-nowrap text-muted">
+                    {formatDateTime(entry.createdAt)}
+                  </td>
+                  <td data-label="Who" className="text-muted">
+                    {entry.actorName ?? 'System'}
+                  </td>
+                  <td data-label="Action">
                     <span className="font-mono text-xs">{entry.action}</span>
                   </td>
-                  <td className="text-muted">{entry.entityType ?? '—'}</td>
+                  <td data-label="Entity" className="text-muted">
+                    {entry.entityType ?? '—'}
+                  </td>
                 </tr>
               ))}
             </tbody>

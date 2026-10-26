@@ -72,10 +72,10 @@ export default async function AdminAuditLogsPage({
               <tbody>
                 {result.items.map((entry) => (
                   <tr key={entry.id}>
-                    <td className="whitespace-nowrap text-muted">
+                    <td data-label="When" className="whitespace-nowrap text-muted">
                       {formatDateTime(entry.createdAt)}
                     </td>
-                    <td className="text-muted">
+                    <td data-label="Who" className="text-muted">
                       {entry.actorName ?? 'System'}
                       {entry.actorRole ? (
                         <span className="block text-xs text-faint">
@@ -83,10 +83,10 @@ export default async function AdminAuditLogsPage({
                         </span>
                       ) : null}
                     </td>
-                    <td>
+                    <td data-label="Action">
                       <span className="font-mono text-xs">{entry.action}</span>
                     </td>
-                    <td className="text-xs text-muted">
+                    <td data-label="Entity" className="text-xs text-muted">
                       {entry.entityType ?? '—'}
                       {entry.entityId ? (
                         <span className="block font-mono text-[11px] text-faint">
@@ -94,7 +94,7 @@ export default async function AdminAuditLogsPage({
                         </span>
                       ) : null}
                     </td>
-                    <td className="max-w-sm truncate text-xs text-muted">
+                    <td data-label="Details" className="max-w-sm truncate text-xs text-muted">
                       {Object.keys(entry.details ?? {}).length > 0
                         ? JSON.stringify(entry.details)
                         : '—'}

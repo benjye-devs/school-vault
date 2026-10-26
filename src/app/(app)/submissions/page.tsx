@@ -54,7 +54,7 @@ export default async function SubmissionsPage() {
             <tbody>
               {materials.map((material) => (
                 <tr key={material.id}>
-                  <td>
+                  <td data-label="Title">
                     <Link
                       href={`/materials/${material.id}`}
                       className="font-medium text-navy hover:text-accent hover:underline"
@@ -70,18 +70,22 @@ export default async function SubmissionsPage() {
                       </p>
                     ) : null}
                   </td>
-                  <td className="text-muted">
+                  <td data-label="Course" className="text-muted">
                     {material.courseName}
                     {material.courseCode ? ` (${material.courseCode})` : ''}
                   </td>
-                  <td className="whitespace-nowrap text-muted">
+                  <td data-label="Term" className="whitespace-nowrap text-muted">
                     {semesterLabel(material.semester)}
                     <br />
                     <span className="text-xs">{material.academicYear}</span>
                   </td>
-                  <td className="whitespace-nowrap text-muted">{formatBytes(material.fileSize)}</td>
-                  <td className="whitespace-nowrap text-muted">{formatDate(material.createdAt)}</td>
-                  <td className="whitespace-nowrap">
+                  <td data-label="Size" className="whitespace-nowrap text-muted">
+                    {formatBytes(material.fileSize)}
+                  </td>
+                  <td data-label="Uploaded" className="whitespace-nowrap text-muted">
+                    {formatDate(material.createdAt)}
+                  </td>
+                  <td data-label="Status" className="whitespace-nowrap">
                     <StatusBadge status={material.status} />
                   </td>
                 </tr>

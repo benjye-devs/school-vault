@@ -124,7 +124,7 @@ export default async function MaterialPage({
         </Notice>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-5">
           {material.description ? (
             <section className="cv-card p-5">

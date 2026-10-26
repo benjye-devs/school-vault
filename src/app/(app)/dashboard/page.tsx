@@ -71,7 +71,7 @@ export default async function DashboardPage() {
         </section>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-6">
           {isAdmin || isRep ? (
             <section>
@@ -100,7 +100,7 @@ export default async function DashboardPage() {
                     <tbody>
                       {submissions.slice(0, 6).map((material) => (
                         <tr key={material.id}>
-                          <td>
+                          <td data-label="Title">
                             <Link
                               href={`/materials/${material.id}`}
                               className="font-medium text-navy hover:text-accent hover:underline"
@@ -108,11 +108,13 @@ export default async function DashboardPage() {
                               {material.title}
                             </Link>
                           </td>
-                          <td className="text-muted">{material.courseName}</td>
-                          <td className="whitespace-nowrap text-muted">
+                          <td data-label="Course" className="text-muted">
+                            {material.courseName}
+                          </td>
+                          <td data-label="Uploaded" className="whitespace-nowrap text-muted">
                             {formatDate(material.createdAt)}
                           </td>
-                          <td className="whitespace-nowrap">
+                          <td data-label="Status" className="whitespace-nowrap">
                             <StatusBadge status={material.status} />
                           </td>
                         </tr>

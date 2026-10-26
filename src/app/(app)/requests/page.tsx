@@ -28,7 +28,7 @@ export default async function RequestsPage() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <RequestForm
           courses={courses.map((course) => ({
             id: course.id,

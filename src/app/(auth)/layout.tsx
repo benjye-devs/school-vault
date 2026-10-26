@@ -3,7 +3,7 @@ import { Library } from 'lucide-react';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <header className="border-b border-line">
         <div className="mx-auto flex h-16 w-full max-w-5xl items-center px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">

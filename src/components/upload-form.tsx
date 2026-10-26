@@ -303,7 +303,7 @@ export function UploadForm({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line pt-4">
+        <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center">
           <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
             <Upload size={16} />
             {busy ? 'Uploading…' : 'Upload for review'}

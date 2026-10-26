@@ -163,7 +163,7 @@ export function SlideReader({ materialId, title }: { materialId: string; title: 
                 src={`/api/materials/${materialId}/slide-media?name=${encodeURIComponent(image)}`}
                 alt=""
                 loading="lazy"
-                className="mx-auto max-h-[30rem] rounded border border-line"
+                className="mx-auto max-h-[30rem] max-w-full rounded border border-line"
               />
             ))}
           </div>
@@ -256,7 +256,7 @@ export function SlideReader({ materialId, title }: { materialId: string; title: 
                     src={`/api/materials/${materialId}/slide-media?name=${encodeURIComponent(image)}`}
                     alt={`Picture on slide ${slide.number}`}
                     loading="lazy"
-                    className="mx-auto max-h-[26rem] rounded border border-line"
+                    className="mx-auto max-h-[26rem] max-w-full rounded border border-line"
                   />
                 ))}
               </div>

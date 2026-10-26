@@ -32,7 +32,7 @@ export function TimetablePreview({
         <iframe
           src={`${src}#view=FitH`}
           title={title}
-          className="h-[70vh] w-full bg-white"
+          className="h-[70dvh] w-full bg-white"
         />
       </div>
     );
@@ -44,7 +44,7 @@ export function TimetablePreview({
         <img
           src={src}
           alt={title}
-          className="max-h-[70vh] w-auto max-w-full rounded border border-line object-contain"
+          className="max-h-[70dvh] w-auto max-w-full rounded border border-line object-contain"
         />
       </div>
     );

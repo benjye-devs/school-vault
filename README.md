@@ -35,6 +35,7 @@ Designed to be deployed on Vercel with Supabase for the database and file storag
 | Moderation | An administrator approves or rejects each submission. Rejected uploads show the reviewer's feedback to the uploader. |
 | Library | Only approved material is visible to students. Browse and filter by course, academic year, semester, file type and free-text search. |
 | Search | One search bar covers materials, courses, Q&A, published timetables and the caller's own bookmarks. A type filter narrows the results; row-level security still hides pending submissions and other people's private data. |
+| Devices | The whole interface adapts from small phones to wide desktops: a mobile drawer with its own search field, card-style tables on narrow screens, touch-sized controls, and inputs that do not trigger iOS zoom. |
 | Files | PDFs preview inline. Every download is authorised server-side and served as a short-lived signed URL (Supabase) or a private stream (local). |
 | Requests | Students can ask for missing material or report a wrong file. A request never creates a material and never grants upload rights. |
 | Questions | Students can ask questions on an approved material. Course representatives for that course and administrators answer, mark resolved and moderate the thread. |

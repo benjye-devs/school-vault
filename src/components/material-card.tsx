@@ -71,7 +71,7 @@ export function MaterialList({ materials }: { materials: Material[] }) {
 export function MaterialRow({ material }: { material: Material }) {
   return (
     <tr>
-      <td>
+      <td data-label="Title">
         <Link
           href={`/materials/${material.id}`}
           className="font-medium text-navy hover:text-accent hover:underline"
@@ -82,21 +82,23 @@ export function MaterialRow({ material }: { material: Material }) {
           <p className="mt-0.5 text-xs text-muted">{material.topic}</p>
         ) : null}
       </td>
-      <td className="text-muted">
+      <td data-label="Course" className="text-muted">
         {material.courseName}
         {material.courseCode ? ` (${material.courseCode})` : ''}
       </td>
-      <td className="whitespace-nowrap text-muted">
+      <td data-label="Term" className="whitespace-nowrap text-muted">
         {semesterLabel(material.semester)} · {material.academicYear}
       </td>
-      <td className="whitespace-nowrap text-muted">
+      <td data-label="Uploaded by" className="whitespace-nowrap text-muted">
         {uploaderLabel(material.uploaderName, material.uploaderRole)}
       </td>
-      <td className="whitespace-nowrap text-muted">{formatDate(material.createdAt)}</td>
-      <td className="whitespace-nowrap">
+      <td data-label="Uploaded" className="whitespace-nowrap text-muted">
+        {formatDate(material.createdAt)}
+      </td>
+      <td data-label="Status" className="whitespace-nowrap">
         <StatusBadge status={material.status} />
       </td>
-      <td className="whitespace-nowrap">
+      <td data-label="Actions" className="whitespace-nowrap">
         <a
           href={`/api/materials/${material.id}/file?disposition=attachment`}
           className="cv-btn cv-btn-ghost px-2"

@@ -40,14 +40,13 @@ export default async function AdminCoursesPage() {
                 <th>Lecturer</th>
                 <th>Material</th>
                 <th>Status</th>
-                <th />
-                <th />
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {courses.map((course) => (
                 <tr key={course.id}>
-                  <td>
+                  <td data-label="Course">
                     <Link
                       href={`/courses/${course.id}`}
                       className="font-medium text-navy hover:text-accent hover:underline"
@@ -55,15 +54,21 @@ export default async function AdminCoursesPage() {
                       {course.courseName}
                     </Link>
                   </td>
-                  <td className="font-mono text-xs text-muted">{course.courseCode ?? '—'}</td>
-                  <td className="whitespace-nowrap text-muted">
+                  <td data-label="Code" className="font-mono text-xs text-muted">
+                    {course.courseCode ?? '—'}
+                  </td>
+                  <td data-label="Term" className="whitespace-nowrap text-muted">
                     {semesterLabel(course.semester)}
                     <br />
                     <span className="text-xs">{course.academicYear}</span>
                   </td>
-                  <td className="text-muted">{course.lecturerName ?? '—'}</td>
-                  <td className="tabular-nums text-muted">{course.materialCount ?? 0}</td>
-                  <td className="whitespace-nowrap">
+                  <td data-label="Lecturer" className="text-muted">
+                    {course.lecturerName ?? '—'}
+                  </td>
+                  <td data-label="Material" className="tabular-nums text-muted">
+                    {course.materialCount ?? 0}
+                  </td>
+                  <td data-label="Status" className="whitespace-nowrap">
                     <span
                       className={
                         course.status === 'active'
@@ -74,15 +79,18 @@ export default async function AdminCoursesPage() {
                       {course.status}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap text-right">
-                    <ArchiveCourseButton courseId={course.id} archived={course.status === 'archived'} />
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <DeleteCourseButton
-                      courseId={course.id}
-                      courseName={course.courseName}
-                      materialCount={course.materialCount ?? 0}
-                    />
+                  <td data-label="Actions" className="whitespace-nowrap">
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      <ArchiveCourseButton
+                        courseId={course.id}
+                        archived={course.status === 'archived'}
+                      />
+                      <DeleteCourseButton
+                        courseId={course.id}
+                        courseName={course.courseName}
+                        materialCount={course.materialCount ?? 0}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}

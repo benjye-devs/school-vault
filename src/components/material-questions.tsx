@@ -236,7 +236,9 @@ function QuestionItem({
         </div>
       </div>
 
-      <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-ink">{question.body}</p>
+      <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-ink">
+        {question.body}
+      </p>
 
       {question.isResolved && question.resolvedAt ? (
         <p className="mt-2 text-xs text-ok" suppressHydrationWarning>
@@ -275,7 +277,7 @@ function QuestionItem({
                     </button>
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-ink">
+                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-ink">
                   {answer.body}
                 </p>
               </li>
@@ -307,7 +309,7 @@ export function MaterialQuestions({
   const unresolved = questions.filter((question) => !question.isResolved).length;
 
   return (
-    <section className="cv-card p-5" id="questions">
+    <section className="cv-card scroll-mt-20 p-5" id="questions">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold">

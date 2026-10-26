@@ -78,14 +78,14 @@ export function MaterialReader({
         <iframe
           src={`${fileUrl}#view=FitH`}
           title={title}
-          className="h-[78vh] w-full bg-white"
+          className="h-[78dvh] w-full bg-white"
         />
       ) : (
         <div className="flex justify-center bg-surface p-4">
           <img
             src={fileUrl}
             alt={title}
-            className="max-h-[78vh] w-auto max-w-full rounded border border-line object-contain"
+            className="max-h-[78dvh] w-auto max-w-full rounded border border-line object-contain"
           />
         </div>
       )}

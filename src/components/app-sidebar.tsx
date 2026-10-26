@@ -18,7 +18,7 @@ export function AppSidebar({ role }: { role: Role }) {
   return (
     <nav
       aria-label="Main navigation"
-      className="hidden w-60 shrink-0 md:block"
+      className="hidden w-60 shrink-0 lg:block"
     >
       <div className="sticky top-20 space-y-6">
         {sections.map((section) => (

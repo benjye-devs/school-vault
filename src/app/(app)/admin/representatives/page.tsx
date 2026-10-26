@@ -59,13 +59,13 @@ export default async function AdminRepresentativesPage() {
                   <th>Course</th>
                   <th>Assigned</th>
                   <th>By</th>
-                  <th />
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {active.map((assignment) => (
                   <tr key={assignment.id}>
-                    <td>
+                    <td data-label="Representative">
                       <span className="font-medium text-navy">
                         {assignment.displayName ?? 'Unnamed'}
                       </span>
@@ -73,15 +73,17 @@ export default async function AdminRepresentativesPage() {
                         {assignment.indexNumber}
                       </span>
                     </td>
-                    <td className="text-muted">
+                    <td data-label="Course" className="text-muted">
                       {assignment.courseName}
                       {assignment.courseCode ? ` (${assignment.courseCode})` : ''}
                     </td>
-                    <td className="whitespace-nowrap text-muted">
+                    <td data-label="Assigned" className="whitespace-nowrap text-muted">
                       {formatDate(assignment.assignedAt)}
                     </td>
-                    <td className="text-muted">{assignment.assignedByName ?? '—'}</td>
-                    <td className="whitespace-nowrap text-right">
+                    <td data-label="By" className="text-muted">
+                      {assignment.assignedByName ?? '—'}
+                    </td>
+                    <td data-label="Actions" className="whitespace-nowrap sm:text-right">
                       <RevokeAssignmentButton assignmentId={assignment.id} />
                     </td>
                   </tr>
@@ -107,9 +109,13 @@ export default async function AdminRepresentativesPage() {
               <tbody>
                 {revoked.map((assignment) => (
                   <tr key={assignment.id}>
-                    <td className="text-muted">{assignment.displayName ?? assignment.indexNumber}</td>
-                    <td className="text-muted">{assignment.courseName}</td>
-                    <td className="whitespace-nowrap text-muted">
+                    <td data-label="Representative" className="text-muted">
+                      {assignment.displayName ?? assignment.indexNumber}
+                    </td>
+                    <td data-label="Course" className="text-muted">
+                      {assignment.courseName}
+                    </td>
+                    <td data-label="Revoked" className="whitespace-nowrap text-muted">
                       {formatDate(assignment.revokedAt)}
                     </td>
                   </tr>
