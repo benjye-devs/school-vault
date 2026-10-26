@@ -105,6 +105,8 @@ async function createAsAdmin(courseId: string, publish = false): Promise<string>
   );
   expect(response.status).toBe(201);
   const payload = await response.json();
+  expect(payload.assignment.creatorRole).toBe('admin');
+  expect(payload.assignment.creatorName).toBeUndefined();
   return payload.assignment.id;
 }
 
@@ -171,7 +173,10 @@ describe('assignments', () => {
       jsonRequest('http://localhost/api/assignments', assignmentBody(courseA)),
     );
     expect(own.status).toBe(201);
-    expect((await own.json()).assignment.status).toBe('draft');
+    const ownBody = await own.json();
+    expect(ownBody.assignment.status).toBe('draft');
+    expect(ownBody.assignment.creatorRole).toBe('course_rep');
+    expect(ownBody.assignment.creatorName).toBeUndefined();
 
     const other = await createRoute(
       jsonRequest('http://localhost/api/assignments', assignmentBody(courseB)),

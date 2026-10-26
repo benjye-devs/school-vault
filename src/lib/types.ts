@@ -211,7 +211,8 @@ export interface Assignment {
   dueOn: string;
   status: AssignmentStatus;
   createdBy: string;
-  creatorName: string | null;
+  /** Only the creator's title is shown; their name stays private. */
+  creatorRole: Role | null;
   publishedAt: string | null;
   archivedAt: string | null;
   createdAt: string;

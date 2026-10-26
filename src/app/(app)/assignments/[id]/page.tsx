@@ -5,7 +5,7 @@ import { ArrowLeft, CalendarClock, Download, Eye, Paperclip } from 'lucide-react
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getAssignment } from '@/server/services/assignments';
 import { Badge, DetailRow, Notice, PageHeader, StatusBadge } from '@/components/ui';
-import { formatBytes, formatDate, formatDateTime, semesterLabel } from '@/lib/format';
+import { formatBytes, formatDate, formatDateTime, roleLabel, semesterLabel } from '@/lib/format';
 import { AssignmentActions } from '@/components/assignments/assignment-actions';
 import {
   AttachmentDeleteButton,
@@ -84,20 +84,18 @@ export default async function AssignmentPage({
             </p>
           </section>
 
-          <section className="cv-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                <Paperclip size={16} className="text-muted" />
-                Attachments
-              </h2>
-              <span className="text-xs text-faint">
-                {assignment.attachmentCount} file{assignment.attachmentCount === 1 ? '' : 's'}
-              </span>
-            </div>
+          {assignment.attachments.length > 0 ? (
+            <section className="cv-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <Paperclip size={16} className="text-muted" />
+                  Attachments
+                </h2>
+                <span className="text-xs text-faint">
+                  {assignment.attachmentCount} file{assignment.attachmentCount === 1 ? '' : 's'}
+                </span>
+              </div>
 
-            {assignment.attachments.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No files were attached to this assignment.</p>
-            ) : (
               <ul className="mt-3 space-y-2">
                 {assignment.attachments.map((attachment) => (
                   <li
@@ -139,18 +137,14 @@ export default async function AssignmentPage({
                   </li>
                 ))}
               </ul>
-            )}
 
-            {canManage ? (
-              <div className="mt-4 border-t border-line pt-4">
-                <AttachmentUploader assignmentId={assignment.id} />
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-faint">
-                These files are for reading only. There is nothing to submit.
-              </p>
-            )}
-          </section>
+              {!canManage ? (
+                <p className="mt-3 text-xs text-faint">
+                  These files are for reading only. There is nothing to submit.
+                </p>
+              ) : null}
+            </section>
+          ) : null}
         </div>
 
         <aside className="space-y-4">
@@ -174,7 +168,7 @@ export default async function AssignmentPage({
               </DetailRow>
               <DetailRow label="Semester">{semesterLabel(assignment.semester)}</DetailRow>
               <DetailRow label="Academic year">{assignment.academicYear}</DetailRow>
-              <DetailRow label="Set by">{assignment.creatorName ?? 'Administrator'}</DetailRow>
+              <DetailRow label="Set by">{roleLabel(assignment.creatorRole)}</DetailRow>
               {assignment.publishedAt ? (
                 <DetailRow label="Published">{formatDateTime(assignment.publishedAt)}</DetailRow>
               ) : null}
@@ -199,6 +193,9 @@ export default async function AssignmentPage({
                   status={assignment.status}
                   canDelete={actor.role === 'admin'}
                 />
+              </div>
+              <div className="mt-4 border-t border-line pt-4">
+                <AttachmentUploader assignmentId={assignment.id} />
               </div>
             </section>
           ) : null}

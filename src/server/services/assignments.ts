@@ -18,6 +18,7 @@ import type {
   AssignmentDeadline,
   AssignmentStatus,
   Paged,
+  Role,
 } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
@@ -44,7 +45,7 @@ interface AssignmentRow {
   due_on: string;
   status: AssignmentStatus;
   created_by: string;
-  creator_name: string | null;
+  creator_role: Role | null;
   published_at: unknown;
   archived_at: unknown;
   created_at: unknown;
@@ -91,7 +92,7 @@ function mapAssignment(row: AssignmentRow, attachments: AssignmentAttachment[] =
     dueOn: row.due_on,
     status: row.status,
     createdBy: row.created_by,
-    creatorName: row.creator_name,
+    creatorRole: row.creator_role,
     publishedAt: toIsoOrNull(row.published_at),
     archivedAt: toIsoOrNull(row.archived_at),
     createdAt: toIso(row.created_at),
@@ -107,7 +108,7 @@ const SELECT_ASSIGNMENT = `
          c.course_name, c.course_code, c.academic_year, c.semester,
          a.assigned_on::text AS assigned_on,
          a.due_on::text AS due_on,
-         a.status, a.created_by, p.display_name AS creator_name,
+         a.status, a.created_by, p.role AS creator_role,
          a.published_at, a.archived_at, a.created_at, a.updated_at,
          (a.due_on < current_date) AS is_past,
          (SELECT count(*)::int FROM public.assignment_attachments aa
