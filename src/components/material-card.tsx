@@ -10,7 +10,14 @@ import {
 } from '@/lib/format';
 import { Badge, StatusBadge } from '@/components/ui';
 
-export function MaterialCard({ material }: { material: Material }) {
+export function MaterialCard({
+  material,
+  editHref,
+}: {
+  material: Material;
+  /** Present only when the viewer may edit this material. */
+  editHref?: string;
+}) {
   return (
     <article className="cv-card flex flex-col gap-3 p-4 transition-colors hover:border-line-strong">
       <div className="flex items-start gap-3">
@@ -18,12 +25,22 @@ export function MaterialCard({ material }: { material: Material }) {
           <FileText size={17} />
         </span>
         <div className="min-w-0 flex-1">
-          <Link
-            href={`/materials/${material.id}`}
-            className="block truncate text-[15px] font-medium text-navy hover:text-accent"
-          >
-            {material.title}
-          </Link>
+          <div className="flex items-start justify-between gap-2">
+            <Link
+              href={`/materials/${material.id}`}
+              className="block min-w-0 flex-1 truncate text-[15px] font-medium text-navy hover:text-accent"
+            >
+              {material.title}
+            </Link>
+            {editHref ? (
+              <Link
+                href={editHref}
+                className="shrink-0 text-xs font-medium text-accent hover:underline"
+              >
+                Edit
+              </Link>
+            ) : null}
+          </div>
           <p className="mt-0.5 truncate text-sm text-muted">
             {material.courseName}
             {material.courseCode ? ` (${material.courseCode})` : ''} · {semesterLabel(material.semester)}{' '}
@@ -58,11 +75,22 @@ export function MaterialCard({ material }: { material: Material }) {
   );
 }
 
-export function MaterialList({ materials }: { materials: Material[] }) {
+export function MaterialList({
+  materials,
+  editHref,
+}: {
+  materials: Material[];
+  /** Return an edit URL only for files the viewer may change. */
+  editHref?: (material: Material) => string | undefined;
+}) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {materials.map((material) => (
-        <MaterialCard key={material.id} material={material} />
+        <MaterialCard
+          key={material.id}
+          material={material}
+          editHref={editHref?.(material)}
+        />
       ))}
     </div>
   );

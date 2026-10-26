@@ -106,7 +106,13 @@ export default async function AdminMaterialsPage({
                     ) : null}
                   </div>
 
-                  <div className="shrink-0">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Link
+                      href={`/materials/${material.id}/edit`}
+                      className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
+                    >
+                      Edit
+                    </Link>
                     <ModerationActions
                       materialId={material.id}
                       canApprove={material.status !== 'approved'}

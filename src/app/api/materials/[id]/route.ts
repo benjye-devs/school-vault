@@ -10,6 +10,7 @@ const patchSchema = z.object({
   lecturerName: z.string().max(200).nullable().optional(),
   academicYear: z.string().min(1).optional(),
   semester: z.number().int().min(1).max(3).optional(),
+  courseId: z.uuid().optional(),
 });
 
 export async function GET(
@@ -56,6 +57,7 @@ export async function PATCH(
         lecturerName: field('lecturerName') || null,
         academicYear: field('academicYear') || undefined,
         semester: semesterRaw ? Number.parseInt(semesterRaw, 10) : undefined,
+        courseId: field('courseId') || undefined,
       };
 
       const file = form.get('file');

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { BookOpen, Download, Eye } from 'lucide-react';
+import { BookOpen, Download, Eye, Pencil } from 'lucide-react';
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getMaterial, listCourseTopics } from '@/server/services/materials';
 import { listMaterialQuestions } from '@/server/services/material-questions';
@@ -209,6 +209,13 @@ export default async function MaterialPage({
                 Deleting removes the stored file for everyone. This cannot be undone.
               </p>
               <div className="mt-3 flex flex-col gap-3">
+                <Link
+                  href={`/materials/${material.id}/edit`}
+                  className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
+                >
+                  <Pencil size={14} />
+                  Edit details and folder
+                </Link>
                 <TopicEditor
                   materialId={material.id}
                   currentTopic={material.topic}

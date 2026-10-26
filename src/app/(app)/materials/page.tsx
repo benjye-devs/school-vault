@@ -91,7 +91,14 @@ export default async function MaterialsPage({
         />
       ) : (
         <>
-          <MaterialList materials={result.items} />
+          <MaterialList
+            materials={result.items}
+            editHref={
+              actor.role === 'admin'
+                ? (material) => `/materials/${material.id}/edit`
+                : undefined
+            }
+          />
           <Pagination page={result.page} pageCount={result.pageCount} buildHref={buildHref} />
         </>
       )}

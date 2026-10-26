@@ -676,6 +676,12 @@ export interface UpdateMaterialInput {
   lecturerName?: string | null;
   academicYear?: string;
   semester?: number;
+  /**
+   * Move the material into another course. Only an administrator may do this;
+   * the destination's academic year and semester are applied automatically so
+   * the material cannot end up listed under a term its course does not use.
+   */
+  courseId?: string;
   file?: {
     filename: string;
     declaredType: string | null;
@@ -704,6 +710,35 @@ export async function updateMaterial(
     await assertUploadAllowed(actor, material.courseId);
   }
 
+  const requestedCourseId = input.courseId?.trim();
+  const movingCourse = Boolean(requestedCourseId && requestedCourseId !== material.courseId);
+  let destinationCourse: { id: string; academic_year: string; semester: number } | null = null;
+
+  if (movingCourse) {
+    if (actor.role !== 'admin') {
+      throw forbidden('Only an administrator can move a material to another course.');
+    }
+
+    const rows = await withActor(actor.id, async (tx) => {
+      const result = await tx.query<{
+        id: string;
+        academic_year: string;
+        semester: number;
+      }>(
+        `SELECT id, academic_year, semester
+           FROM public.courses
+          WHERE id = $1 AND status = 'active'`,
+        [requestedCourseId],
+      );
+      return result.rows;
+    });
+
+    destinationCourse = rows[0] ?? null;
+    if (!destinationCourse) {
+      throw badRequest('Choose an active course to move this material into.');
+    }
+  }
+
   const validated = input.file ? validateUpload(input.file) : null;
 
   const updates: string[] = [];
@@ -712,6 +747,12 @@ export async function updateMaterial(
     params.push(value);
     return `$${params.length}`;
   };
+
+  if (destinationCourse) {
+    updates.push(`course_id = ${push(destinationCourse.id)}`);
+    updates.push(`academic_year = ${push(destinationCourse.academic_year)}`);
+    updates.push(`semester = ${push(Number(destinationCourse.semester))}`);
+  }
 
   if (input.title !== undefined) {
     const title = input.title.trim();
@@ -725,15 +766,21 @@ export async function updateMaterial(
   if (input.lecturerName !== undefined) {
     updates.push(`lecturer_name = ${push(input.lecturerName?.trim() || null)}`);
   }
-  if (input.academicYear !== undefined) {
+  if (!destinationCourse && input.academicYear !== undefined) {
     updates.push(`academic_year = ${push(input.academicYear.trim())}`);
   }
-  if (input.semester !== undefined) updates.push(`semester = ${push(input.semester)}`);
+  if (!destinationCourse && input.semester !== undefined) {
+    updates.push(`semester = ${push(input.semester)}`);
+  }
 
   let newStoragePath: string | null = null;
 
   if (validated) {
-    newStoragePath = buildMaterialPath(material.courseId, materialId, validated.extension);
+    newStoragePath = buildMaterialPath(
+      destinationCourse?.id ?? material.courseId,
+      materialId,
+      validated.extension,
+    );
     updates.push(`storage_path = ${push(newStoragePath)}`);
     updates.push(`original_filename = ${push(validated.originalFilename)}`);
     updates.push(`file_type = ${push(validated.contentType)}`);
@@ -747,14 +794,21 @@ export async function updateMaterial(
   // A representative's edit sends the material back for review — but only when
   // the content actually changed. Moving a slide between topic folders is
   // housekeeping, and it would be unreasonable to hide an approved slide from
-  // students just because it was re-filed.
+  // students just because it was re-filed. Comparing against the stored values
+  // also means a full edit form that submits unchanged fields changes nothing.
   const contentChanged =
     validated !== null ||
-    input.title !== undefined ||
-    input.description !== undefined ||
-    input.lecturerName !== undefined ||
-    input.academicYear !== undefined ||
-    input.semester !== undefined;
+    (input.title !== undefined && input.title.trim() !== material.title) ||
+    (input.description !== undefined &&
+      (input.description?.trim() || null) !== material.description) ||
+    (input.lecturerName !== undefined &&
+      (input.lecturerName?.trim() || null) !== material.lecturerName) ||
+    (!destinationCourse &&
+      input.academicYear !== undefined &&
+      input.academicYear.trim() !== material.academicYear) ||
+    (!destinationCourse &&
+      input.semester !== undefined &&
+      input.semester !== material.semester);
   const resetsStatus = actor.role !== 'admin' && contentChanged;
   if (resetsStatus) {
     updates.push(`status = ${push('pending' as MaterialStatus)}`);
@@ -787,6 +841,9 @@ export async function updateMaterial(
                 : input.topic?.trim()
                   ? input.topic.trim()
                   : null,
+            course: destinationCourse
+              ? { from: material.courseId, to: destinationCourse.id }
+              : undefined,
             statusReset: resetsStatus,
             previousStatus: material.status,
           }),

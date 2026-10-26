@@ -732,6 +732,69 @@ describe('permission matrix', () => {
     expect(denied.status).toBe(403);
   });
 
+  it('lets an administrator move a material into another course and folder', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(
+        uploadFields(f.courseA, { title: 'Moving handout', topic: 'Old folder' }),
+        pdfFile(),
+      ),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    signOut();
+    await signIn('ADMIN/001', PASSWORD);
+    const moved = await patchMaterialRoute(
+      jsonRequest(
+        `http://localhost/api/materials/${materialId}`,
+        {
+          courseId: f.courseB,
+          topic: 'New folder',
+          academicYear: '2024/2025',
+          semester: 1,
+        },
+        'PATCH',
+      ),
+      params(materialId),
+    );
+    expect(moved.status).toBe(200);
+    const payload = await moved.json();
+    expect(payload.material.courseId).toBe(f.courseB);
+    expect(payload.material.courseName).toBe('Linear Algebra');
+    expect(payload.material.topic).toBe('New folder');
+    // The destination course's term wins over anything sent by the client.
+    expect(payload.material.semester).toBe(2);
+
+    const inDestination = await listMaterials(f.admin, {
+      courseId: f.courseB,
+      topic: 'New folder',
+    });
+    expect(inDestination.items.map((item) => item.title)).toContain('Moving handout');
+
+    const inSource = await listMaterials(f.admin, { courseId: f.courseA });
+    expect(inSource.items.map((item) => item.title)).not.toContain('Moving handout');
+  });
+
+  it('refuses to let a representative move a material into another course', async () => {
+    const f = await fixture();
+
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(uploadFields(f.courseA, { title: 'Rep handout' }), pdfFile()),
+    );
+    const materialId = (await uploaded.json()).material.id as string;
+
+    const moved = await patchMaterialRoute(
+      jsonRequest(`http://localhost/api/materials/${materialId}`, { courseId: f.courseB }, 'PATCH'),
+      params(materialId),
+    );
+    expect(moved.status).toBe(403);
+  });
+
   it('keeps an approved slide visible when a representative only re-files it', async () => {
     const f = await fixture();
 
@@ -758,6 +821,26 @@ describe('permission matrix', () => {
     );
     expect(refiled.status).toBe(200);
     expect((await refiled.json()).material.status).toBe('approved');
+
+    // A full edit form submits every field. Unchanged values must not count as
+    // a content change, or simply saving the folder would hide the slide.
+    const unchanged = await patchMaterialRoute(
+      jsonRequest(
+        `http://localhost/api/materials/${materialId}`,
+        {
+          title: 'Own slides',
+          topic: 'Final topic',
+          description: null,
+          lecturerName: null,
+          academicYear: '2024/2025',
+          semester: 1,
+        },
+        'PATCH',
+      ),
+      params(materialId),
+    );
+    expect(unchanged.status).toBe(200);
+    expect((await unchanged.json()).material.status).toBe('approved');
 
     // But changing the content does send it back for review.
     const edited = await patchMaterialRoute(

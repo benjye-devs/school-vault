@@ -185,7 +185,15 @@ export default async function CoursePage({
             />
           ) : (
             <>
-              <MaterialList materials={selected.items} />
+              <MaterialList
+                materials={selected.items}
+                editHref={(material) =>
+                  actor.role === 'admin' ||
+                  (actor.role === 'course_rep' && material.uploadedBy === actor.id)
+                    ? `/materials/${material.id}/edit`
+                    : undefined
+                }
+              />
               {selected.total > selected.items.length ? (
                 <p className="mt-3 text-xs text-faint">
                   Showing the {selected.items.length} most recent of {selected.total} items. Use
