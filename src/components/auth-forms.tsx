@@ -130,8 +130,8 @@ export function RegisterForm() {
       indexNumber: String(form.get('indexNumber') ?? ''),
       displayName: String(form.get('displayName') ?? ''),
       email: String(form.get('email') ?? ''),
-      programme: String(form.get('programme') ?? '') || null,
-      level: String(form.get('level') ?? '') || null,
+      programme: String(form.get('programme') ?? ''),
+      level: String(form.get('level') ?? ''),
       password: String(form.get('password') ?? ''),
       confirmPassword: String(form.get('confirmPassword') ?? ''),
     });
@@ -204,20 +204,28 @@ export function RegisterForm() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="cv-label" htmlFor="programme">
-              Programme <span className="font-normal text-faint">(optional)</span>
+              Programme
             </label>
             <input
               id="programme"
               name="programme"
               className="cv-input"
               placeholder="e.g. BSc Computer Science"
+              required
             />
           </div>
           <div>
             <label className="cv-label" htmlFor="level">
-              Level <span className="font-normal text-faint">(optional)</span>
+              Level
             </label>
-            <input id="level" name="level" className="cv-input" placeholder="e.g. 300" />
+            <input
+              id="level"
+              name="level"
+              className="cv-input"
+              placeholder="e.g. 100"
+              defaultValue="100"
+              required
+            />
           </div>
         </div>
 

@@ -54,7 +54,6 @@ export interface RegisterInput {
   level?: string | null;
   ip?: string | null;
 }
-
 export interface RegisterResult {
   profileId: string;
   registrationStatus: Actor['registrationStatus'];
@@ -74,6 +73,22 @@ export async function registerStudent(input: RegisterInput): Promise<RegisterRes
   const email = normaliseEmail(input.email ?? '');
   if (!isValidEmail(email)) {
     throw badRequest('Enter a valid e-mail address.');
+  }
+
+  const programme = input.programme?.trim() ?? '';
+  if (programme.length < 2) {
+    throw badRequest('Enter your programme.');
+  }
+  if (programme.length > 120) {
+    throw badRequest('Your programme must be 120 characters or fewer.');
+  }
+
+  const level = input.level?.trim() ?? '';
+  if (!level) {
+    throw badRequest('Enter your level.');
+  }
+  if (level.length > 40) {
+    throw badRequest('Your level must be 40 characters or fewer.');
   }
 
   if (input.password !== input.confirmPassword) {
@@ -98,8 +113,8 @@ export async function registerStudent(input: RegisterInput): Promise<RegisterRes
             passwordHash,
             displayName,
             email,
-            input.programme?.trim() || null,
-            input.level?.trim() || null,
+            programme,
+            level,
           ],
         );
         return result.rows;
@@ -204,6 +219,42 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       mustChangePassword: toBoolean(record.must_change_password),
     },
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Profile                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Update the fields an account holder may change for themselves.
+ *
+ * Only the display name is self-service; the index number, role, registration
+ * status and account status stay under administrator control.
+ */
+export async function updateOwnProfile(
+  actor: Actor,
+  input: { displayName: string },
+): Promise<{ displayName: string }> {
+  const displayName = (input.displayName ?? '').trim().replace(/\s+/g, ' ');
+  if (displayName.length < 2) {
+    throw badRequest('Enter your full name.');
+  }
+  if (displayName.length > 120) {
+    throw badRequest('Your name must be 120 characters or fewer.');
+  }
+
+  await withActor(actor.id, async (tx) => {
+    await tx.query('UPDATE public.profiles SET display_name = $2 WHERE id = $1', [
+      actor.id,
+      displayName,
+    ]);
+    await tx.query(
+      `SELECT public.write_audit('profile.updated', 'profile', $1, $2, $3)`,
+      [actor.id, JSON.stringify({ from: actor.displayName, to: displayName }), actor.id],
+    );
+  });
+
+  return { displayName };
 }
 
 /* -------------------------------------------------------------------------- */

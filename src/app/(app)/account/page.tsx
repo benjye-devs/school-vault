@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { requirePageActor } from '@/server/auth/guards';
 import { DetailRow, PageHeader } from '@/components/ui';
 import { ChangePasswordForm } from '@/components/change-password-form';
+import { EditProfileForm } from '@/components/edit-profile-form';
 import { formatDate, roleLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'My account' };
@@ -12,28 +13,32 @@ export default async function AccountPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My account" description="Your profile, role and password." />
+      <PageHeader title="My account" description="Your profile details and password." />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="cv-card p-5">
-          <h2 className="text-sm font-semibold">Profile</h2>
-          <dl className="mt-2">
-            <DetailRow label="Index number">
-              <span className="font-mono">{actor.indexNumber}</span>
-            </DetailRow>
-            <DetailRow label="Name">{actor.displayName ?? '—'}</DetailRow>
-            <DetailRow label="Role">{roleLabel(actor.role)}</DetailRow>
-            <DetailRow label="Status">
-              {actor.accountStatus === 'active' ? 'Active' : actor.accountStatus}
-            </DetailRow>
-            <DetailRow label="Signed in">{formatDate(new Date().toISOString())}</DetailRow>
-          </dl>
+        <div className="space-y-6">
+          <section className="cv-card p-5">
+            <h2 className="text-sm font-semibold">Profile</h2>
+            <dl className="mt-2">
+              <DetailRow label="Index number">
+                <span className="font-mono">{actor.indexNumber}</span>
+              </DetailRow>
+              <DetailRow label="Name">{actor.displayName ?? '—'}</DetailRow>
+              <DetailRow label="Role">{roleLabel(actor.role)}</DetailRow>
+              <DetailRow label="Status">
+                {actor.accountStatus === 'active' ? 'Active' : actor.accountStatus}
+              </DetailRow>
+              <DetailRow label="Signed in">{formatDate(new Date().toISOString())}</DetailRow>
+            </dl>
 
-          <p className="mt-4 border-t border-line pt-4 text-xs text-faint">
-            Your index number is your identity in ClassVault and cannot be changed here. If it is
-            wrong, contact your administrator.
-          </p>
-        </section>
+            <p className="mt-4 border-t border-line pt-4 text-xs text-faint">
+              Your index number is your identity in ClassVault and cannot be changed here. If it is
+              wrong, contact your administrator.
+            </p>
+          </section>
+
+          <EditProfileForm initialName={actor.displayName ?? ''} />
+        </div>
 
         <ChangePasswordForm />
       </div>

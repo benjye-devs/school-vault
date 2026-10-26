@@ -132,8 +132,8 @@ export async function registerTestStudent(options: {
     confirmPassword: password,
     displayName,
     email,
-    programme: options.programme ?? null,
-    level: options.level ?? null,
+    programme: options.programme ?? 'BSc Computer Science',
+    level: options.level ?? '100',
   });
   return { id: profileId, indexNumber: options.indexNumber.toUpperCase() };
 }

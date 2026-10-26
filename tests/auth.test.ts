@@ -11,6 +11,7 @@ import { POST as registerRoute } from '@/app/api/auth/register/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
 import { GET as meRoute } from '@/app/api/auth/me/route';
+import { PATCH as profileRoute } from '@/app/api/auth/profile/route';
 
 function jsonRequest(url: string, body: unknown, method = 'POST'): Request {
   return new Request(url, {
@@ -64,6 +65,8 @@ describe('authentication', () => {
         confirmPassword: PASSWORD,
         displayName: 'Numeric Student',
         email: 'numeric@example.test',
+        programme: 'BSc Computer Science',
+        level: '100',
       }),
     );
     expect(created.status).toBe(201);
@@ -91,6 +94,8 @@ describe('authentication', () => {
         confirmPassword: PASSWORD,
         displayName: 'New Applicant',
         email: 'new.applicant@example.test',
+        programme: 'BSc Information Technology',
+        level: '100',
       }),
     );
 
@@ -110,6 +115,8 @@ describe('authentication', () => {
         confirmPassword: PASSWORD,
         displayName: 'Someone Else',
         email: 'someone.else@example.test',
+        programme: 'BSc Computer Science',
+        level: '100',
       }),
     );
 
@@ -132,6 +139,8 @@ describe('authentication', () => {
         confirmPassword: PASSWORD,
         displayName: 'Second Person',
         email: 'shared@example.test',
+        programme: 'BSc Computer Science',
+        level: '100',
       }),
     );
 
@@ -183,6 +192,79 @@ describe('authentication', () => {
     expect(afterPayload.user).toBeNull();
   });
 
+  it('lets a signed-in account change its display name', async () => {
+    await registerTestStudent({
+      indexNumber: 'CSC/2021/009',
+      password: PASSWORD,
+      displayName: 'Old Name',
+    });
+    signOut();
+    await signIn('CSC/2021/009', PASSWORD);
+
+    const response = await profileRoute(
+      jsonRequest(
+        'http://localhost/api/auth/profile',
+        { displayName: '  Ama   Serwaa  ' },
+        'PATCH',
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.profile.displayName).toBe('Ama Serwaa');
+
+    const me = await meRoute();
+    const mePayload = await me.json();
+    expect(mePayload.user.displayName).toBe('Ama Serwaa');
+  });
+
+  it('refuses a profile update with an empty name or from a signed-out visitor', async () => {
+    await registerTestStudent({ indexNumber: 'CSC/2021/010', password: PASSWORD });
+    signOut();
+    await signIn('CSC/2021/010', PASSWORD);
+
+    const empty = await profileRoute(
+      jsonRequest('http://localhost/api/auth/profile', { displayName: '   ' }, 'PATCH'),
+    );
+    expect(empty.status).toBe(400);
+
+    signOut();
+    const anonymous = await profileRoute(
+      jsonRequest('http://localhost/api/auth/profile', { displayName: 'New Name' }, 'PATCH'),
+    );
+    expect(anonymous.status).toBe(401);
+  });
+
+  it('requires a programme and level when registering', async () => {
+    await approveIndexNumber('CSC/2021/011');
+
+    const noProgramme = await registerRoute(
+      jsonRequest('http://localhost/api/auth/register', {
+        indexNumber: 'CSC/2021/011',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        displayName: 'Missing Programme',
+        email: 'missing.programme@example.test',
+        level: '100',
+      }),
+    );
+    expect(noProgramme.status).toBe(400);
+    expect((await noProgramme.json()).error).toMatch(/programme/i);
+
+    const noLevel = await registerRoute(
+      jsonRequest('http://localhost/api/auth/register', {
+        indexNumber: 'CSC/2021/011',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        displayName: 'Missing Level',
+        email: 'missing.level@example.test',
+        programme: 'BSc Computer Science',
+      }),
+    );
+    expect(noLevel.status).toBe(400);
+    expect((await noLevel.json()).error).toMatch(/level/i);
+  });
+
   it('never returns the password hash to the browser', async () => {
     await registerTestStudent({ indexNumber: 'CSC/2021/005', password: PASSWORD });
     await signIn('CSC/2021/005', PASSWORD);
@@ -203,6 +285,8 @@ describe('authentication', () => {
         confirmPassword: 'short',
         displayName: 'Weak Password',
         email: 'weak@example.test',
+        programme: 'BSc Computer Science',
+        level: '100',
       }),
     );
 

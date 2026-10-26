@@ -256,6 +256,8 @@ describe('administrative flows', () => {
         confirmPassword: PASSWORD,
         displayName: 'Ama Boateng',
         email: 'ama.boateng@example.test',
+        programme: 'BSc Computer Science',
+        level: '100',
       }),
     );
     expect(registration.status).toBe(201);
@@ -599,6 +601,8 @@ describe('administrative flows', () => {
           confirmPassword: PASSWORD,
           displayName: 'Race One',
           email: 'race.one@example.test',
+          programme: 'BSc Computer Science',
+          level: '100',
         }),
       ),
       registerRoute(
@@ -608,6 +612,8 @@ describe('administrative flows', () => {
           confirmPassword: PASSWORD,
           displayName: 'Race Two',
           email: 'race.two@example.test',
+          programme: 'BSc Computer Science',
+          level: '100',
         }),
       ),
     ]);
