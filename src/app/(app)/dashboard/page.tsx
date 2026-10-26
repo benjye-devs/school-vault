@@ -6,6 +6,7 @@ import { listRecentlyViewed, listMaterials, listOwnSubmissions } from '@/server/
 import { listRequests } from '@/server/services/requests';
 import { getAdminStats } from '@/server/services/admin';
 import { getRepresentativeEngagement } from '@/server/services/engagement';
+import { listUpcomingAssignments } from '@/server/services/assignments';
 import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader, StatTile, StatusBadge } from '@/components/ui';
 import { DonutChart } from '@/components/donut-chart';
@@ -17,11 +18,12 @@ export const metadata: Metadata = { title: 'Dashboard' };
 export default async function DashboardPage() {
   const actor = await requirePageActor();
 
-  const [recent, bookmarks, requests, courses] = await Promise.all([
+  const [recent, bookmarks, requests, courses, notices] = await Promise.all([
     listRecentlyViewed(actor, 6),
     listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
     listRequests(actor, {}),
     listCourses(actor),
+    listUpcomingAssignments(actor, 4),
   ]);
 
   const isAdmin = actor.role === 'admin';
@@ -61,6 +63,12 @@ export default async function DashboardPage() {
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatTile label="Students" value={stats.students} href="/admin/students" />
           <StatTile
+            label="Pending registrations"
+            value={stats.pendingRegistrations}
+            href="/admin/registrations"
+            hint="Awaiting approval"
+          />
+          <StatTile
             label="Pending uploads"
             value={stats.pendingMaterials}
             href="/admin/uploads"
@@ -70,6 +78,45 @@ export default async function DashboardPage() {
           <StatTile label="Open requests" value={stats.openRequests} href="/admin/requests" />
         </section>
       ) : null}
+
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Assignment notices</h2>
+          <Link href="/assignments" className="text-sm text-accent hover:underline">
+            View all
+          </Link>
+        </div>
+        {notices.length === 0 ? (
+          <EmptyState
+            title="No assignments yet"
+            description="No assignments have been assigned to your courses yet."
+          />
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-2">
+            {notices.map((assignment) => (
+              <li key={assignment.id}>
+                <Link
+                  href={`/assignments/${assignment.id}`}
+                  className="cv-card flex h-full flex-col gap-1 p-4 transition-colors hover:bg-surface"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                    {assignment.courseName}
+                  </span>
+                  <span className="font-medium text-navy">{assignment.title}</span>
+                  <span className="text-xs text-faint">
+                    Due {formatDate(assignment.dueOn)}
+                    {assignment.attachmentCount > 0
+                      ? ` · ${assignment.attachmentCount} attachment${
+                          assignment.attachmentCount === 1 ? '' : 's'
+                        }`
+                      : ''}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-6">

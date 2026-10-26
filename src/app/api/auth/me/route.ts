@@ -14,6 +14,8 @@ export async function GET(): Promise<Response> {
         indexNumber: actor.indexNumber,
         displayName: actor.displayName,
         role: actor.role,
+        registrationStatus: actor.registrationStatus,
+        rejectionReason: actor.rejectionReason,
         mustChangePassword: actor.mustChangePassword,
       },
     });

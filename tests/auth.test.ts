@@ -41,12 +41,16 @@ describe('authentication', () => {
         password: PASSWORD,
         confirmPassword: PASSWORD,
         displayName: 'Ada Mensah',
+        email: 'ada@example.test',
+        programme: 'BSc Computer Science',
+        level: '300',
       }),
     );
 
     expect(response.status).toBe(201);
     const payload = await response.json();
     expect(payload.ok).toBe(true);
+    expect(payload.message).toMatch(/approve/i);
   });
 
   it('accepts an all-numeric index number', async () => {
@@ -57,6 +61,8 @@ describe('authentication', () => {
         indexNumber: '20456789',
         password: PASSWORD,
         confirmPassword: PASSWORD,
+        displayName: 'Numeric Student',
+        email: 'numeric@example.test',
       }),
     );
     expect(created.status).toBe(201);
@@ -73,21 +79,23 @@ describe('authentication', () => {
     const payload = await response.json();
     expect(payload.user.indexNumber).toBe('20456789');
     expect(payload.user.role).toBe('student');
+    expect(payload.user.registrationStatus).toBe('pending');
   });
 
-  it('refuses to register an index number that was never approved', async () => {
+  it('opens registration to an index number that was never pre-approved', async () => {
     const response = await registerRoute(
       jsonRequest('http://localhost/api/auth/register', {
         indexNumber: 'CSC/2021/999',
         password: PASSWORD,
         confirmPassword: PASSWORD,
+        displayName: 'New Applicant',
+        email: 'new.applicant@example.test',
       }),
     );
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(201);
     const payload = await response.json();
-    expect(payload.ok).toBe(false);
-    expect(payload.error).toMatch(/not been approved/i);
+    expect(payload.ok).toBe(true);
   });
 
   it('refuses to register the same index number twice', async () => {
@@ -98,12 +106,36 @@ describe('authentication', () => {
         indexNumber: 'CSC/2021/002',
         password: PASSWORD,
         confirmPassword: PASSWORD,
+        displayName: 'Someone Else',
+        email: 'someone.else@example.test',
       }),
     );
 
     expect(response.status).toBe(400);
     const payload = await response.json();
     expect(payload.error).toMatch(/already been used/i);
+  });
+
+  it('refuses to register the same e-mail address twice', async () => {
+    await registerTestStudent({
+      indexNumber: 'CSC/2021/007',
+      password: PASSWORD,
+      email: 'shared@example.test',
+    });
+
+    const response = await registerRoute(
+      jsonRequest('http://localhost/api/auth/register', {
+        indexNumber: 'CSC/2021/008',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        displayName: 'Second Person',
+        email: 'shared@example.test',
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    const payload = await response.json();
+    expect(payload.error).toMatch(/e-mail address/i);
   });
 
   it('signs in with the right password and rejects the wrong one', async () => {
@@ -167,6 +199,8 @@ describe('authentication', () => {
         indexNumber: 'CSC/2021/006',
         password: 'short',
         confirmPassword: 'short',
+        displayName: 'Weak Password',
+        email: 'weak@example.test',
       }),
     );
 

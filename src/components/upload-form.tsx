@@ -3,6 +3,12 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload } from 'lucide-react';
+import {
+  readPayload,
+  shouldUploadDirectly,
+  uploadDirectly,
+  uploadError,
+} from '@/lib/direct-upload';
 
 interface CourseOption {
   id: string;
@@ -58,37 +64,87 @@ export function UploadForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const file = form.get('file');
+    if (!(file instanceof File) || file.size === 0) {
+      setError('Please choose a file to upload.');
+      return;
+    }
+
+    const maxBytes = maxUploadMb * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setError(`That file is too large. The maximum upload size is ${maxUploadMb} MB.`);
+      return;
+    }
+
     setBusy(true);
     setError(null);
     setMessage(null);
 
-    const form = new FormData(event.currentTarget);
-    const file = form.get('file');
-    if (!(file instanceof File) || file.size === 0) {
-      setError('Please choose a file to upload.');
-      setBusy(false);
-      return;
-    }
+    const text = (name: string): string => {
+      const value = form.get(name);
+      return typeof value === 'string' ? value : '';
+    };
+    const details = {
+      courseId: text('courseId'),
+      title: text('title'),
+      topic: text('topic') || null,
+      description: text('description') || null,
+      lecturerName: text('lecturerName') || null,
+      academicYear: text('academicYear'),
+      semester: Number.parseInt(text('semester'), 10),
+    };
 
-    const response = await fetch('/api/materials', { method: 'POST', body: form });
-    let payload: Record<string, unknown> = {};
     try {
-      payload = (await response.json()) as Record<string, unknown>;
+      let uploaded = false;
+
+      if (shouldUploadDirectly(file)) {
+        const outcome = await uploadDirectly({
+          file,
+          prepareUrl: '/api/materials/upload-url',
+          prepareBody: {
+            courseId: details.courseId,
+            filename: file.name,
+            size: file.size,
+            type: file.type || null,
+          },
+          finalizeUrl: '/api/materials/finalize',
+          idField: 'materialId',
+          finalizeBody: (materialId) => ({
+            ...details,
+            materialId,
+            filename: file.name,
+            size: file.size,
+            type: file.type || null,
+          }),
+        });
+
+        if (outcome.status === 'failed') {
+          setError(outcome.message);
+          return;
+        }
+        uploaded = outcome.status === 'uploaded';
+      }
+
+      if (!uploaded) {
+        const response = await fetch('/api/materials', { method: 'POST', body: form });
+        const payload = await readPayload(response);
+        if (!response.ok) {
+          setError(uploadError(response, payload, 'The upload was not accepted.'));
+          return;
+        }
+      }
+
+      setMessage('Uploaded. Your submission is waiting for an administrator to review it.');
+      setFileName(null);
+      formElement.reset();
+      router.refresh();
     } catch {
-      payload = {};
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setBusy(false);
     }
-
-    setBusy(false);
-
-    if (!response.ok) {
-      setError(typeof payload.error === 'string' ? payload.error : 'The upload was not accepted.');
-      return;
-    }
-
-    setMessage('Uploaded. Your submission is waiting for an administrator to review it.');
-    setFileName(null);
-    (event.target as HTMLFormElement).reset();
-    router.refresh();
   }
 
   return (

@@ -127,14 +127,16 @@ export interface ValidatedUpload {
 }
 
 /**
- * Validate an uploaded file: extension, declared MIME type, size and the
- * leading bytes of the file itself.
+ * Validate the metadata of a file without its contents.
+ *
+ * Used before a large upload is handed a signed storage URL: the extension,
+ * declared type and size are checked, then the real size and leading bytes are
+ * confirmed when the upload is finalised.
  */
-export function validateUpload(file: {
+export function validateUploadMetadata(file: {
   filename: string;
   declaredType: string | null;
   size: number;
-  bytes: Buffer;
 }): ValidatedUpload {
   const originalFilename = (file.filename || '').trim();
   if (!originalFilename) {
@@ -168,21 +170,39 @@ export function validateUpload(file: {
     }
   }
 
-  const signatures = SIGNATURES[extension] ?? [];
-  if (signatures.length > 0) {
-    const head = file.bytes.subarray(0, Math.min(16, file.bytes.length));
-    const matches = signatures.some((signature) => head.subarray(0, signature.length).equals(signature));
-    if (!matches) {
-      throw badRequest('The contents of the file do not match its file type.');
-    }
-  }
-
   return {
     extension,
     contentType: canonicalMime(extension),
     size: file.size,
     originalFilename,
   };
+}
+
+/** Confirm that the leading bytes match the format's magic-byte signature. */
+export function assertFileSignature(extension: string, head: Buffer): void {
+  const signatures = SIGNATURES[extension] ?? [];
+  if (signatures.length === 0) return;
+
+  const matches = signatures.some((signature) => head.subarray(0, signature.length).equals(signature));
+  if (!matches) {
+    throw badRequest('The contents of the file do not match its file type.');
+  }
+}
+
+/**
+ * Validate an uploaded file: extension, declared MIME type, size and the
+ * leading bytes of the file itself.
+ */
+export function validateUpload(file: {
+  filename: string;
+  declaredType: string | null;
+  size: number;
+  bytes: Buffer;
+}): ValidatedUpload {
+  const validated = validateUploadMetadata(file);
+  const head = file.bytes.subarray(0, Math.min(16, file.bytes.length));
+  assertFileSignature(validated.extension, head);
+  return validated;
 }
 
 /** How a material can be read in the browser. */

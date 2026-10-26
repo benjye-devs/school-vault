@@ -13,9 +13,19 @@
  * name is kept in the database for display only and never used to build a
  * storage path.
  */
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '@/lib/env';
+
+export interface SignedUpload {
+  signedUrl: string;
+  token: string;
+}
+
+export interface StoredObjectInfo {
+  size: number;
+  contentType: string | null;
+}
 
 export interface StorageDriver {
   readonly name: 'supabase' | 'local';
@@ -28,6 +38,15 @@ export interface StorageDriver {
    * object must be streamed through the application instead.
    */
   signedUrl(objectPath: string, expiresInSeconds: number): Promise<string | null>;
+  /**
+   * A URL the browser can upload to directly, or `null` when the driver has no
+   * browser-facing storage (the local filesystem during development).
+   */
+  createSignedUploadUrl(objectPath: string): Promise<SignedUpload | null>;
+  /** Size and content type of a stored object, or `null` when it is missing. */
+  stat(objectPath: string): Promise<StoredObjectInfo | null>;
+  /** Read the first bytes of an object, for signature checks. */
+  readHead(objectPath: string, length: number): Promise<Buffer>;
 }
 
 class LocalStorageDriver implements StorageDriver {
@@ -72,6 +91,30 @@ class LocalStorageDriver implements StorageDriver {
 
   async signedUrl(): Promise<string | null> {
     return null; // served through the application's own authorised route
+  }
+
+  async createSignedUploadUrl(): Promise<SignedUpload | null> {
+    return null; // development uploads go through the application's own route
+  }
+
+  async stat(objectPath: string): Promise<StoredObjectInfo | null> {
+    try {
+      const info = await stat(this.resolve(objectPath));
+      return info.isFile() ? { size: info.size, contentType: null } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async readHead(objectPath: string, length: number): Promise<Buffer> {
+    const handle = await open(this.resolve(objectPath), 'r');
+    try {
+      const buffer = Buffer.alloc(Math.max(length, 1));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
   }
 }
 
@@ -122,6 +165,38 @@ class SupabaseStorageDriver implements StorageDriver {
     if (error || !data?.signedUrl) return null;
     return data.signedUrl;
   }
+
+  async createSignedUploadUrl(objectPath: string): Promise<SignedUpload | null> {
+    const { data, error } = await this.client.storage
+      .from(this.bucket)
+      .createSignedUploadUrl(objectPath);
+    if (error || !data) {
+      throw new Error(`Storage upload URL failed: ${error?.message ?? 'unknown error'}`);
+    }
+    return { signedUrl: data.signedUrl, token: data.token };
+  }
+
+  async stat(objectPath: string): Promise<StoredObjectInfo | null> {
+    const { data, error } = await this.client.storage.from(this.bucket).info(objectPath);
+    if (error || !data) return null;
+    return { size: data.size ?? 0, contentType: data.contentType ?? null };
+  }
+
+  async readHead(objectPath: string, length: number): Promise<Buffer> {
+    const signed = await this.signedUrl(objectPath, 60);
+    if (!signed) throw new Error('Storage object not found.');
+
+    // Range keeps the function from downloading a whole presentation just to
+    // check the first few bytes. If the server ignores the range, the full
+    // response is still trimmed to the requested length.
+    const response = await fetch(signed, {
+      headers: { Range: `bytes=0-${Math.max(length - 1, 0)}` },
+    });
+    if (!response.ok) throw new Error('Storage object not found.');
+
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return bytes.subarray(0, length);
+  }
 }
 
 let driver: StorageDriver | null = null;
@@ -146,4 +221,14 @@ export function buildMaterialPath(courseId: string, materialId: string, extensio
 export function buildTimetablePath(timetableId: string, extension: string): string {
   const safeExtension = extension.replace(/[^a-z0-9]/gi, '').toLowerCase();
   return `timetables/${timetableId}/file.${safeExtension}`;
+}
+
+/** Assignment attachments are keyed by assignment and attachment id. */
+export function buildAssignmentPath(
+  assignmentId: string,
+  attachmentId: string,
+  extension: string,
+): string {
+  const safeExtension = extension.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return `assignments/${assignmentId}/${attachmentId}/file.${safeExtension}`;
 }

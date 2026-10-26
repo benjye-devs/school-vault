@@ -33,6 +33,12 @@ export default async function AdminPage() {
         <StatTile label="Representatives" value={stats.representatives} />
         <StatTile label="Active courses" value={stats.activeCourses} />
         <StatTile
+          label="Pending registrations"
+          value={stats.pendingRegistrations}
+          href="/admin/registrations"
+          hint="Awaiting approval"
+        />
+        <StatTile
           label="Pending uploads"
           value={stats.pendingMaterials}
           href="/admin/uploads"
@@ -164,6 +170,9 @@ export default async function AdminPage() {
       <section className="cv-card p-5">
         <h2 className="text-sm font-semibold">Quick actions</h2>
         <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/admin/registrations" className="cv-btn cv-btn-secondary">
+            Review registrations
+          </Link>
           <Link href="/admin/students" className="cv-btn cv-btn-secondary">
             Manage students
           </Link>

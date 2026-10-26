@@ -116,9 +116,9 @@ export function Badge({
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {
   const tone =
-    status === 'approved' || status === 'active' || status === 'fulfilled'
+    status === 'approved' || status === 'active' || status === 'fulfilled' || status === 'published'
       ? 'ok'
-      : status === 'pending' || status === 'open' || status === 'in_progress' || status === 'issued'
+      : status === 'pending' || status === 'open' || status === 'in_progress' || status === 'issued' || status === 'draft'
         ? 'warn'
         : status === 'rejected' || status === 'suspended' || status === 'disabled' || status === 'revoked'
           ? 'danger'
@@ -138,6 +138,9 @@ export function StatusBadge({ status }: { status: string | null | undefined }) {
     issued: 'Link issued',
     revoked: 'Revoked',
     used: 'Used',
+    draft: 'Draft',
+    published: 'Published',
+    archived: 'Archived',
   };
 
   return <Badge tone={tone}>{label[status ?? ''] ?? status ?? '—'}</Badge>;

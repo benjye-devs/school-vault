@@ -7,7 +7,10 @@ const schema = z.object({
   indexNumber: z.string().min(1, 'Enter your index number.'),
   password: z.string().min(1, 'Choose a password.'),
   confirmPassword: z.string().min(1, 'Confirm your password.'),
-  displayName: z.string().max(120).optional().nullable(),
+  displayName: z.string().min(2, 'Enter your full name.').max(120),
+  email: z.string().min(1, 'Enter your e-mail address.').max(254),
+  programme: z.string().max(120).optional().nullable(),
+  level: z.string().max(40).optional().nullable(),
 });
 
 export async function POST(request: Request): Promise<Response> {
@@ -26,11 +29,21 @@ export async function POST(request: Request): Promise<Response> {
       indexNumber: body.indexNumber,
       password: body.password,
       confirmPassword: body.confirmPassword,
-      displayName: body.displayName ?? null,
+      displayName: body.displayName,
+      email: body.email,
+      programme: body.programme ?? null,
+      level: body.level ?? null,
       ip,
     });
 
-    return json({ ok: true, message: 'Your account has been created. You can sign in now.' }, { status: 201 });
+    return json(
+      {
+        ok: true,
+        message:
+          'Your account has been created. An administrator must approve it before you can sign in fully.',
+      },
+      { status: 201 },
+    );
   } catch (error) {
     return errorResponse(error);
   }

@@ -49,6 +49,7 @@ export async function POST(request: Request): Promise<Response> {
         indexNumber: result.actor.indexNumber,
         displayName: result.actor.displayName,
         role: result.actor.role,
+        registrationStatus: result.actor.registrationStatus,
         mustChangePassword: result.actor.mustChangePassword,
       },
     });

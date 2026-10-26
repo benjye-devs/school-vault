@@ -15,7 +15,12 @@ import { withActor } from '@/server/db/client';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { buildTimetablePath, getStorage } from '@/server/storage';
-import { validateTimetableUpload } from '@/server/timetables/file-policy';
+import { verifyStoredObject } from '@/server/storage/verify';
+import type { ValidatedUpload } from '@/server/materials/file-policy';
+import {
+  validateTimetableUpload,
+  validateTimetableUploadMetadata,
+} from '@/server/timetables/file-policy';
 
 /* -------------------------------------------------------------------------- */
 /* Mapping                                                                      */
@@ -175,16 +180,32 @@ export interface UploadTimetableInput {
   };
 }
 
-export async function uploadTimetable(
-  actor: Actor,
-  input: UploadTimetableInput,
-): Promise<Timetable> {
-  if (actor.role === 'student') {
-    throw forbidden(
-      'Students cannot upload timetables. Ask a course representative or an administrator to publish it.',
-    );
-  }
+export interface DirectTimetableFile {
+  filename: string;
+  declaredType: string | null;
+  size: number;
+}
 
+export interface DirectTimetablePreparation {
+  direct: boolean;
+  timetableId?: string;
+  signedUrl?: string;
+  contentType?: string;
+}
+
+interface NormalisedTimetableDetails {
+  academicYear: string;
+  semester: number;
+  title: string;
+  description: string | null;
+}
+
+function normaliseTimetableDetails(input: {
+  academicYear: string;
+  semester: number;
+  title: string;
+  description?: string | null;
+}): NormalisedTimetableDetails {
   const academicYear = input.academicYear.trim();
   const title = input.title.trim();
   if (!academicYear) throw badRequest('Please choose an academic year.');
@@ -198,15 +219,21 @@ export async function uploadTimetable(
   if (description && description.length > 5000) {
     throw badRequest('The description must be 5,000 characters or fewer.');
   }
+  return { academicYear, semester: input.semester, title, description };
+}
 
-  const validated = validateTimetableUpload(input.file);
-
-  const timetableId = randomUUID();
-  const storagePath = buildTimetablePath(timetableId, validated.extension);
-
-  const storage = getStorage();
-  await storage.put(storagePath, input.file.bytes, validated.contentType);
-
+/**
+ * Insert the timetable row and make it the active one when an administrator
+ * publishes it. Kept separate from the storage write so callers can remove an
+ * uploaded object when the insert is rejected.
+ */
+async function recordTimetable(
+  actor: Actor,
+  details: NormalisedTimetableDetails,
+  validated: ValidatedUpload,
+  timetableId: string,
+  storagePath: string,
+): Promise<void> {
   const publishesImmediately = actor.role === 'admin';
   const now = new Date().toISOString();
 
@@ -235,10 +262,10 @@ export async function uploadTimetable(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [
           timetableId,
-          title,
-          description,
-          academicYear,
-          input.semester,
+          details.title,
+          details.description,
+          details.academicYear,
+          details.semester,
           storagePath,
           validated.originalFilename,
           validated.contentType,
@@ -258,9 +285,9 @@ export async function uploadTimetable(
           publishesImmediately ? 'timetable.published' : 'timetable.proposed',
           timetableId,
           JSON.stringify({
-            title,
-            academicYear,
-            semester: input.semester,
+            title: details.title,
+            academicYear: details.academicYear,
+            semester: details.semester,
             fileType: validated.contentType,
             fileSize: validated.size,
             replaces: replacedId,
@@ -270,14 +297,121 @@ export async function uploadTimetable(
       );
     });
   } catch (error) {
-    await storage.remove(storagePath).catch(() => undefined);
     if (isUniqueViolation(error)) {
       throw conflict('Another timetable was published at the same time. Please try again.');
     }
     throw error;
   }
+}
+
+export async function uploadTimetable(
+  actor: Actor,
+  input: UploadTimetableInput,
+): Promise<Timetable> {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Students cannot upload timetables. Ask a course representative or an administrator to publish it.',
+    );
+  }
+
+  const details = normaliseTimetableDetails(input);
+  const validated = validateTimetableUpload(input.file);
+
+  const timetableId = randomUUID();
+  const storagePath = buildTimetablePath(timetableId, validated.extension);
+
+  const storage = getStorage();
+  await storage.put(storagePath, input.file.bytes, validated.contentType);
+
+  try {
+    await recordTimetable(actor, details, validated, timetableId, storagePath);
+  } catch (error) {
+    await storage.remove(storagePath).catch(() => undefined);
+    throw error;
+  }
 
   return getTimetable(actor, timetableId);
+}
+
+/**
+ * Prepare a browser-to-storage upload for a timetable that would exceed the
+ * hosting provider's request-body limit.
+ */
+export async function prepareTimetableDirectUpload(
+  actor: Actor,
+  input: DirectTimetableFile,
+): Promise<DirectTimetablePreparation> {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Students cannot upload timetables. Ask a course representative or an administrator to publish it.',
+    );
+  }
+
+  const validated = validateTimetableUploadMetadata(input);
+  const timetableId = randomUUID();
+  const storagePath = buildTimetablePath(timetableId, validated.extension);
+  const signed = await getStorage().createSignedUploadUrl(storagePath);
+  if (!signed) return { direct: false };
+
+  return {
+    direct: true,
+    timetableId,
+    signedUrl: signed.signedUrl,
+    contentType: validated.contentType,
+  };
+}
+
+export interface DirectTimetableFinaliseInput
+  extends Omit<UploadTimetableInput, 'file'>,
+    DirectTimetableFile {
+  timetableId: string;
+}
+
+/** Record a timetable whose bytes were uploaded directly to private storage. */
+export async function finaliseTimetableDirectUpload(
+  actor: Actor,
+  input: DirectTimetableFinaliseInput,
+): Promise<Timetable> {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Students cannot upload timetables. Ask a course representative or an administrator to publish it.',
+    );
+  }
+
+  const details = normaliseTimetableDetails(input);
+  const validated = validateTimetableUploadMetadata(input);
+  const storagePath = buildTimetablePath(input.timetableId, validated.extension);
+  const storage = getStorage();
+
+  // A retry after a lost response must not delete the object belonging to the
+  // timetable that was already recorded.
+  const existing = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ storage_path: string }>(
+      'SELECT storage_path FROM public.timetables WHERE id = $1',
+      [input.timetableId],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (existing) {
+    if (existing.storage_path === storagePath) {
+      return getTimetable(actor, input.timetableId);
+    }
+    await storage.remove(storagePath).catch(() => undefined);
+    throw conflict('That upload has already been recorded.');
+  }
+
+  try {
+    await verifyStoredObject(storage, storagePath, {
+      size: validated.size,
+      extension: validated.extension,
+    });
+    await recordTimetable(actor, details, validated, input.timetableId, storagePath);
+  } catch (error) {
+    await storage.remove(storagePath).catch(() => undefined);
+    throw error;
+  }
+
+  return getTimetable(actor, input.timetableId);
 }
 
 /* -------------------------------------------------------------------------- */

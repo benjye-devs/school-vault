@@ -82,6 +82,8 @@ interface SessionRow {
   display_name: string | null;
   role: Role;
   account_status: AccountStatus;
+  registration_status: Actor['registrationStatus'];
+  rejection_reason: string | null;
   must_change_password: boolean;
 }
 
@@ -93,7 +95,8 @@ export async function resolveActor(token: string): Promise<Actor | null> {
     null,
     async (tx) => {
       const result = await tx.query<SessionRow>(
-        `SELECT profile_id, index_number, display_name, role, account_status, must_change_password
+        `SELECT profile_id, index_number, display_name, role, account_status,
+                registration_status, rejection_reason, must_change_password
            FROM public.resolve_session($1)`,
         [tokenHash],
       );
@@ -111,6 +114,8 @@ export async function resolveActor(token: string): Promise<Actor | null> {
     displayName: row.display_name,
     role: row.role,
     accountStatus: row.account_status,
+    registrationStatus: row.registration_status,
+    rejectionReason: row.rejection_reason,
     mustChangePassword: row.must_change_password,
   };
 }

@@ -46,6 +46,8 @@ export async function clearDatabase(): Promise<void> {
       DELETE FROM public.bookmarks;
       DELETE FROM public.material_answers;
       DELETE FROM public.material_questions;
+      DELETE FROM public.assignment_attachments;
+      DELETE FROM public.assignments;
       DELETE FROM public.material_requests;
       DELETE FROM public.audit_logs;
       DELETE FROM public.password_reset_requests;
@@ -106,16 +108,44 @@ export async function registerTestStudent(options: {
   indexNumber: string;
   password?: string;
   displayName?: string;
+  email?: string;
+  programme?: string;
+  level?: string;
+  /** Most tests need a usable account, so approval is the default. */
+  approve?: boolean;
 }): Promise<{ id: string; indexNumber: string }> {
   const password = options.password ?? 'password123';
-  await approveIndexNumber(options.indexNumber, options.displayName);
+  const email =
+    options.email ??
+    `${options.indexNumber.replace(/[^a-z0-9]/gi, '').toLowerCase()}@example.test`;
+  const displayName = options.displayName ?? `Student ${options.indexNumber}`;
+  await approveIndexNumber(options.indexNumber, displayName);
   const { profileId } = await registerStudent({
     indexNumber: options.indexNumber,
     password,
     confirmPassword: password,
-    displayName: options.displayName ?? null,
+    displayName,
+    email,
+    programme: options.programme ?? null,
+    level: options.level ?? null,
   });
+  if (options.approve !== false) {
+    await approveRegistration(profileId);
+  }
   return { id: profileId, indexNumber: options.indexNumber.toUpperCase() };
+}
+
+/** Approve a pending registration directly, as an administrator would. */
+export async function approveRegistration(profileId: string): Promise<void> {
+  await withOwner(async (tx) => {
+    await tx.query(
+      `UPDATE public.profiles
+          SET registration_status = 'approved',
+              registration_reviewed_at = now()
+        WHERE id = $1`,
+      [profileId],
+    );
+  });
 }
 
 /** Sign in and place the session cookie in the jar. */

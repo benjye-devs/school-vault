@@ -21,7 +21,7 @@ export default async function AdminStudentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Manage students"
-        description="Approve index numbers before they can register, and keep an eye on the accounts that exist."
+        description="Review accounts and their registration status. The optional index list below can pre-approve students, but anyone may register and wait for approval."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -107,6 +107,7 @@ export default async function AdminStudentsPage() {
                   <th>Name</th>
                   <th>Role</th>
                   <th>Status</th>
+                  <th>Registration</th>
                   <th>Last seen</th>
                   <th>Actions</th>
                 </tr>
@@ -125,6 +126,9 @@ export default async function AdminStudentsPage() {
                     </td>
                     <td data-label="Status">
                       <StatusBadge status={profile.accountStatus} />
+                    </td>
+                    <td data-label="Registration">
+                      <StatusBadge status={profile.registrationStatus} />
                     </td>
                     <td data-label="Last seen" className="whitespace-nowrap text-muted">
                       {profile.lastActiveAt ? formatDate(profile.lastActiveAt) : '—'}

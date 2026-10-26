@@ -14,9 +14,18 @@ import { hashPassword, normaliseIndexNumber, validatePasswordStrength, verifyPas
 import { createSession, destroyAllSessions } from '@/server/auth/session';
 
 export const INDEX_NUMBER_PATTERN = /^[A-Z0-9][A-Z0-9/-]{1,31}$/;
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function isValidIndexNumber(value: string): boolean {
   return INDEX_NUMBER_PATTERN.test(value);
+}
+
+export function normaliseEmail(value: string): string {
+  return (value ?? '').trim().toLowerCase();
+}
+
+export function isValidEmail(value: string): boolean {
+  return EMAIL_PATTERN.test(normaliseEmail(value)) && normaliseEmail(value).length <= 254;
 }
 
 interface LoginRecordRow {
@@ -26,6 +35,8 @@ interface LoginRecordRow {
   password_hash: string;
   role: Actor['role'];
   account_status: Actor['accountStatus'];
+  registration_status: Actor['registrationStatus'];
+  rejection_reason: string | null;
   must_change_password: boolean;
 }
 
@@ -38,6 +49,9 @@ export interface RegisterInput {
   password: string;
   confirmPassword: string;
   displayName?: string | null;
+  email: string;
+  programme?: string | null;
+  level?: string | null;
   ip?: string | null;
 }
 
@@ -46,6 +60,17 @@ export async function registerStudent(input: RegisterInput): Promise<{ profileId
   if (!isValidIndexNumber(indexNumber)) {
     throw badRequest('Enter a valid index number.');
   }
+
+  const displayName = input.displayName?.trim() ?? '';
+  if (displayName.length < 2) {
+    throw badRequest('Enter your full name.');
+  }
+
+  const email = normaliseEmail(input.email ?? '');
+  if (!isValidEmail(email)) {
+    throw badRequest('Enter a valid e-mail address.');
+  }
+
   if (input.password !== input.confirmPassword) {
     throw badRequest('The two passwords do not match.');
   }
@@ -59,8 +84,15 @@ export async function registerStudent(input: RegisterInput): Promise<{ profileId
       null,
       async (tx) => {
         const result = await tx.query<{ profile_id: string }>(
-          'SELECT public.register_student($1, $2, $3) AS profile_id',
-          [indexNumber, passwordHash, input.displayName?.trim() || null],
+          'SELECT public.register_student($1, $2, $3, $4, $5, $6) AS profile_id',
+          [
+            indexNumber,
+            passwordHash,
+            displayName,
+            email,
+            input.programme?.trim() || null,
+            input.level?.trim() || null,
+          ],
         );
         return result.rows;
       },
@@ -77,11 +109,14 @@ function translateRegistrationError(error: unknown): Error {
   if (message.includes('INDEX_ALREADY_REGISTERED')) {
     return badRequest('That index number has already been used to create an account.');
   }
+  if (message.includes('EMAIL_ALREADY_REGISTERED')) {
+    return badRequest('An account already exists for that e-mail address.');
+  }
+  if (message.includes('EMAIL_REQUIRED')) {
+    return badRequest('Enter a valid e-mail address.');
+  }
   if (message.includes('APPROVAL_REVOKED')) {
     return badRequest('That index number is not currently eligible for registration. Contact your administrator.');
-  }
-  if (message.includes('INDEX_NOT_APPROVED')) {
-    return badRequest('That index number has not been approved for registration yet.');
   }
   if (message.includes('registration not permitted')) {
     return unauthorized('Registration is temporarily unavailable.');
@@ -112,7 +147,8 @@ export async function login(input: LoginInput): Promise<LoginResult> {
     null,
     async (tx) => {
       const result = await tx.query<LoginRecordRow>(
-        `SELECT profile_id, index_number, display_name, password_hash, role, account_status, must_change_password
+        `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
+                registration_status, rejection_reason, must_change_password
            FROM public.fetch_login_record($1)`,
         [indexNumber],
       );
@@ -152,6 +188,8 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       displayName: record.display_name,
       role: record.role,
       accountStatus: record.account_status,
+      registrationStatus: record.registration_status,
+      rejectionReason: record.rejection_reason,
       mustChangePassword: toBoolean(record.must_change_password),
     },
   };

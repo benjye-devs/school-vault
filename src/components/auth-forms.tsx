@@ -31,7 +31,9 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState<string | null>(
-    params.get('registered') ? 'Account created. Sign in to continue.' : null,
+    params.get('registered')
+      ? 'Account created. You can sign in, but an administrator must approve it before you can use the library.'
+      : null,
   );
   const [busy, setBusy] = useState(false);
 
@@ -41,7 +43,7 @@ export function LoginForm() {
     setError(null);
 
     const form = new FormData(event.currentTarget);
-    const result = await apiPost('/api/auth/login', {
+    const result = await apiPost<{ user?: { registrationStatus?: string } }>('/api/auth/login', {
       indexNumber: String(form.get('indexNumber') ?? ''),
       password: String(form.get('password') ?? ''),
     });
@@ -52,7 +54,7 @@ export function LoginForm() {
       return;
     }
 
-    router.push('/dashboard');
+    router.push(result.data?.user?.registrationStatus === 'approved' ? '/dashboard' : '/pending');
     router.refresh();
   }
 
@@ -60,8 +62,8 @@ export function LoginForm() {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Sign in</h1>
       <p className="mt-1 text-sm text-muted">
-        Use the index number and password you chose when creating your account. First time
-        here? Register first — an approved index number on its own does not create an account.
+        Use the index number and password you chose when creating your account. New accounts can
+        sign in straight away, but stay pending until an administrator approves them.
       </p>
 
       <div className="mt-5 space-y-4">
@@ -103,7 +105,7 @@ export function LoginForm() {
           Forgotten your password?
         </a>
         <a href="/register" className="text-accent hover:underline">
-          Register with an approved index number
+          Create an account
         </a>
       </div>
     </form>
@@ -123,7 +125,10 @@ export function RegisterForm() {
     const form = new FormData(event.currentTarget);
     const result = await apiPost('/api/auth/register', {
       indexNumber: String(form.get('indexNumber') ?? ''),
-      displayName: String(form.get('displayName') ?? '') || null,
+      displayName: String(form.get('displayName') ?? ''),
+      email: String(form.get('email') ?? ''),
+      programme: String(form.get('programme') ?? '') || null,
+      level: String(form.get('level') ?? '') || null,
       password: String(form.get('password') ?? ''),
       confirmPassword: String(form.get('confirmPassword') ?? ''),
     });
@@ -142,8 +147,8 @@ export function RegisterForm() {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Create your account</h1>
       <p className="mt-1 text-sm text-muted">
-        Registration is open to index numbers your administrator has approved. New accounts start
-        as students.
+        Anyone with a valid index number can register. Every new account stays pending until an
+        administrator approves it.
       </p>
 
       <div className="mt-5 space-y-4">
@@ -166,9 +171,50 @@ export function RegisterForm() {
 
         <div>
           <label className="cv-label" htmlFor="displayName">
-            Full name <span className="font-normal text-faint">(optional)</span>
+            Full name
           </label>
-          <input id="displayName" name="displayName" className="cv-input" autoComplete="name" />
+          <input
+            id="displayName"
+            name="displayName"
+            className="cv-input"
+            autoComplete="name"
+            required
+            minLength={2}
+          />
+        </div>
+
+        <div>
+          <label className="cv-label" htmlFor="email">
+            E-mail address
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            className="cv-input"
+            autoComplete="email"
+            required
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="cv-label" htmlFor="programme">
+              Programme <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <input
+              id="programme"
+              name="programme"
+              className="cv-input"
+              placeholder="e.g. BSc Computer Science"
+            />
+          </div>
+          <div>
+            <label className="cv-label" htmlFor="level">
+              Level <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <input id="level" name="level" className="cv-input" placeholder="e.g. 300" />
+          </div>
         </div>
 
         <div>

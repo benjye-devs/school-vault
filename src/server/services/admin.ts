@@ -11,6 +11,8 @@ import type {
   CourseRepresentative,
   Paged,
   ProfileSummary,
+  RegistrationStatus,
+  RegistrationSummary,
   Role,
 } from '@/lib/types';
 import { withActor } from '@/server/db/client';
@@ -299,6 +301,180 @@ export async function importApprovedStudents(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Registration approvals                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface RegistrationQuery {
+  status?: RegistrationStatus;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface RegistrationRow {
+  id: string;
+  index_number: string;
+  display_name: string | null;
+  email: string | null;
+  programme: string | null;
+  level: string | null;
+  role: Role;
+  registration_status: RegistrationStatus;
+  rejection_reason: string | null;
+  created_at: unknown;
+  reviewed_at: unknown;
+  reviewer_name: string | null;
+}
+
+function mapRegistration(row: RegistrationRow): RegistrationSummary {
+  return {
+    id: row.id,
+    indexNumber: row.index_number,
+    displayName: row.display_name,
+    email: row.email,
+    programme: row.programme,
+    level: row.level,
+    role: row.role,
+    registrationStatus: row.registration_status,
+    rejectionReason: row.rejection_reason,
+    requestedAt: toIso(row.created_at),
+    reviewedAt: toIsoOrNull(row.reviewed_at),
+    reviewerName: row.reviewer_name,
+  };
+}
+
+export async function listRegistrations(
+  actor: Actor,
+  query: RegistrationQuery = {},
+): Promise<Paged<RegistrationSummary>> {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can review registrations.');
+  }
+
+  const pageSize = Math.min(Math.max(query.pageSize ?? 20, 1), 100);
+  const page = Math.max(query.page ?? 1, 1);
+
+  const params: unknown[] = [];
+  const conditions: string[] = [];
+  const push = (value: unknown): string => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+
+  if (query.status) conditions.push(`p.registration_status = ${push(query.status)}`);
+  if (query.q?.trim()) {
+    const like = push(`%${query.q.trim()}%`);
+    conditions.push(
+      `(p.index_number ILIKE ${like} OR coalesce(p.display_name,'') ILIKE ${like} OR coalesce(p.email,'') ILIKE ${like})`,
+    );
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const countResult = await tx.query<{ total: number | string }>(
+      `SELECT count(*)::bigint AS total FROM public.profiles p ${where}`,
+      params,
+    );
+    const listResult = await tx.query<RegistrationRow>(
+      `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+              p.role, p.registration_status, p.rejection_reason, p.created_at,
+              p.registration_reviewed_at AS reviewed_at,
+              r.display_name AS reviewer_name
+         FROM public.profiles p
+         LEFT JOIN public.profile_directory r ON r.id = p.registration_reviewed_by
+         ${where}
+        ORDER BY
+          CASE p.registration_status
+            WHEN 'pending' THEN 0
+            WHEN 'rejected' THEN 1
+            ELSE 2
+          END,
+          p.created_at DESC
+        LIMIT ${push(pageSize)} OFFSET ${push((page - 1) * pageSize)}`,
+      params,
+    );
+    return { total: toNumber(countResult.rows[0]?.total ?? 0), rows: listResult.rows };
+  });
+
+  const total = rows.total;
+  return {
+    items: rows.rows.map(mapRegistration),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+/**
+ * Approve or reject a self-registration.
+ *
+ * The reviewer and the decision time are written to the profile itself, so the
+ * decision survives even if the audit log is trimmed. RLS reads
+ * `registration_status` directly, which means approval takes effect on the
+ * account's very next request.
+ */
+export async function reviewRegistration(
+  actor: Actor,
+  profileId: string,
+  decision: 'approved' | 'rejected',
+  reason?: string | null,
+): Promise<RegistrationSummary> {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can review registrations.');
+  }
+  if (decision !== 'approved' && decision !== 'rejected') {
+    throw badRequest('Choose whether to approve or reject the registration.');
+  }
+  if (profileId === actor.id) {
+    throw badRequest('You cannot review your own registration.');
+  }
+
+  const rejectionReason = decision === 'rejected' ? reason?.trim().slice(0, 500) || null : null;
+
+  const row = await withActor(actor.id, async (tx) => {
+    const found = await tx.query<{ role: Role; index_number: string }>(
+      'SELECT role, index_number FROM public.profiles WHERE id = $1',
+      [profileId],
+    );
+    const profile = found.rows[0];
+    if (!profile) throw notFound('That registration could not be found.');
+    if (profile.role === 'admin') {
+      throw badRequest('Administrator accounts are not reviewed here.');
+    }
+
+    const updated = await tx.query<RegistrationRow>(
+      `UPDATE public.profiles
+          SET registration_status = $2,
+              registration_reviewed_by = $3,
+              registration_reviewed_at = now(),
+              rejection_reason = $4
+        WHERE id = $1
+        RETURNING id, index_number, display_name, email, programme, level, role,
+                  registration_status, rejection_reason, created_at,
+                  registration_reviewed_at AS reviewed_at,
+                  NULL::text AS reviewer_name`,
+      [profileId, decision, actor.id, rejectionReason],
+    );
+
+    await tx.query(
+      `SELECT public.write_audit($1, 'profile', $2, $3, $4)`,
+      [
+        decision === 'approved' ? 'registration.approved' : 'registration.rejected',
+        profileId,
+        JSON.stringify({ indexNumber: profile.index_number, reason: rejectionReason }),
+        actor.id,
+      ],
+    );
+
+    return updated.rows[0];
+  });
+
+  return mapRegistration({ ...row, reviewer_name: actor.displayName });
+}
+
+/* -------------------------------------------------------------------------- */
 /* Student accounts                                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -306,6 +482,7 @@ export interface ProfileQuery {
   q?: string;
   role?: Role;
   status?: 'active' | 'suspended' | 'disabled';
+  registrationStatus?: RegistrationStatus;
   page?: number;
   pageSize?: number;
 }
@@ -325,10 +502,15 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
 
   if (query.q?.trim()) {
     const like = push(`%${query.q.trim()}%`);
-    conditions.push(`(p.index_number ILIKE ${like} OR coalesce(p.display_name,'') ILIKE ${like})`);
+    conditions.push(
+      `(p.index_number ILIKE ${like} OR coalesce(p.display_name,'') ILIKE ${like} OR coalesce(p.email,'') ILIKE ${like})`,
+    );
   }
   if (query.role) conditions.push(`p.role = ${push(query.role)}`);
   if (query.status) conditions.push(`p.account_status = ${push(query.status)}`);
+  if (query.registrationStatus) {
+    conditions.push(`p.registration_status = ${push(query.registrationStatus)}`);
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
@@ -341,14 +523,20 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
       id: string;
       index_number: string;
       display_name: string | null;
+      email: string | null;
+      programme: string | null;
+      level: string | null;
       role: Role;
       account_status: 'active' | 'suspended' | 'disabled';
+      registration_status: RegistrationStatus;
+      rejection_reason: string | null;
       created_at: unknown;
       updated_at: unknown;
       last_active_at: unknown;
       assigned_courses: unknown;
     }>(
-      `SELECT p.id, p.index_number, p.display_name, p.role, p.account_status,
+      `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+              p.role, p.account_status, p.registration_status, p.rejection_reason,
               p.created_at, p.updated_at,
               (SELECT max(s.last_used_at) FROM public.sessions s WHERE s.profile_id = p.id) AS last_active_at,
               COALESCE((
@@ -376,8 +564,13 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
       id: row.id,
       indexNumber: row.index_number,
       displayName: row.display_name,
+      email: row.email,
+      programme: row.programme,
+      level: row.level,
       role: row.role,
       accountStatus: row.account_status,
+      registrationStatus: row.registration_status,
+      rejectionReason: row.rejection_reason,
       createdAt: toIso(row.created_at),
       updatedAt: toIso(row.updated_at),
       lastActiveAt: toIsoOrNull(row.last_active_at),
@@ -753,6 +946,7 @@ export interface AdminStats {
   representatives: number;
   admins: number;
   registeredProfiles: number;
+  pendingRegistrations: number;
   approvedMaterials: number;
   pendingMaterials: number;
   rejectedMaterials: number;
@@ -770,6 +964,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
       representatives: number | string;
       admins: number | string;
       registered_profiles: number | string;
+      pending_registrations: number | string;
       approved_materials: number | string;
       pending_materials: number | string;
       rejected_materials: number | string;
@@ -782,6 +977,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
         (SELECT count(*) FROM public.profiles WHERE role = 'course_rep')                     AS representatives,
         (SELECT count(*) FROM public.profiles WHERE role = 'admin')                          AS admins,
         (SELECT count(*) FROM public.profiles)                                             AS registered_profiles,
+        (SELECT count(*) FROM public.profiles WHERE registration_status = 'pending')        AS pending_registrations,
         (SELECT count(*) FROM public.materials WHERE status = 'approved')                   AS approved_materials,
         (SELECT count(*) FROM public.materials WHERE status = 'pending')                    AS pending_materials,
         (SELECT count(*) FROM public.materials WHERE status = 'rejected')                   AS rejected_materials,
@@ -798,6 +994,7 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
     representatives: toNumber(row?.representatives ?? 0),
     admins: toNumber(row?.admins ?? 0),
     registeredProfiles: toNumber(row?.registered_profiles ?? 0),
+    pendingRegistrations: toNumber(row?.pending_registrations ?? 0),
     approvedMaterials: toNumber(row?.approved_materials ?? 0),
     pendingMaterials: toNumber(row?.pending_materials ?? 0),
     rejectedMaterials: toNumber(row?.rejected_materials ?? 0),

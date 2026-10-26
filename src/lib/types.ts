@@ -2,11 +2,14 @@
 
 export type Role = 'student' | 'course_rep' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'disabled';
+export type RegistrationStatus = 'pending' | 'approved' | 'rejected';
 export type MaterialStatus = 'pending' | 'approved' | 'rejected';
 export type CourseStatus = 'active' | 'archived';
 export type RequestStatus = 'open' | 'in_progress' | 'fulfilled' | 'rejected';
 export type RequestKind = 'missing_material' | 'report' | 'removal_request';
 export type TimetableStatus = 'pending' | 'active' | 'superseded' | 'rejected';
+export type AssignmentStatus = 'draft' | 'published' | 'archived';
+export type AssignmentDeadline = 'upcoming' | 'past' | 'all';
 
 export interface Actor {
   id: string;
@@ -14,6 +17,8 @@ export interface Actor {
   displayName: string | null;
   role: Role;
   accountStatus: AccountStatus;
+  registrationStatus: RegistrationStatus;
+  rejectionReason: string | null;
   mustChangePassword: boolean;
 }
 
@@ -154,12 +159,66 @@ export interface ProfileSummary {
   id: string;
   indexNumber: string;
   displayName: string | null;
+  email: string | null;
+  programme: string | null;
+  level: string | null;
   role: Role;
   accountStatus: AccountStatus;
+  registrationStatus: RegistrationStatus;
+  rejectionReason: string | null;
   createdAt: string;
   updatedAt: string;
   lastActiveAt: string | null;
   assignedCourses: Array<{ id: string; courseName: string; courseCode: string | null }>;
+}
+
+export interface RegistrationSummary {
+  id: string;
+  indexNumber: string;
+  displayName: string | null;
+  email: string | null;
+  programme: string | null;
+  level: string | null;
+  role: Role;
+  registrationStatus: RegistrationStatus;
+  rejectionReason: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewerName: string | null;
+}
+
+export interface AssignmentAttachment {
+  id: string;
+  assignmentId: string;
+  originalFilename: string;
+  fileType: string;
+  fileSize: number;
+  uploadedBy: string;
+  uploaderName: string | null;
+  createdAt: string;
+}
+
+export interface Assignment {
+  id: string;
+  title: string;
+  instructions: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  academicYear: string;
+  semester: number;
+  assignedOn: string;
+  dueOn: string;
+  status: AssignmentStatus;
+  createdBy: string;
+  creatorName: string | null;
+  publishedAt: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  isOverdue: boolean;
+  attachmentCount: number;
+  attachments: AssignmentAttachment[];
 }
 
 export interface CourseRepresentative {

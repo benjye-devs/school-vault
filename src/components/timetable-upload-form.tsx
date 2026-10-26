@@ -3,6 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload } from 'lucide-react';
+import {
+  readPayload,
+  shouldUploadDirectly,
+  uploadDirectly,
+  uploadError,
+} from '@/lib/direct-upload';
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx';
 
@@ -89,36 +95,74 @@ export function TimetableUploadForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-
     const form = new FormData(event.currentTarget);
     const file = form.get('file');
     if (!(file instanceof File) || file.size === 0) {
       setError('Please choose a timetable file.');
-      setBusy(false);
       return;
     }
 
-    const response = await fetch('/api/timetables', { method: 'POST', body: form });
-    let payload: Record<string, unknown> = {};
+    if (file.size > maxUploadMb * 1024 * 1024) {
+      setError(`That file is too large. The maximum upload size is ${maxUploadMb} MB.`);
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+
+    const text = (name: string): string => {
+      const value = form.get(name);
+      return typeof value === 'string' ? value : '';
+    };
+    const details = {
+      academicYear: text('academicYear'),
+      semester: Number.parseInt(text('semester'), 10),
+      title: text('title'),
+      description: text('description') || null,
+    };
+
     try {
-      payload = (await response.json()) as Record<string, unknown>;
+      let uploaded = false;
+
+      if (shouldUploadDirectly(file)) {
+        const outcome = await uploadDirectly({
+          file,
+          prepareUrl: '/api/timetables/upload-url',
+          prepareBody: { filename: file.name, size: file.size, type: file.type || null },
+          finalizeUrl: '/api/timetables/finalize',
+          idField: 'timetableId',
+          finalizeBody: (timetableId) => ({
+            ...details,
+            timetableId,
+            filename: file.name,
+            size: file.size,
+            type: file.type || null,
+          }),
+        });
+
+        if (outcome.status === 'failed') {
+          setError(outcome.message);
+          return;
+        }
+        uploaded = outcome.status === 'uploaded';
+      }
+
+      if (!uploaded) {
+        const response = await fetch('/api/timetables', { method: 'POST', body: form });
+        const payload = await readPayload(response);
+        if (!response.ok) {
+          setError(uploadError(response, payload, 'The timetable was not accepted.'));
+          return;
+        }
+      }
+
+      router.push(mode === 'admin' ? '/timetable?published=1' : '/timetable?proposed=1');
+      router.refresh();
     } catch {
-      payload = {};
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setBusy(false);
     }
-
-    setBusy(false);
-
-    if (!response.ok) {
-      setError(
-        typeof payload.error === 'string' ? payload.error : 'The timetable was not accepted.',
-      );
-      return;
-    }
-
-    router.push(mode === 'admin' ? '/timetable?published=1' : '/timetable?proposed=1');
-    router.refresh();
   }
 
   return (

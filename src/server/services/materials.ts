@@ -12,7 +12,11 @@ import { toBoolean, toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { assertUploadAllowed } from '@/server/auth/guards';
 import { buildMaterialPath, getStorage } from '@/server/storage';
-import { validateUpload } from '@/server/materials/file-policy';
+import { verifyStoredObject } from '@/server/storage/verify';
+import {
+  validateUpload,
+  validateUploadMetadata,
+} from '@/server/materials/file-policy';
 
 /* -------------------------------------------------------------------------- */
 /* Mapping                                                                      */
@@ -297,7 +301,7 @@ export async function getMaterial(actor: Actor, materialId: string): Promise<Mat
 /* Upload                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export interface UploadInput {
+export interface MaterialDetails {
   courseId: string;
   title: string;
   topic?: string | null;
@@ -305,12 +309,117 @@ export interface UploadInput {
   lecturerName?: string | null;
   academicYear: string;
   semester: number;
+}
+
+export interface UploadInput extends MaterialDetails {
   file: {
     filename: string;
     declaredType: string | null;
     size: number;
     bytes: Buffer;
   };
+}
+
+export interface DirectUploadFile {
+  filename: string;
+  declaredType: string | null;
+  size: number;
+}
+
+export interface DirectUploadPreparation {
+  direct: boolean;
+  materialId?: string;
+  signedUrl?: string;
+  contentType?: string;
+}
+
+interface NormalisedDetails {
+  courseId: string;
+  title: string;
+  topic: string | null;
+  description: string | null;
+  lecturerName: string | null;
+  academicYear: string;
+  semester: number;
+}
+
+function normaliseDetails(input: MaterialDetails): NormalisedDetails {
+  const title = input.title?.trim() ?? '';
+  if (!title) throw badRequest('Please give the material a title.');
+
+  const academicYear = input.academicYear?.trim() ?? '';
+  if (!academicYear) throw badRequest('Please choose an academic year.');
+  if (!Number.isInteger(input.semester) || input.semester < 1 || input.semester > 3) {
+    throw badRequest('Please choose a semester.');
+  }
+
+  return {
+    courseId: input.courseId,
+    title,
+    topic: input.topic?.trim() || null,
+    description: input.description?.trim() || null,
+    lecturerName: input.lecturerName?.trim() || null,
+    academicYear,
+    semester: input.semester,
+  };
+}
+
+/**
+ * Insert the material row. Kept separate from the storage write so callers can
+ * remove an uploaded object when the insert is rejected.
+ */
+async function recordMaterial(
+  actor: Actor,
+  details: NormalisedDetails,
+  file: { extension: string; contentType: string; size: number; originalFilename: string },
+  materialId: string,
+  storagePath: string,
+): Promise<void> {
+  try {
+    await withActor(actor.id, async (tx) => {
+      await tx.query(
+        `INSERT INTO public.materials
+           (id, title, topic, description, lecturer_name, course_id, academic_year, semester,
+            storage_path, original_filename, file_type, file_size, uploaded_by, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending')`,
+        [
+          materialId,
+          details.title,
+          details.topic,
+          details.description,
+          details.lecturerName,
+          details.courseId,
+          details.academicYear,
+          details.semester,
+          storagePath,
+          file.originalFilename,
+          file.contentType,
+          file.size,
+          actor.id,
+        ],
+      );
+      await tx.query(
+        `SELECT public.write_audit('material.uploaded', 'material', $1, $2, $3)`,
+        [
+          materialId,
+          JSON.stringify({
+            title: details.title,
+            courseId: details.courseId,
+            fileType: file.contentType,
+            fileSize: file.size,
+          }),
+          actor.id,
+        ],
+      );
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw conflict(
+        'A material with this title already exists for that course and semester. Edit it instead of uploading a duplicate.',
+      );
+    }
+    throw error;
+  }
 }
 
 export async function uploadMaterial(actor: Actor, input: UploadInput): Promise<Material> {
@@ -326,66 +435,118 @@ export async function uploadMaterial(actor: Actor, input: UploadInput): Promise<
 
   // 3. Validate the file on the server.
   const validated = validateUpload(input.file);
-
-  const title = input.title.trim();
-  if (!title) throw badRequest('Please give the material a title.');
+  const details = normaliseDetails(input);
 
   const materialId = randomUUID();
-  const storagePath = buildMaterialPath(input.courseId, materialId, validated.extension);
+  const storagePath = buildMaterialPath(details.courseId, materialId, validated.extension);
 
   // 4. Store the file under a server-generated path.
   const storage = getStorage();
   await storage.put(storagePath, input.file.bytes, validated.contentType);
 
-  // 5. Record the submission as pending.
+  // 5. Record the submission as pending. If the row cannot be written, remove
+  // the file so an orphan is not left behind.
   try {
-    await withActor(actor.id, async (tx) => {
-      await tx.query(
-        `INSERT INTO public.materials
-           (id, title, topic, description, lecturer_name, course_id, academic_year, semester,
-            storage_path, original_filename, file_type, file_size, uploaded_by, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending')`,
-        [
-          materialId,
-          title,
-          input.topic?.trim() || null,
-          input.description?.trim() || null,
-          input.lecturerName?.trim() || null,
-          input.courseId,
-          input.academicYear.trim(),
-          input.semester,
-          storagePath,
-          validated.originalFilename,
-          validated.contentType,
-          validated.size,
-          actor.id,
-        ],
-      );
-      await tx.query(
-        `SELECT public.write_audit('material.uploaded', 'material', $1, $2, $3)`,
-        [
-          materialId,
-          JSON.stringify({
-            title,
-            courseId: input.courseId,
-            fileType: validated.contentType,
-            fileSize: validated.size,
-          }),
-          actor.id,
-        ],
-      );
-    });
+    await recordMaterial(actor, details, validated, materialId, storagePath);
   } catch (error) {
     await storage.remove(storagePath).catch(() => undefined);
-    if (isUniqueViolation(error)) {
-      throw conflict(
-        'A material with this title already exists for that course and semester. Edit it instead of uploading a duplicate.',
-      );
-    }
     throw error;
   }
 
   return getMaterial(actor, materialId);
+}
+
+/**
+ * Prepare a browser-to-storage upload for a file that would exceed the hosting
+ * provider's request-body limit.
+ *
+ * The metadata is checked here; the real size and leading bytes are checked by
+ * {@link finaliseDirectUpload} after the browser has uploaded the object. When
+ * the configured storage driver cannot issue signed URLs (the local filesystem
+ * in development), the caller falls back to the multipart route.
+ */
+export async function prepareDirectUpload(
+  actor: Actor,
+  input: DirectUploadFile & { courseId: string },
+): Promise<DirectUploadPreparation> {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Students cannot upload materials. You can request missing slides from a course representative instead.',
+    );
+  }
+  if (!input.courseId?.trim()) throw badRequest('Please choose a course.');
+
+  await assertUploadAllowed(actor, input.courseId);
+
+  const validated = validateUploadMetadata(input);
+  const materialId = randomUUID();
+  const storagePath = buildMaterialPath(input.courseId, materialId, validated.extension);
+  const signed = await getStorage().createSignedUploadUrl(storagePath);
+  if (!signed) return { direct: false };
+
+  return {
+    direct: true,
+    materialId,
+    signedUrl: signed.signedUrl,
+    contentType: validated.contentType,
+  };
+}
+
+export interface DirectUploadFinaliseInput extends MaterialDetails, DirectUploadFile {
+  materialId: string;
+}
+
+/**
+ * Finish an upload whose bytes went straight to storage. The storage path is
+ * reconstructed from server-generated identifiers, never trusted from the
+ * client, and the object must exist with the expected size and signature.
+ */
+export async function finaliseDirectUpload(
+  actor: Actor,
+  input: DirectUploadFinaliseInput,
+): Promise<Material> {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Students cannot upload materials. You can request missing slides from a course representative instead.',
+    );
+  }
+
+  const details = normaliseDetails(input);
+  await assertUploadAllowed(actor, details.courseId);
+
+  const validated = validateUploadMetadata(input);
+  const storagePath = buildMaterialPath(details.courseId, input.materialId, validated.extension);
+  const storage = getStorage();
+
+  // A retry after a lost response must not delete the object belonging to the
+  // material that was already recorded.
+  const existing = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ course_id: string; storage_path: string }>(
+      'SELECT course_id, storage_path FROM public.materials WHERE id = $1',
+      [input.materialId],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (existing) {
+    if (existing.course_id === details.courseId && existing.storage_path === storagePath) {
+      return getMaterial(actor, input.materialId);
+    }
+    await storage.remove(storagePath).catch(() => undefined);
+    throw conflict('That upload has already been recorded.');
+  }
+
+  try {
+    await verifyStoredObject(storage, storagePath, {
+      size: validated.size,
+      extension: validated.extension,
+    });
+    await recordMaterial(actor, details, validated, input.materialId, storagePath);
+  } catch (error) {
+    await storage.remove(storagePath).catch(() => undefined);
+    throw error;
+  }
+
+  return getMaterial(actor, input.materialId);
 }
 
 /* -------------------------------------------------------------------------- */

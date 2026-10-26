@@ -7,7 +7,7 @@
  * accepted file types.
  */
 import { badRequest } from '@/server/errors';
-import { validateUpload, type ValidatedUpload } from '@/server/materials/file-policy';
+import { validateUpload, validateUploadMetadata, type ValidatedUpload } from '@/server/materials/file-policy';
 
 export const TIMETABLE_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'xlsx'] as const;
 
@@ -15,16 +15,30 @@ export const TIMETABLE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx';
 
 const ALLOWED = new Set<string>(TIMETABLE_EXTENSIONS);
 
+function assertTimetableExtension(filename: string): void {
+  const extension = (filename || '').split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOWED.has(extension)) {
+    throw badRequest('Upload the timetable as a PDF, PNG, JPEG or XLSX file.');
+  }
+}
+
+/** Validate a timetable's metadata before its bytes go straight to storage. */
+export function validateTimetableUploadMetadata(file: {
+  filename: string;
+  declaredType: string | null;
+  size: number;
+}): ValidatedUpload {
+  assertTimetableExtension(file.filename);
+  return validateUploadMetadata(file);
+}
+
 export function validateTimetableUpload(file: {
   filename: string;
   declaredType: string | null;
   size: number;
   bytes: Buffer;
 }): ValidatedUpload {
-  const extension = (file.filename || '').split('.').pop()?.toLowerCase() ?? '';
-  if (!ALLOWED.has(extension)) {
-    throw badRequest('Upload the timetable as a PDF, PNG, JPEG or XLSX file.');
-  }
+  assertTimetableExtension(file.filename);
   return validateUpload(file);
 }
 

@@ -24,6 +24,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find materials and courses quickly' },
         { href: '/materials', label: 'Browse materials', description: 'Everything shared with the class' },
@@ -44,6 +45,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find materials and courses quickly' },
         { href: '/materials', label: 'Browse materials', description: 'Everything shared with the class' },
@@ -56,6 +58,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { href: '/upload', label: 'Upload material', description: 'Add slides for your courses' },
         { href: '/submissions', label: 'My submissions', description: 'Track what you have uploaded' },
+        { href: '/assignments/manage', label: 'Manage assignments', description: 'Set work for your courses' },
         { href: '/requests', label: 'Requests', description: 'Material students have asked for' },
         { href: '/account', label: 'My account', description: 'Password and profile' },
       ],
@@ -66,6 +69,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines across courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find anything in the library' },
         { href: '/materials', label: 'Browse materials', description: 'Everything shared with the class' },
@@ -78,6 +82,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { href: '/upload', label: 'Upload material', description: 'Add slides for any course' },
         { href: '/submissions', label: 'My submissions', description: 'Track what you have uploaded' },
+        { href: '/assignments/manage', label: 'Manage assignments', description: 'Set work for any course' },
         { href: '/requests', label: 'Requests', description: 'Material students have asked for' },
         { href: '/account', label: 'My account', description: 'Password and profile' },
       ],
@@ -86,6 +91,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Administration',
       items: [
         { href: '/admin', label: 'Admin overview', description: 'Activity and health at a glance' },
+        { href: '/admin/registrations', label: 'Registrations', description: 'Approve new student accounts' },
         { href: '/admin/students', label: 'Manage students', description: 'Approve index numbers' },
         { href: '/admin/courses', label: 'Manage courses', description: 'Create and archive courses' },
         { href: '/admin/uploads', label: 'Review uploads', description: 'Approve or reject submissions' },

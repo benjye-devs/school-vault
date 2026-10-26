@@ -254,6 +254,8 @@ describe('administrative flows', () => {
         indexNumber: 'CSC/2021/101',
         password: PASSWORD,
         confirmPassword: PASSWORD,
+        displayName: 'Ama Boateng',
+        email: 'ama.boateng@example.test',
       }),
     );
     expect(registration.status).toBe(201);
@@ -595,6 +597,8 @@ describe('administrative flows', () => {
           indexNumber: 'CSC/2021/060',
           password: PASSWORD,
           confirmPassword: PASSWORD,
+          displayName: 'Race One',
+          email: 'race.one@example.test',
         }),
       ),
       registerRoute(
@@ -602,6 +606,8 @@ describe('administrative flows', () => {
           indexNumber: 'CSC/2021/060',
           password: PASSWORD,
           confirmPassword: PASSWORD,
+          displayName: 'Race Two',
+          email: 'race.two@example.test',
         }),
       ),
     ]);

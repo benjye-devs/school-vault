@@ -19,8 +19,18 @@ export function isCourseRep(actor: Actor | null): boolean {
   return actor?.role === 'course_rep';
 }
 
+/** Only an approved registration may use the library or assignments. */
+export function isApproved(actor: Actor | null): boolean {
+  return Boolean(actor && actor.accountStatus === 'active' && actor.registrationStatus === 'approved');
+}
+
 /** Students are read-only. Representatives and administrators may upload. */
 export function canUpload(actor: Actor | null): boolean {
+  return actor?.role === 'admin' || actor?.role === 'course_rep';
+}
+
+/** Administrators and course representatives may manage assignments. */
+export function canManageAssignments(actor: Actor | null): boolean {
   return actor?.role === 'admin' || actor?.role === 'course_rep';
 }
 
@@ -33,6 +43,13 @@ export function canAdminister(actor: Actor | null): boolean {
 export async function requireActor(): Promise<Actor> {
   const actor = await getActor();
   if (!actor) throw unauthorized();
+  if (!isApproved(actor)) {
+    throw forbidden(
+      actor.registrationStatus === 'rejected'
+        ? 'Your registration was not approved. Contact an administrator.'
+        : 'Your registration is still awaiting approval.',
+    );
+  }
   return actor;
 }
 
@@ -95,6 +112,32 @@ export async function canUploadIntoCourse(actor: Actor, courseId: string): Promi
   return rows[0]?.allowed === true;
 }
 
+/**
+ * Verify that the actor may set assignments for the given course.
+ *
+ * Administrators may manage every course; a course representative only the
+ * courses they currently represent. Students may never manage assignments.
+ */
+export async function assertAssignmentManager(actor: Actor, courseId: string): Promise<void> {
+  if (actor.role === 'admin') return;
+
+  if (actor.role !== 'course_rep') {
+    throw forbidden('Students cannot create or change assignments.');
+  }
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ allowed: boolean }>(
+      'SELECT public.is_representative_for($1) AS allowed',
+      [courseId],
+    );
+    return result.rows;
+  });
+
+  if (!rows[0]?.allowed) {
+    throw forbidden('You are not a representative for this course, so you cannot manage its assignments.');
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Page guards (redirect instead of throwing)                                  */
 /* -------------------------------------------------------------------------- */
@@ -102,6 +145,7 @@ export async function canUploadIntoCourse(actor: Actor, courseId: string): Promi
 export async function requirePageActor(): Promise<Actor> {
   const actor = await getActor();
   if (!actor) redirect('/login');
+  if (!isApproved(actor)) redirect('/pending');
   return actor;
 }
 
