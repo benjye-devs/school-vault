@@ -1,7 +1,19 @@
 import { authoriseFileAccess } from '@/server/services/materials';
+import { previewKind } from '@/server/materials/file-policy';
 import { errorResponse, fail } from '@/server/http';
 import { requireActor } from '@/server/auth/guards';
 import { getStorage } from '@/server/storage';
+
+/**
+ * How long the storage redirect stays valid.
+ *
+ * A video is fetched in byte ranges over its whole length, so its signed URL
+ * must outlive playback. A document only needs long enough for the browser to
+ * follow the redirect and start the download.
+ */
+function signedUrlLifetime(filename: string, disposition: string): number {
+  return disposition === 'inline' && previewKind(filename) === 'video' ? 60 * 60 : 60;
+}
 
 /**
  * Serve the stored file.
@@ -27,7 +39,9 @@ export async function GET(
     const filename = material.originalFilename.replace(/["\r\n]/g, '_');
     const encoded = encodeURIComponent(filename);
 
-    const signed = await storage.signedUrl(material.storagePath, 60).catch(() => null);
+    const signed = await storage
+      .signedUrl(material.storagePath, signedUrlLifetime(material.originalFilename, disposition))
+      .catch(() => null);
     if (signed) {
       const target = new URL(signed);
       // Supabase turns the presence of `download` into a Content-Disposition

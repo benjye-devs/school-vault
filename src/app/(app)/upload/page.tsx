@@ -78,6 +78,7 @@ export default async function UploadPage({
               topics: topicsByCourse[course.id] ?? [],
             }))}
             maxUploadMb={Math.floor(env.maxUploadBytes / (1024 * 1024))}
+            maxVideoUploadMb={Math.floor(env.maxVideoUploadBytes / (1024 * 1024))}
             initialCourseId={pinnedCourse?.id}
             lockCourse={Boolean(pinnedCourse)}
             initialTopic={params.topic ?? ''}

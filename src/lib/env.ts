@@ -97,9 +97,19 @@ export const env = {
     return this.sessionTtlDays * 24 * 60 * 60;
   },
 
-  /** Maximum accepted upload size in bytes (default 25 MB). */
+  /** Maximum accepted upload size for documents (default 25 MB). */
   get maxUploadBytes(): number {
     return num('MAX_UPLOAD_BYTES', 25 * 1024 * 1024);
+  },
+  /**
+   * Maximum accepted size for a video (default 50 MB).
+   *
+   * Kept separate from the document ceiling because a lecture recording is
+   * routinely larger than a slide deck. The storage bucket must allow at least
+   * this size, otherwise the upload is rejected by storage instead.
+   */
+  get maxVideoUploadBytes(): number {
+    return num('MAX_VIDEO_UPLOAD_BYTES', 50 * 1024 * 1024);
   },
 
   /** Public base URL, used to build links in e-mails / reset hand-off. */

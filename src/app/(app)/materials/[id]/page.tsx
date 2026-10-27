@@ -82,7 +82,7 @@ export default async function MaterialPage({
         }
         actions={
           <>
-            {canRead && (kind === 'pdf' || kind === 'image') ? (
+            {canRead && (kind === 'pdf' || kind === 'image' || kind === 'video') ? (
               <a
                 href={`/api/materials/${material.id}/file?disposition=inline`}
                 className="cv-btn cv-btn-secondary"
@@ -140,7 +140,7 @@ export default async function MaterialPage({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
                   <BookOpen size={16} className="text-muted" />
-                  Read online
+                  {kind === 'video' ? 'Watch online' : 'Read online'}
                 </h2>
                 <span className="text-xs text-faint">No download needed</span>
               </div>

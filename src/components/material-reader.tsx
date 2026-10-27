@@ -5,14 +5,15 @@ import { ExternalLink, Maximize2, Minimize2 } from 'lucide-react';
 import { PptxReader } from './pptx-reader';
 import { SlideReader } from './slide-reader';
 
-export type ReaderKind = 'pdf' | 'image' | 'slides' | 'document';
+export type ReaderKind = 'pdf' | 'image' | 'video' | 'slides' | 'document';
 
 /**
  * Read a material inside the page, without downloading it.
  *
- * PDFs and pictures are shown by the browser itself from the authorised file
- * route; presentations are drawn with their real layout by {@link PptxReader};
- * word-processing documents are shown as text by {@link SlideReader}.
+ * PDFs, pictures and videos are shown by the browser itself from the
+ * authorised file route; presentations are drawn with their real layout by
+ * {@link PptxReader}; word-processing documents are shown as text by
+ * {@link SlideReader}.
  */
 export function MaterialReader({
   materialId,
@@ -52,27 +53,51 @@ export function MaterialReader({
     return <SlideReader materialId={materialId} title={title} />;
   }
 
+  const toolbar = (
+    <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line px-3 py-1.5">
+      <a
+        href={fileUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
+      >
+        <ExternalLink size={14} />
+        Open in new tab
+      </a>
+      <button
+        type="button"
+        className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
+        onClick={toggleFullscreen}
+      >
+        {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        {fullscreen ? 'Exit full screen' : 'Full screen'}
+      </button>
+    </div>
+  );
+
+  // The video element streams through the authorised route, which redirects to
+  // a signed storage URL. Seeking works because the browser asks for byte
+  // ranges against that same URL.
+  if (kind === 'video') {
+    return (
+      <div ref={frameRef} className="flex flex-col bg-black">
+        {toolbar}
+        <video
+          src={fileUrl}
+          controls
+          playsInline
+          preload="metadata"
+          className="max-h-[78dvh] w-full bg-black"
+        >
+          Your browser cannot play this video. Use the download button instead.
+        </video>
+      </div>
+    );
+  }
+
   return (
     <div ref={frameRef} className="flex flex-col bg-surface-2">
-      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line px-3 py-1.5">
-        <a
-          href={fileUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
-        >
-          <ExternalLink size={14} />
-          Open in new tab
-        </a>
-        <button
-          type="button"
-          className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
-          onClick={toggleFullscreen}
-        >
-          {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          {fullscreen ? 'Exit full screen' : 'Full screen'}
-        </button>
-      </div>
+      {toolbar}
 
       {kind === 'pdf' ? (
         <iframe

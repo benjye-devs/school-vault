@@ -55,9 +55,22 @@ function details(courseId: string, overrides: Record<string, unknown> = {}): Rec
   };
 }
 
-async function putObject(path: string, bytes: Buffer): Promise<void> {
-  await getStorage().put(path, bytes, 'application/pdf');
+async function putObject(
+  path: string,
+  bytes: Buffer,
+  contentType = 'application/pdf',
+): Promise<void> {
+  await getStorage().put(path, bytes, contentType);
   storedPaths.push(path);
+}
+
+/** A minimal MP4 header: box length, then the `ftyp` box the policy looks for. */
+function sampleMp4(size = 4096): Buffer {
+  const header = Buffer.alloc(32);
+  header.writeUInt32BE(24, 0);
+  header.write('ftypisom', 4, 'ascii');
+  header.write('isomiso2', 12, 'ascii');
+  return Buffer.concat([header, Buffer.alloc(Math.max(size - header.length, 0))]);
 }
 
 afterEach(async () => {
@@ -301,6 +314,92 @@ describe('direct uploads for large files', () => {
     );
     expect(asOtherCourseRep.status).toBe(403);
     expect(student.id).toBeTruthy();
+  });
+
+  it('records a video uploaded directly to storage', async () => {
+    await createAccount({ indexNumber: 'ADMIN/611', password: PASSWORD, role: 'admin' });
+    const courseId = await createCourse({ courseName: 'Programming', courseCode: 'PPS101' });
+    const bytes = sampleMp4(8192);
+    const materialId = randomUUID();
+    const path = buildMaterialPath(courseId, materialId, 'mp4');
+
+    await signIn('ADMIN/611', PASSWORD);
+
+    const prepared = await prepareRoute(
+      jsonRequest('http://localhost/api/materials/upload-url', {
+        ...details(courseId, { filename: 'lecture.mp4', type: 'video/mp4' }),
+        size: bytes.length,
+      }),
+    );
+    expect(prepared.status).toBe(200);
+
+    await putObject(path, bytes, 'video/mp4');
+
+    const finished = await finaliseRoute(
+      jsonRequest('http://localhost/api/materials/finalize', {
+        ...details(courseId, { filename: 'lecture.mp4', type: 'video/mp4' }),
+        materialId,
+        size: bytes.length,
+      }),
+    );
+    expect(finished.status).toBe(201);
+    const payload = await finished.json();
+    expect(payload.material.fileType).toBe('video/mp4');
+    expect(payload.material.fileSize).toBe(bytes.length);
+    expect(payload.material.storagePath).toBe(path);
+  });
+
+  it('rejects a file that claims to be a video but is not one', async () => {
+    await createAccount({ indexNumber: 'ADMIN/612', password: PASSWORD, role: 'admin' });
+    const courseId = await createCourse({ courseName: 'Programming', courseCode: 'PPS102' });
+    const materialId = randomUUID();
+    const path = buildMaterialPath(courseId, materialId, 'mp4');
+    const fake = Buffer.from('<html><body>not a video</body></html>');
+
+    await signIn('ADMIN/612', PASSWORD);
+    await putObject(path, fake, 'video/mp4');
+
+    const response = await finaliseRoute(
+      jsonRequest('http://localhost/api/materials/finalize', {
+        ...details(courseId, { filename: 'lecture.mp4', type: 'video/mp4' }),
+        materialId,
+        size: fake.length,
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/do not match/i);
+    expect(await getStorage().exists(path)).toBe(false);
+  });
+
+  it('gives videos a larger ceiling than documents', async () => {
+    await createAccount({ indexNumber: 'ADMIN/613', password: PASSWORD, role: 'admin' });
+    const courseId = await createCourse({ courseName: 'Programming', courseCode: 'PPS103' });
+    await signIn('ADMIN/613', PASSWORD);
+
+    const video = (size: number) =>
+      prepareRoute(
+        jsonRequest('http://localhost/api/materials/upload-url', {
+          ...details(courseId, { filename: 'lecture.mp4', type: 'video/mp4' }),
+          size,
+        }),
+      );
+
+    // 40 MB is above the document limit but well inside the video limit.
+    expect((await video(40 * 1024 * 1024)).status).toBe(200);
+
+    const tooBigVideo = await video(51 * 1024 * 1024);
+    expect(tooBigVideo.status).toBe(400);
+    expect((await tooBigVideo.json()).error).toMatch(/video is too large/i);
+
+    // The document ceiling has not moved.
+    const tooBigDocument = await prepareRoute(
+      jsonRequest('http://localhost/api/materials/upload-url', {
+        ...details(courseId, { filename: 'notes.pdf', type: 'application/pdf' }),
+        size: 26 * 1024 * 1024,
+      }),
+    );
+    expect(tooBigDocument.status).toBe(400);
+    expect((await tooBigDocument.json()).error).toMatch(/too large/i);
   });
 
   it('records a timetable uploaded directly to storage and refuses a student', async () => {

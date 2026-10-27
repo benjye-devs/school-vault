@@ -20,17 +20,21 @@ interface CourseOption {
   topics: string[];
 }
 
-const ACCEPT = '.pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png';
+const ACCEPT = '.pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png,.mp4,.webm,.mov';
+const VIDEO_PATTERN = /\.(mp4|webm|mov)$/i;
 
 export function UploadForm({
   courses,
   maxUploadMb,
+  maxVideoUploadMb,
   initialCourseId,
   lockCourse = false,
   initialTopic = '',
 }: {
   courses: CourseOption[];
   maxUploadMb: number;
+  /** Videos are allowed a larger ceiling than documents. */
+  maxVideoUploadMb: number;
   /** Pre-select a course, e.g. when arriving from that course's page. */
   initialCourseId?: string;
   /** Hide the course picker and upload only into {@link initialCourseId}. */
@@ -72,9 +76,10 @@ export function UploadForm({
       return;
     }
 
-    const maxBytes = maxUploadMb * 1024 * 1024;
+    const limitMb = VIDEO_PATTERN.test(file.name) ? maxVideoUploadMb : maxUploadMb;
+    const maxBytes = limitMb * 1024 * 1024;
     if (file.size > maxBytes) {
-      setError(`That file is too large. The maximum upload size is ${maxUploadMb} MB.`);
+      setError(`That file is too large. The maximum upload size is ${limitMb} MB.`);
       return;
     }
 
@@ -353,7 +358,8 @@ export function UploadForm({
               className="cv-input file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-2.5 file:py-1 file:text-sm file:text-navy"
             />
             <p className="mt-1 text-xs text-faint">
-              PDF, PPT, PPTX, DOC, DOCX, JPG, JPEG or PNG — up to {maxUploadMb} MB.
+              PDF, PPT, PPTX, DOC, DOCX, JPG, JPEG, PNG, MP4, WEBM or MOV — documents up to{' '}
+              {maxUploadMb} MB, videos up to {maxVideoUploadMb} MB.
               {fileName ? ` Selected: ${fileName}` : ''}
             </p>
           </div>
