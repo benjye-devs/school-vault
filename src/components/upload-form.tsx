@@ -101,10 +101,12 @@ export function UploadForm({
       semester: Number.parseInt(text('semester'), 10),
     };
 
+    let stage = 'preparing the upload';
     try {
       let uploaded = false;
 
       if (shouldUploadDirectly(file)) {
+        stage = 'sending the file to storage';
         const outcome = await uploadDirectly({
           file,
           prepareUrl: '/api/materials/upload-url',
@@ -133,6 +135,7 @@ export function UploadForm({
       }
 
       if (!uploaded) {
+        stage = 'uploading the file to the server';
         const response = await fetch('/api/materials', { method: 'POST', body: form });
         const payload = await readPayload(response);
         if (!response.ok) {
@@ -145,8 +148,10 @@ export function UploadForm({
       setFileName(null);
       formElement.reset();
       router.refresh();
-    } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+    } catch (error) {
+      console.error(`Material upload failed while ${stage}:`, error);
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+      setError(`Could not reach the server. Check your connection and try again.${detail}`);
     } finally {
       setBusy(false);
     }

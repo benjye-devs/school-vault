@@ -82,11 +82,29 @@ export async function uploadDirectly(
     return { status: 'failed', message: 'The upload could not be prepared. Please try again.' };
   }
 
-  const stored = await fetch(signedUrl, {
-    method: 'PUT',
-    headers: { 'content-type': contentType, 'x-upsert': 'false' },
-    body: file,
-  });
+  let stored: Response;
+  try {
+    stored = await fetch(signedUrl, {
+      method: 'PUT',
+      headers: { 'content-type': contentType, 'x-upsert': 'false' },
+      body: file,
+    });
+  } catch (error) {
+    // A network-level failure here (CORS, DNS, offline, blocked host) never
+    // reaches the application server, so report which host was unreachable.
+    const host = (() => {
+      try {
+        return new URL(signedUrl).host;
+      } catch {
+        return 'the storage server';
+      }
+    })();
+    const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+    return {
+      status: 'failed',
+      message: `The storage server (${host}) could not be reached${detail}.`,
+    };
+  }
   if (!stored.ok) {
     return {
       status: 'failed',

@@ -121,10 +121,12 @@ export function TimetableUploadForm({
       description: text('description') || null,
     };
 
+    let stage = 'preparing the upload';
     try {
       let uploaded = false;
 
       if (shouldUploadDirectly(file)) {
+        stage = 'sending the file to storage';
         const outcome = await uploadDirectly({
           file,
           prepareUrl: '/api/timetables/upload-url',
@@ -148,6 +150,7 @@ export function TimetableUploadForm({
       }
 
       if (!uploaded) {
+        stage = 'uploading the file to the server';
         const response = await fetch('/api/timetables', { method: 'POST', body: form });
         const payload = await readPayload(response);
         if (!response.ok) {
@@ -158,8 +161,10 @@ export function TimetableUploadForm({
 
       router.push(mode === 'admin' ? '/timetable?published=1' : '/timetable?proposed=1');
       router.refresh();
-    } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+    } catch (error) {
+      console.error(`Timetable upload failed while ${stage}:`, error);
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+      setError(`Could not reach the server. Check your connection and try again.${detail}`);
     } finally {
       setBusy(false);
     }
