@@ -4,17 +4,34 @@ import Link from 'next/link';
 import { ChevronRight, Folder, Upload } from 'lucide-react';
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getCourse } from '@/server/services/catalog';
-import {
-  UNFILED_TOPIC,
-  listCourseTopics,
-  listMaterials,
-} from '@/server/services/materials';
+import { listFolderTree } from '@/server/services/folders';
+import { UNFILED_TOPIC, listMaterials } from '@/server/services/materials';
+import { UNFILED_FOLDER, folderKey, normaliseFolderPath, splitPath } from '@/server/folders/path';
+import type { FolderNode } from '@/lib/types';
 import { DetailRow, EmptyState, PageHeader } from '@/components/ui';
 import { MaterialList } from '@/components/material-card';
-import { TopicFolders } from '@/components/topic-folders';
+import { FolderGrid, type FolderCard } from '@/components/folder-grid';
+import { FolderContents } from '@/components/folder-contents';
 import { semesterLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Course' };
+
+type CourseView =
+  | { kind: 'root' }
+  | { kind: 'unfiled' }
+  | { kind: 'folder'; node: FolderNode }
+  | { kind: 'missing'; path: string };
+
+function toCard(folder: FolderNode): FolderCard {
+  return {
+    path: folder.path,
+    name: folder.name,
+    description: folder.description,
+    fileCount: folder.fileCount,
+    subfolderCount: folder.subfolderCount,
+    totalFileCount: folder.totalFileCount,
+  };
+}
 
 export default async function CoursePage({
   params,
@@ -37,49 +54,96 @@ export default async function CoursePage({
     notFound();
   }
 
+  const tree = await listFolderTree(actor, course.id);
+  const isAdmin = actor.role === 'admin';
+
+  let view: CourseView = { kind: 'root' };
+  if (topic !== undefined) {
+    if (topic === UNFILED_FOLDER) {
+      view = { kind: 'unfiled' };
+    } else {
+      let normalised: string | null = null;
+      try {
+        normalised = normaliseFolderPath(topic);
+      } catch {
+        normalised = null;
+      }
+      const node = normalised
+        ? tree.folders.find((folder) => folderKey(folder.path) === folderKey(normalised))
+        : undefined;
+      view = node
+        ? { kind: 'folder', node }
+        : { kind: 'missing', path: normalised ?? topic };
+    }
+  }
+
+  const selectedNode = view.kind === 'folder' ? view.node : null;
+  const selectedKey = selectedNode ? folderKey(selectedNode.path) : null;
+
+  const childFolders =
+    view.kind === 'folder' && selectedKey
+      ? tree.folders.filter(
+          (folder) => folder.parentPath && folderKey(folder.parentPath) === selectedKey,
+        )
+      : view.kind === 'root'
+        ? tree.folders.filter((folder) => folder.parentPath === null)
+        : [];
+
+  const cards: FolderCard[] = childFolders.map(toCard);
+  if (view.kind === 'root' && tree.unfiledCount > 0) {
+    cards.push({
+      path: null,
+      name: 'Unfiled',
+      description: 'Material that has not been filed in a folder.',
+      fileCount: tree.unfiledCount,
+      subfolderCount: 0,
+      totalFileCount: tree.unfiledCount,
+    });
+  }
+
   const canUploadHere = await canUploadIntoCourse(actor, course.id);
   const uploadHref = `/upload?courseId=${course.id}${
-    topic && topic !== UNFILED_TOPIC ? `&topic=${encodeURIComponent(topic)}` : ''
+    selectedNode ? `&topic=${encodeURIComponent(selectedNode.path)}` : ''
   }`;
 
-  const sortByNewest = (a: { createdAt: string }, b: { createdAt: string }) =>
-    b.createdAt.localeCompare(a.createdAt);
+  const selected =
+    view.kind === 'folder'
+      ? await listMaterials(actor, {
+          courseId: course.id,
+          topic: view.node.path,
+          pageSize: 50,
+        })
+      : view.kind === 'unfiled'
+        ? await listMaterials(actor, {
+            courseId: course.id,
+            topic: UNFILED_TOPIC,
+            pageSize: 50,
+          })
+        : null;
 
-  /** A course is a folder; its topics are the folders inside it. */
-  async function folderView() {
-    const folders = await listCourseTopics(actor, course!.id);
-    // Most recent uploads first, so the folder list reads like a shelf.
-    const recent = await listMaterials(actor, { courseId: course!.id, pageSize: 50 });
-    const latest = new Map<string, string>();
-    for (const material of recent.items) {
-      const key = material.topic?.trim() ? material.topic.trim().toLowerCase() : UNFILED_TOPIC;
-      if (!latest.has(key)) latest.set(key, material.createdAt);
-    }
-    folders.sort((a, b) => {
-      const aKey = a.topic ? a.topic.toLowerCase() : UNFILED_TOPIC;
-      const bKey = b.topic ? b.topic.toLowerCase() : UNFILED_TOPIC;
-      // Unfiled always sits last.
-      if (aKey === UNFILED_TOPIC) return 1;
-      if (bKey === UNFILED_TOPIC) return -1;
-      return (latest.get(bKey) ?? '').localeCompare(latest.get(aKey) ?? '');
-    });
-    return folders;
-  }
+  if (selected) selected.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  async function topicView(folderTopic: string) {
-    const isUnfiled = folderTopic === UNFILED_TOPIC;
-    const page = await listMaterials(actor, {
-      courseId: course!.id,
-      topic: isUnfiled ? UNFILED_TOPIC : folderTopic,
-      pageSize: 50,
-    });
-    page.items.sort(sortByNewest);
-    return page;
-  }
+  const crumbs =
+    view.kind === 'folder'
+      ? splitPath(view.node.path).map((segment, index, segments) => ({
+          name: segment,
+          path: segments.slice(0, index + 1).join('/'),
+        }))
+      : [];
 
-  const folders = topic === undefined ? await folderView() : [];
-  const selected = topic === undefined ? null : await topicView(topic);
-  const topicLabel = topic === UNFILED_TOPIC ? 'Unfiled' : topic;
+  const title =
+    view.kind === 'root'
+      ? course.courseName
+      : view.kind === 'unfiled'
+        ? 'Unfiled'
+        : view.kind === 'folder'
+          ? view.node.name
+          : 'Folder not found';
+
+  const backHref =
+    selectedNode?.parentPath
+      ? `/courses/${course.id}?topic=${encodeURIComponent(selectedNode.parentPath)}`
+      : `/courses/${course.id}`;
 
   return (
     <div className="space-y-6">
@@ -88,30 +152,63 @@ export default async function CoursePage({
           Courses
         </Link>
         <ChevronRight size={14} className="text-faint" />
-        {topic === undefined ? (
+        {view.kind === 'root' ? (
           <span className="text-ink">{course.courseName}</span>
         ) : (
           <>
             <Link href={`/courses/${course.id}`} className="hover:text-accent">
               {course.courseName}
             </Link>
-            <ChevronRight size={14} className="text-faint" />
-            <span className="text-ink">{topicLabel}</span>
+            {view.kind === 'folder'
+              ? crumbs.map((crumb, index) => (
+                  <span key={crumb.path} className="flex items-center gap-1">
+                    <ChevronRight size={14} className="text-faint" />
+                    {index === crumbs.length - 1 ? (
+                      <span className="text-ink">{crumb.name}</span>
+                    ) : (
+                      <Link
+                        href={`/courses/${course.id}?topic=${encodeURIComponent(crumb.path)}`}
+                        className="hover:text-accent"
+                      >
+                        {crumb.name}
+                      </Link>
+                    )}
+                  </span>
+                ))
+              : view.kind === 'unfiled' || view.kind === 'missing' ? (
+                  <>
+                    <ChevronRight size={14} className="text-faint" />
+                    <span className="text-ink">{view.kind === 'unfiled' ? 'Unfiled' : 'Not found'}</span>
+                  </>
+                ) : null}
           </>
         )}
       </nav>
 
       <PageHeader
-        title={topic === undefined ? course.courseName : `${topicLabel}`}
+        title={title}
         description={
           <>
             {course.courseCode ? <span className="font-mono">{course.courseCode} · </span> : null}
-            {semesterLabel(course.semester)} · {course.academicYear}
-            {course.lecturerName ? ` · ${course.lecturerName}` : ''}
+            {view.kind === 'folder' ? (
+              <>
+                {view.node.path}
+                <span aria-hidden> · </span>
+                {view.node.fileCount} {view.node.fileCount === 1 ? 'file' : 'files'}
+                <span aria-hidden> · </span>
+                {view.node.subfolderCount}{' '}
+                {view.node.subfolderCount === 1 ? 'subfolder' : 'subfolders'}
+              </>
+            ) : (
+              <>
+                {semesterLabel(course.semester)} · {course.academicYear}
+                {course.lecturerName ? ` · ${course.lecturerName}` : ''}
+              </>
+            )}
           </>
         }
         actions={
-          canUploadHere ? (
+          canUploadHere && view.kind !== 'missing' ? (
             <Link href={uploadHref} className="cv-btn cv-btn-primary">
               <Upload size={16} />
               Upload a slide
@@ -120,19 +217,53 @@ export default async function CoursePage({
         }
       />
 
-      {course.description ? (
+      {view.kind === 'root' && course.description ? (
         <p className="max-w-3xl text-sm leading-relaxed text-muted">{course.description}</p>
       ) : null}
 
-      {topic === undefined ? (
-        <section>
-          <h2 className="mb-1 text-sm font-semibold text-navy">
-            Topics ({folders.length})
-          </h2>
-          <p className="mb-3 text-xs text-faint">
-            Open a folder to see the slides filed under that topic.
-          </p>
-          {folders.length === 0 ? (
+      {view.kind === 'missing' ? (
+        <EmptyState
+          title="That folder is no longer here"
+          description={`“${view.path}” has no material this account can see. It may have been renamed, emptied or deleted.`}
+          action={
+            <Link href={`/courses/${course.id}`} className="cv-btn cv-btn-secondary">
+              Back to folders
+            </Link>
+          }
+        />
+      ) : null}
+
+      {view.kind !== 'missing' ? (
+        <>
+          {cards.length > 0 ? (
+            <section>
+              <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-navy">
+                    {view.kind === 'root' ? 'Folders' : 'Subfolders'}{' '}
+                    <span className="font-normal text-faint">({cards.length})</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-faint">
+                    {isAdmin
+                      ? 'Open a folder, or use the three-dot menu to rename, edit, move, copy or delete it.'
+                      : 'Open a folder to see the slides filed inside it.'}
+                  </p>
+                </div>
+                {view.kind !== 'root' ? (
+                  <Link href={backHref} className="cv-btn cv-btn-ghost px-2 py-1 text-xs">
+                    <Folder size={14} />
+                    {selectedNode?.parentPath ? 'Back to parent folder' : 'Back to topics'}
+                  </Link>
+                ) : null}
+              </div>
+              <FolderGrid
+                courseId={course.id}
+                folders={cards}
+                paths={tree.paths}
+                canManage={isAdmin}
+              />
+            </section>
+          ) : view.kind === 'root' ? (
             <EmptyState
               title="No material for this course yet"
               description={
@@ -149,63 +280,70 @@ export default async function CoursePage({
                 ) : undefined
               }
             />
-          ) : (
-            <TopicFolders courseId={course.id} folders={folders} />
-          )}
-        </section>
-      ) : (
-        <section>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
-              <Folder size={15} className="text-accent" />
-              {selected && selected.total > 0
-                ? `${selected.total} ${selected.total === 1 ? 'item' : 'items'}`
-                : 'Nothing here'}
-            </h2>
-            <Link href={`/courses/${course.id}`} className="cv-btn cv-btn-ghost px-2 py-1 text-xs">
-              Back to topics
-            </Link>
-          </div>
-          {!selected || selected.items.length === 0 ? (
-            <EmptyState
-              title="This folder is empty"
-              description={
-                canUploadHere
-                  ? 'Nothing has been filed under this topic yet. Upload a slide straight into this folder, or head back to the topics and pick another.'
-                  : 'Nothing has been filed under this topic yet. Head back to the topics and pick another folder.'
-              }
-              action={
-                canUploadHere ? (
-                  <Link href={uploadHref} className="cv-btn cv-btn-primary">
-                    <Upload size={16} />
-                    Upload into this folder
-                  </Link>
-                ) : undefined
-              }
-            />
-          ) : (
-            <>
-              <MaterialList
-                materials={selected.items}
-                editHref={(material) =>
-                  actor.role === 'admin' ||
-                  (actor.role === 'course_rep' && material.uploadedBy === actor.id)
-                    ? `/materials/${material.id}/edit`
-                    : undefined
-                }
-              />
-              {selected.total > selected.items.length ? (
-                <p className="mt-3 text-xs text-faint">
-                  Showing the {selected.items.length} most recent of {selected.total} items. Use
-                  search to narrow the list.
-                </p>
-              ) : null}
-            </>
-          )}
-        </section>
-      )}
+          ) : null}
 
-      {topic === undefined ? (
+          {selected ? (
+            <section>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
+                  <Folder size={15} className="text-accent" />
+                  {selected.total > 0
+                    ? `${selected.total} ${selected.total === 1 ? 'file' : 'files'}`
+                    : 'No files directly in this folder'}
+                </h2>
+                {selected.total === 0 && cards.length > 0 ? (
+                  <span className="text-xs text-faint">
+                    Open a subfolder above to find the material filed deeper.
+                  </span>
+                ) : null}
+              </div>
+
+              {!selected || selected.items.length === 0 ? (
+                cards.length === 0 ? (
+                  <EmptyState
+                    title="This folder is empty"
+                    description={
+                      canUploadHere
+                        ? 'Nothing has been filed under this folder yet. Upload a slide straight into it, or head back to the folders and pick another.'
+                        : 'Nothing has been filed under this folder yet. Head back to the folders and pick another.'
+                    }
+                    action={
+                      canUploadHere ? (
+                        <Link href={uploadHref} className="cv-btn cv-btn-primary">
+                          <Upload size={16} />
+                          Upload into this folder
+                        </Link>
+                      ) : undefined
+                    }
+                  />
+                ) : null
+              ) : isAdmin ? (
+                <FolderContents materials={selected.items} paths={tree.paths} />
+              ) : (
+                <>
+                  <MaterialList
+                    materials={selected.items}
+                    editHref={(material) =>
+                      actor.role === 'admin' ||
+                      (actor.role === 'course_rep' && material.uploadedBy === actor.id)
+                        ? `/materials/${material.id}/edit`
+                        : undefined
+                    }
+                  />
+                  {selected.total > selected.items.length ? (
+                    <p className="mt-3 text-xs text-faint">
+                      Showing the {selected.items.length} most recent of {selected.total} items. Use
+                      search to narrow the list.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </section>
+          ) : null}
+        </>
+      ) : null}
+
+      {view.kind === 'root' ? (
         <section className="cv-card p-5">
           <h2 className="text-sm font-semibold">Course details</h2>
           <dl className="mt-2">

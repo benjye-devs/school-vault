@@ -242,3 +242,27 @@ export interface Paged<T> {
   pageSize: number;
   pageCount: number;
 }
+
+/** A folder in a course, derived from the topics of the material inside it. */
+export interface FolderNode {
+  /** Canonical slash-separated path, e.g. "Week 1/Lectures". */
+  path: string;
+  /** The final segment, used as the visible folder name. */
+  name: string;
+  description: string | null;
+  /** Files filed directly in this folder. */
+  fileCount: number;
+  /** Files anywhere below this folder. */
+  totalFileCount: number;
+  /** Immediate child folders. */
+  subfolderCount: number;
+  parentPath: string | null;
+}
+
+export interface FolderTree {
+  folders: FolderNode[];
+  /** Every folder path, for destination pickers. */
+  paths: string[];
+  /** Material that has never been filed in a folder. */
+  unfiledCount: number;
+}

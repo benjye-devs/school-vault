@@ -17,6 +17,7 @@ import {
   validateUpload,
   validateUploadMetadata,
 } from '@/server/materials/file-policy';
+import { normaliseFolderPath } from '@/server/folders/path';
 
 /* -------------------------------------------------------------------------- */
 /* Mapping                                                                      */
@@ -1008,4 +1009,270 @@ export async function listOwnSubmissions(actor: Actor): Promise<Material[]> {
     return result.rows;
   });
   return rows.map(mapMaterial);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bulk file management                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Folder/file housekeeping is an administrator tool. A course representative
+ * keeps the existing ability to re-file their *own* upload through the edit
+ * form, but moving, copying or bulk-deleting several files at once is reserved
+ * for administrators so a folder cannot be rearranged by accident.
+ */
+export const MAX_BULK_MATERIALS = 200;
+
+interface BulkMaterialRow {
+  id: string;
+  title: string;
+  topic: string | null;
+  course_id: string;
+  description: string | null;
+  lecturer_name: string | null;
+  academic_year: string;
+  semester: number;
+  storage_path: string;
+  original_filename: string;
+  file_type: string;
+  file_size: number | string;
+  status: MaterialStatus;
+  uploaded_by: string;
+}
+
+function assertFileAdministrator(actor: Actor): void {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can move, copy or bulk-delete files.');
+  }
+}
+
+function uniqueMaterialIds(ids: string[]): string[] {
+  const unique = [...new Set(ids.filter((id) => typeof id === 'string' && id.length > 0))];
+  if (unique.length === 0) throw badRequest('Select at least one file.');
+  if (unique.length > MAX_BULK_MATERIALS) {
+    throw badRequest(`Choose no more than ${MAX_BULK_MATERIALS} files at once.`);
+  }
+  return unique;
+}
+
+async function loadMaterialsForAdministrator(
+  actor: Actor,
+  ids: string[],
+): Promise<BulkMaterialRow[]> {
+  const unique = uniqueMaterialIds(ids);
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<BulkMaterialRow>(
+      `SELECT id, title, topic, course_id, description, lecturer_name, academic_year,
+              semester, storage_path, original_filename, file_type, file_size, status,
+              uploaded_by
+         FROM public.materials
+        WHERE id = ANY($1::uuid[])`,
+      [unique],
+    );
+    return result.rows;
+  });
+
+  if (rows.length !== unique.length) {
+    throw notFound('One or more of those files is no longer available.');
+  }
+  // Preserve the caller's order so the result reads like the selection.
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return unique.map((id) => byId.get(id) as BulkMaterialRow);
+}
+
+export interface MoveMaterialsResult {
+  moved: number;
+}
+
+/** Move one or more files into a folder (or Unfiled when `topic` is null). */
+export async function moveMaterials(
+  actor: Actor,
+  materialIds: string[],
+  topic: string | null,
+): Promise<MoveMaterialsResult> {
+  assertFileAdministrator(actor);
+  const destination = normaliseFolderPath(topic);
+  const rows = await loadMaterialsForAdministrator(actor, materialIds);
+
+  await withActor(actor.id, async (tx) => {
+    await tx.query(
+      `UPDATE public.materials
+          SET topic = $2
+        WHERE id = ANY($1::uuid[])`,
+      [rows.map((row) => row.id), destination],
+    );
+    for (const row of rows) {
+      await tx.query(
+        `SELECT public.write_audit('material.moved', 'material', $1, $2, $3)`,
+        [
+          row.id,
+          JSON.stringify({ from: row.topic, to: destination, courseId: row.course_id }),
+          actor.id,
+        ],
+      );
+    }
+  });
+
+  return { moved: rows.length };
+}
+
+function extensionFromStoragePath(storagePath: string): string {
+  const match = /\.([a-z0-9]{1,12})$/i.exec(storagePath);
+  return match?.[1]?.toLowerCase() ?? 'bin';
+}
+
+/**
+ * Duplicate one or more files into a folder.
+ *
+ * The storage object is copied server-side under a fresh material id, so the
+ * copy has its own lifetime and deleting either file never touches the other.
+ * A copy starts as `pending`: it is a new submission and goes through the same
+ * review as any other upload. The title gains a "(copy)" suffix so it cannot
+ * collide with the duplicate-submission guard.
+ */
+export async function copyMaterials(
+  actor: Actor,
+  materialIds: string[],
+  topic: string | null,
+): Promise<Material[]> {
+  assertFileAdministrator(actor);
+  const destination = normaliseFolderPath(topic);
+  const rows = await loadMaterialsForAdministrator(actor, materialIds);
+  const storage = getStorage();
+
+  const titleCache = new Map<string, Set<string>>();
+  async function activeTitles(row: BulkMaterialRow): Promise<Set<string>> {
+    const key = `${row.course_id}:${row.academic_year}:${row.semester}`;
+    const cached = titleCache.get(key);
+    if (cached) return cached;
+
+    const result = await withActor(actor.id, async (tx) =>
+      tx.query<{ title_key: string }>(
+        `SELECT lower(btrim(title)) AS title_key
+           FROM public.materials
+          WHERE course_id = $1 AND academic_year = $2 AND semester = $3
+            AND status IN ('pending', 'approved')`,
+        [row.course_id, row.academic_year, row.semester],
+      ),
+    );
+    const titles = new Set(result.rows.map((item) => item.title_key));
+    titleCache.set(key, titles);
+    return titles;
+  }
+
+  function copyTitle(base: string, existing: Set<string>): string {
+    let candidate = `${base} (copy)`;
+    let counter = 2;
+    while (existing.has(candidate.toLowerCase())) {
+      candidate = `${base} (copy ${counter})`;
+      counter += 1;
+    }
+    existing.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  const copiedIds: string[] = [];
+
+  for (const row of rows) {
+    const newId = randomUUID();
+    const newPath = buildMaterialPath(
+      row.course_id,
+      newId,
+      extensionFromStoragePath(row.storage_path),
+    );
+    const existing = await activeTitles(row);
+    const title = copyTitle(row.title, existing);
+
+    await storage.copy(row.storage_path, newPath);
+
+    try {
+      await withActor(actor.id, async (tx) => {
+        await tx.query(
+          `INSERT INTO public.materials
+             (id, title, topic, description, lecturer_name, course_id, academic_year,
+              semester, storage_path, original_filename, file_type, file_size,
+              uploaded_by, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending')`,
+          [
+            newId,
+            title,
+            destination,
+            row.description,
+            row.lecturer_name,
+            row.course_id,
+            row.academic_year,
+            row.semester,
+            newPath,
+            row.original_filename,
+            row.file_type,
+            row.file_size,
+            actor.id,
+          ],
+        );
+        await tx.query(
+          `SELECT public.write_audit('material.copied', 'material', $1, $2, $3)`,
+          [
+            newId,
+            JSON.stringify({ sourceId: row.id, to: destination, courseId: row.course_id }),
+            actor.id,
+          ],
+        );
+      });
+    } catch (error) {
+      await storage.remove(newPath).catch(() => undefined);
+      if (isUniqueViolation(error)) {
+        throw conflict('A file with a similar name already exists. Try copying it again.');
+      }
+      throw error;
+    }
+
+    copiedIds.push(newId);
+  }
+
+  return Promise.all(copiedIds.map((id) => getMaterial(actor, id)));
+}
+
+export interface DeleteMaterialsResult {
+  deleted: number;
+}
+
+/** Delete several files at once, including their stored objects. */
+export async function deleteMaterials(
+  actor: Actor,
+  materialIds: string[],
+): Promise<DeleteMaterialsResult> {
+  assertFileAdministrator(actor);
+  const rows = await loadMaterialsForAdministrator(actor, materialIds);
+
+  await withActor(actor.id, async (tx) => {
+    for (const row of rows) {
+      await tx.query(
+        `SELECT public.write_audit('material.deleted', 'material', $1, $2, $3)`,
+        [
+          row.id,
+          JSON.stringify({
+            title: row.title,
+            storagePath: row.storage_path,
+            courseId: row.course_id,
+            bulk: true,
+          }),
+          actor.id,
+        ],
+      );
+    }
+    await tx.query('DELETE FROM public.materials WHERE id = ANY($1::uuid[])', [
+      rows.map((row) => row.id),
+    ]);
+  });
+
+  const storage = getStorage();
+  await Promise.all(
+    rows.map((row) =>
+      storage
+        .remove(row.storage_path)
+        .catch((error) => console.error('[classvault] failed to remove stored object:', error)),
+    ),
+  );
+
+  return { deleted: rows.length };
 }

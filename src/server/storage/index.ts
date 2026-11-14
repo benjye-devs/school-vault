@@ -13,7 +13,7 @@
  * name is kept in the database for display only and never used to build a
  * storage path.
  */
-import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '@/lib/env';
 
@@ -31,6 +31,8 @@ export interface StorageDriver {
   readonly name: 'supabase' | 'local';
   put(objectPath: string, data: Buffer, contentType: string): Promise<void>;
   get(objectPath: string): Promise<Buffer>;
+  /** Duplicate one stored object, without downloading it through the server. */
+  copy(fromPath: string, toPath: string): Promise<void>;
   remove(objectPath: string): Promise<void>;
   exists(objectPath: string): Promise<boolean>;
   /**
@@ -74,6 +76,12 @@ class LocalStorageDriver implements StorageDriver {
 
   async get(objectPath: string): Promise<Buffer> {
     return readFile(this.resolve(objectPath));
+  }
+
+  async copy(fromPath: string, toPath: string): Promise<void> {
+    const target = this.resolve(toPath);
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(this.resolve(fromPath), target);
   }
 
   async remove(objectPath: string): Promise<void> {
@@ -142,6 +150,13 @@ class SupabaseStorageDriver implements StorageDriver {
     const { data, error } = await this.client.storage.from(this.bucket).download(objectPath);
     if (error || !data) throw new Error('Storage object not found.');
     return Buffer.from(await data.arrayBuffer());
+  }
+
+  async copy(fromPath: string, toPath: string): Promise<void> {
+    // Supabase copies inside the bucket, so the file never travels through the
+    // server. The service role is required, exactly like uploads and deletes.
+    const { error } = await this.client.storage.from(this.bucket).copy(fromPath, toPath);
+    if (error) throw new Error(`Storage copy failed: ${error.message}`);
   }
 
   async remove(objectPath: string): Promise<void> {

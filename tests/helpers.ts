@@ -53,6 +53,7 @@ export async function clearDatabase(): Promise<void> {
       DELETE FROM public.password_reset_requests;
       DELETE FROM public.rate_limits;
       DELETE FROM public.timetables;
+      DELETE FROM public.material_folders;
       DELETE FROM public.materials;
       DELETE FROM public.course_representatives;
       DELETE FROM public.sessions;
