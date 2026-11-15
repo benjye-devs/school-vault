@@ -47,7 +47,7 @@ interface CodeSessionRow {
   attendance_late_deadline: string | null;
   attendance_code_revoked_at: string | null;
   status: 'draft' | 'finalized';
-  record_status: AttendanceRecordStatus;
+  record_status: AttendanceRecordStatus | null;
 }
 
 function normaliseCode(code: string): string {
@@ -113,12 +113,12 @@ export async function listActiveAttendanceCheckIns(
               r.status AS record_status
          FROM public.attendance_sessions s
          JOIN public.courses c ON c.id = s.course_id
-         JOIN public.course_enrollments e
-           ON e.course_id = s.course_id
-          AND e.student_id = $1
-          AND e.enrolled_on <= s.session_date
-          AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= s.session_date)
-         JOIN public.attendance_records r
+         JOIN public.profiles p
+           ON p.id = $1
+          AND p.role = 'student'
+          AND p.account_status = 'active'
+          AND p.registration_status = 'approved'
+         LEFT JOIN public.attendance_records r
            ON r.session_id = s.id AND r.student_id = $1
         WHERE s.status = 'draft'
           AND s.attendance_code_hash IS NOT NULL
@@ -141,7 +141,7 @@ export async function listActiveAttendanceCheckIns(
       lateDeadline: row.attendance_late_deadline
         ? new Date(String(row.attendance_late_deadline)).toISOString()
         : null,
-      myStatus: row.record_status,
+      myStatus: row.record_status ?? 'pending',
     }));
   });
 }

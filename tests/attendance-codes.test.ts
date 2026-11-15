@@ -165,7 +165,10 @@ describe('Time-limited attendance codes', () => {
 
     await signIn('STUDENT/CODE/OUT', PASSWORD);
     const outsiderSessions = await activeSessionsRoute();
-    expect((await outsiderSessions.json()).sessions).toHaveLength(0);
+    const outsiderData = await outsiderSessions.json();
+    expect(outsiderData.sessions).toHaveLength(1);
+    expect(outsiderData.sessions[0].id).toBe(created.id);
+    expect(outsiderData.sessions[0].myStatus).toBe('pending');
 
     await signIn('STUDENT/CODE/A', PASSWORD);
     const submitResponse = await checkInRoute(jsonRequest(
@@ -356,7 +359,7 @@ describe('Time-limited attendance codes', () => {
     expect(finalized.status).toBe(409);
   });
 
-  it('enforces course enrollment and representative assignment, and handles concurrent students', async () => {
+  it('allows any approved student to check in while preserving representative assignment', async () => {
     const data = await fixture();
     await signIn('REP/CODE', PASSWORD);
     const deniedSession = await createSessionRoute(jsonRequest(
@@ -384,10 +387,31 @@ describe('Time-limited attendance codes', () => {
 
     await signIn('STUDENT/CODE/OUT', PASSWORD);
     const outsiderSessions = await activeSessionsRoute();
-    expect((await outsiderSessions.json()).sessions).toHaveLength(0);
-    const outsider = await submitAttendanceCode(data.outsider, adminSession.id, adminSession.code)
-      .then(() => null, (error: unknown) => error);
-    expect(outsider).toBeInstanceOf(Error);
+    const outsiderData = await outsiderSessions.json();
+    expect(outsiderData.sessions).toHaveLength(1);
+    expect(outsiderData.sessions[0].id).toBe(adminSession.id);
+    expect(outsiderData.sessions[0].myStatus).toBe('pending');
+    const outsiderCheckIn = await submitAttendanceCode(
+      data.outsider,
+      adminSession.id,
+      adminSession.code,
+    );
+    expect(outsiderCheckIn.status).toBe('present');
+
+    await registerTestStudent({
+      indexNumber: 'STUDENT/CODE/PENDING',
+      password: PASSWORD,
+      displayName: 'Pending Student',
+      approve: false,
+    });
+    await signIn('STUDENT/CODE/PENDING', PASSWORD);
+    const pendingSessions = await activeSessionsRoute();
+    expect(pendingSessions.status).toBe(403);
+    const pendingCheckIn = await checkInRoute(jsonRequest(
+      'http://localhost/api/attendance/check-in',
+      { sessionId: adminSession.id, code: adminSession.code },
+    ));
+    expect(pendingCheckIn.status).toBe(403);
 
     await signIn('REP/CODE', PASSWORD);
     const concurrentSession = await createCodeSession(data.rep, data.course);

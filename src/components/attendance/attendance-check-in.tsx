@@ -104,7 +104,7 @@ export function AttendanceCheckIn() {
           Check in to class
         </h2>
         <p className="mt-1 text-xs text-muted">
-          Choose a session you are enrolled in and enter the code provided by your course representative.
+          Choose an active session and enter the code provided by your course representative.
         </p>
       </div>
 
@@ -117,11 +117,11 @@ export function AttendanceCheckIn() {
 
       {sessions.length === 0 ? (
         <div className="space-y-1 rounded-lg bg-surface-2 p-3 text-sm text-muted">
-          <p>There are no active attendance sessions for your enrolled courses right now.</p>
+          <p>There are no active attendance sessions right now.</p>
           <p className="text-xs">
             A course representative or administrator must open a session and generate a valid
-            check-in code. If a session is already open, ask your administrator to confirm that
-            you are on the course attendance roster for that session date.
+            check-in code. If a session is already open, ask them to confirm that your student
+            account is active and approved.
           </p>
         </div>
       ) : (
