@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, Calendar, Clock, BookOpen, FileText } from 'lucide-react';
+import { AlertCircle, Calendar, Check, Clock, Copy } from 'lucide-react';
 import type { Course } from '@/lib/types';
 import { Notice } from '@/components/ui';
 
@@ -24,9 +24,18 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
   const [startTime, setStartTime] = useState(timeStr);
   const [topic, setTopic] = useState('');
   const [allowDuplicate, setAllowDuplicate] = useState(false);
+  const [enableCodeCheckIn, setEnableCodeCheckIn] = useState(false);
+  const [codeDuration, setCodeDuration] = useState(10);
+  const [lateDuration, setLateDuration] = useState(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [generated, setGenerated] = useState<{
+    sessionId: string;
+    code: string;
+    expiresAt: string;
+    copied: boolean;
+  } | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,6 +66,9 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           startTime,
           topic: topic.trim() || undefined,
           allowDuplicate: isAdmin ? allowDuplicate : undefined,
+          codeCheckIn: enableCodeCheckIn
+            ? { durationMinutes: codeDuration, lateMinutes: lateDuration }
+            : undefined,
         }),
       });
 
@@ -65,10 +77,19 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
         throw new Error(data.error || 'Failed to create attendance session.');
       }
 
-      router.push(`/attendance/${data.session.id}`);
-      router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'Something went wrong.');
+      if (data.session.checkInCode) {
+        setGenerated({
+          sessionId: data.session.id,
+          code: data.session.checkInCode,
+          expiresAt: data.session.checkInCodeExpiresAt,
+          copied: false,
+        });
+      } else {
+        router.push(`/attendance/${data.session.id}`);
+        router.refresh();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
       setIsSubmitting(false);
     }
   }
@@ -84,6 +105,47 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
         <Link href="/attendance" className="cv-btn cv-btn-secondary mt-4">
           Back to Attendance
         </Link>
+      </div>
+    );
+  }
+
+  if (generated) {
+    return (
+      <div className="cv-card max-w-xl space-y-5 p-6">
+        <Notice tone="success">
+          Attendance session created. Share this code with enrolled students before it expires.
+          It is shown only once and cannot be recovered after leaving this screen.
+        </Notice>
+        <div className="rounded-lg border border-line bg-surface-2 p-4 text-center">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Attendance code</p>
+          <p className="mt-2 break-all font-mono text-2xl font-bold tracking-wider text-navy sm:text-3xl">
+            {generated.code}
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            Expires {new Date(generated.expiresAt).toLocaleString()}
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            className="cv-btn cv-btn-secondary"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(generated.code);
+                setGenerated({ ...generated, copied: true });
+              } catch {
+                setError('Could not copy the code. Select and copy it manually.');
+              }
+            }}
+          >
+            {generated.copied ? <Check size={16} /> : <Copy size={16} />}
+            {generated.copied ? 'Copied' : 'Copy code'}
+          </button>
+          <Link href={`/attendance/${generated.sessionId}`} className="cv-btn cv-btn-primary">
+            Open attendance register
+          </Link>
+        </div>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </div>
     );
   }
@@ -178,6 +240,60 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           className="cv-input"
         />
         <p className="text-xs text-faint">Max 300 characters.</p>
+      </div>
+
+      {/* Admin duplicate checkbox */}
+      <div className="space-y-3 rounded-lg border border-line p-4">
+        <label className="flex items-start gap-2 text-sm font-medium text-navy">
+          <input
+            type="checkbox"
+            checked={enableCodeCheckIn}
+            onChange={(event) => setEnableCodeCheckIn(event.target.checked)}
+            disabled={isSubmitting}
+            className="mt-0.5 rounded border-line"
+          />
+          Enable student code check-in
+        </label>
+        {enableCodeCheckIn ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label htmlFor="code-duration" className="text-xs font-semibold text-muted">
+                Code validity
+              </label>
+              <select
+                id="code-duration"
+                value={codeDuration}
+                onChange={(event) => setCodeDuration(Number(event.target.value))}
+                disabled={isSubmitting}
+                className="cv-input"
+              >
+                {[5, 10, 15, 20, 30].map((minutes) => (
+                  <option key={minutes} value={minutes}>{minutes} minutes</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="late-duration" className="text-xs font-semibold text-muted">
+                Late check-in grace period
+              </label>
+              <select
+                id="late-duration"
+                value={lateDuration}
+                onChange={(event) => setLateDuration(Number(event.target.value))}
+                disabled={isSubmitting}
+                className="cv-input"
+              >
+                <option value={0}>Disabled</option>
+                {[5, 10, 15, 20, 30].map((minutes) => (
+                  <option key={minutes} value={minutes}>{minutes} minutes</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ) : null}
+        <p className="text-xs text-muted">
+          Each code is random, session-specific, stored as a salted hash, and shown once after creation.
+        </p>
       </div>
 
       {/* Admin duplicate checkbox */}

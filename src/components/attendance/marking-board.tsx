@@ -34,6 +34,16 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
   const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; message: string } | null>(null);
+  const [correctionReason, setCorrectionReason] = useState('');
+
+  const hasCorrections = useMemo(
+    () => session.records.some((record) =>
+      record.status !== 'pending'
+      && statuses[record.studentId] !== undefined
+      && statuses[record.studentId] !== record.status,
+    ),
+    [session.records, statuses],
+  );
 
   // Derived counts
   const counts = useMemo(() => {
@@ -107,7 +117,11 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
       const res = await fetch(`/api/attendance/sessions/${session.id}/records`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ records: payload, finalize }),
+        body: JSON.stringify({
+          records: payload,
+          finalize,
+          reason: correctionReason.trim() || undefined,
+        }),
       });
 
       const data = await res.json();
@@ -414,7 +428,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                 type="button"
                 className="cv-btn cv-btn-primary"
                 onClick={() => persistChanges(false)}
-                disabled={isSaving}
+                disabled={isSaving || (hasCorrections && !isAdmin && !correctionReason.trim())}
               >
                 {isSaving ? 'Saving...' : 'Confirm & Save'}
               </button>
@@ -428,8 +442,22 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             <p><strong>Pending:</strong> {counts.pending}</p>
           </div>
           <p className="text-xs text-faint">
-            Unmarked students will remain Pending until the session is finalized.
+            {session.hasAttendanceCode
+              ? 'Students who have not checked in will be marked Absent when the session is finalized.'
+              : 'Unmarked students will remain Pending until the session is finalized.'}
           </p>
+          {hasCorrections && !isAdmin ? (
+            <label className="block space-y-1 text-xs font-medium text-muted">
+              Reason for correcting existing attendance records
+              <textarea
+                className="cv-input min-h-20"
+                value={correctionReason}
+                onChange={(event) => setCorrectionReason(event.target.value)}
+                maxLength={500}
+                required
+              />
+            </label>
+          ) : null}
         </Modal>
       ) : null}
 
@@ -453,7 +481,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                 type="button"
                 className="cv-btn cv-btn-primary"
                 onClick={() => persistChanges(true)}
-                disabled={isSaving}
+                disabled={isSaving || (hasCorrections && !isAdmin && !correctionReason.trim())}
               >
                 {isSaving ? 'Finalizing...' : 'Confirm & Finalize'}
               </button>
@@ -466,12 +494,27 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             <p>• {counts.absent} Absent</p>
             <p>• {counts.late} Late</p>
             {counts.pending > 0 ? (
-              <p>• {counts.pending} students remain unmarked and will stay as Pending.</p>
+              <p>
+                • {counts.pending} students remain unmarked and will be marked{' '}
+                {session.hasAttendanceCode ? 'Absent' : 'Pending'}.
+              </p>
             ) : null}
           </div>
           <p className="text-xs text-muted">
             You will still be able to correct any individual mistakes after finalization if needed.
           </p>
+          {hasCorrections && !isAdmin ? (
+            <label className="block space-y-1 text-xs font-medium text-muted">
+              Reason for correcting existing attendance records
+              <textarea
+                className="cv-input min-h-20"
+                value={correctionReason}
+                onChange={(event) => setCorrectionReason(event.target.value)}
+                maxLength={500}
+                required
+              />
+            </label>
+          ) : null}
         </Modal>
       ) : null}
     </div>

@@ -38,6 +38,23 @@ const createSchema = z.object({
     .regex(/^\d{1,2}:\d{2}(:\d{2})?$/, 'Time must be HH:mm.'),
   topic: z.string().max(300, 'Topic must be 300 characters or fewer.').optional().nullable(),
   allowDuplicate: z.boolean().optional(),
+  codeCheckIn: z.object({
+    durationMinutes: z.union([
+      z.literal(5),
+      z.literal(10),
+      z.literal(15),
+      z.literal(20),
+      z.literal(30),
+    ]),
+    lateMinutes: z.union([
+      z.literal(0),
+      z.literal(5),
+      z.literal(10),
+      z.literal(15),
+      z.literal(20),
+      z.literal(30),
+    ]),
+  }).optional(),
 });
 
 export async function POST(request: Request): Promise<Response> {

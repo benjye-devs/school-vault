@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/ui';
 import { StudentAttendanceView } from '@/components/attendance/student-attendance-view';
 import { CourseRepAttendanceView } from '@/components/attendance/course-rep-attendance-view';
 import { AdminAttendanceView } from '@/components/attendance/admin-attendance-view';
+import { AttendanceCheckIn } from '@/components/attendance/attendance-check-in';
 
 export const metadata: Metadata = {
   title: 'Attendance',
@@ -66,6 +67,7 @@ export default async function AttendancePage() {
         title="My Attendance"
         description="View your personal attendance record, percentage, and history across all classes."
       />
+      <AttendanceCheckIn />
       <StudentAttendanceView stats={stats} history={history} />
     </div>
   );

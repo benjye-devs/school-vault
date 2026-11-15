@@ -25,6 +25,12 @@ import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { assertAttendanceManager } from '@/server/auth/guards';
 import { listUploadableCourses } from '@/server/services/catalog';
+import {
+  getAttendanceCodeStatus,
+  prepareAttendanceCode,
+  validateAttendanceCodeSettings,
+  type AttendanceCodeSettings,
+} from '@/server/services/attendance-codes';
 
 /* -------------------------------------------------------------------------- */
 /* Mapping & SQL                                                              */
@@ -41,6 +47,7 @@ interface AttendanceSessionRow {
   start_time: string;
   topic: string | null;
   status: AttendanceSessionStatus;
+  has_attendance_code?: boolean;
   created_by: string;
   creator_name: string | null;
   creator_role: Role | null;
@@ -77,6 +84,7 @@ const SELECT_SESSION_BASE = `
          s.start_time,
          s.topic,
          s.status,
+         s.attendance_code_hash IS NOT NULL AS has_attendance_code,
          s.created_by,
          p.display_name AS creator_name,
          p.role AS creator_role,
@@ -115,6 +123,7 @@ function mapSession(row: AttendanceSessionRow): AttendanceSession {
     startTime: timeStr,
     topic: row.topic,
     status: row.status,
+    hasAttendanceCode: row.has_attendance_code ?? false,
     createdBy: row.created_by,
     creatorName: row.creator_name,
     creatorRole: row.creator_role,
@@ -153,12 +162,13 @@ export interface CreateSessionInput {
   startTime: string;   // HH:mm or HH:mm:ss
   topic?: string | null;
   allowDuplicate?: boolean;
+  codeCheckIn?: AttendanceCodeSettings;
 }
 
 export async function createAttendanceSession(
   actor: Actor,
   input: CreateSessionInput,
-): Promise<AttendanceSessionWithRecords> {
+): Promise<AttendanceSessionWithRecords & { checkInCode?: string; checkInCodeExpiresAt?: string }> {
   if (actor.role === 'student') {
     throw forbidden('Students cannot create or manage attendance.');
   }
@@ -185,6 +195,8 @@ export async function createAttendanceSession(
   if (topic && topic.length > 300) {
     throw badRequest('Session topic or description must not exceed 300 characters.');
   }
+  if (input.codeCheckIn) validateAttendanceCodeSettings(input.codeCheckIn);
+  const generatedCode = input.codeCheckIn ? prepareAttendanceCode() : null;
 
   // Prevent duplicate attendance sessions for the same course, date, and time
   const isDuplicate = await withActor(actor.id, async (tx) => {
@@ -205,10 +217,31 @@ export async function createAttendanceSession(
   const sessionId = await withActor(actor.id, async (tx) => {
     const sessionRes = await tx.query<{ id: string }>(
       `INSERT INTO public.attendance_sessions
-         (course_id, created_by, session_date, start_time, topic, status)
-       VALUES ($1, $2, $3, $4, $5, 'draft')
+         (course_id, created_by, session_date, start_time, topic, status,
+          attendance_code_hash, attendance_code_salt, attendance_code_created_by,
+          attendance_code_created_at,
+          attendance_code_expires_at, attendance_late_deadline)
+       VALUES (
+         $1, $2, $3, $4, $5, 'draft', $6, $7, $10,
+         CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,
+         CASE WHEN $6::text IS NULL THEN NULL
+              ELSE clock_timestamp() + ($8::integer * interval '1 minute') END,
+         CASE WHEN $6::text IS NULL OR $9::integer = 0 THEN NULL
+              ELSE clock_timestamp() + (($8::integer + $9::integer) * interval '1 minute') END
+       )
        RETURNING id`,
-      [courseId, actor.id, sessionDate, normalisedTime, topic],
+      [
+        courseId,
+        actor.id,
+        sessionDate,
+        normalisedTime,
+        topic,
+        generatedCode?.hash ?? null,
+        generatedCode?.salt ?? null,
+        input.codeCheckIn?.durationMinutes ?? 0,
+        input.codeCheckIn?.lateMinutes ?? 0,
+        generatedCode ? actor.id : null,
+      ],
     );
     const sid = sessionRes.rows[0].id;
 
@@ -225,6 +258,9 @@ export async function createAttendanceSession(
           sessionDate,
           startTime: normalisedTime,
           topic,
+          codeCheckInEnabled: Boolean(generatedCode),
+          codeDurationMinutes: input.codeCheckIn?.durationMinutes ?? null,
+          lateMinutes: input.codeCheckIn?.lateMinutes ?? 0,
         }),
         actor.id,
       ],
@@ -233,7 +269,14 @@ export async function createAttendanceSession(
     return sid;
   });
 
-  return getAttendanceSession(actor, sessionId);
+  const session = await getAttendanceSession(actor, sessionId);
+  if (!generatedCode) return session;
+  const codeStatus = await getAttendanceCodeStatus(actor, sessionId);
+  return {
+    ...session,
+    checkInCode: generatedCode.code,
+    checkInCodeExpiresAt: codeStatus.expiresAt ?? undefined,
+  };
 }
 
 export async function getAttendanceSession(
@@ -342,6 +385,7 @@ export async function updateAttendanceRecords(
   sessionId: string,
   records: UpdateRecordItem[],
   finalize = false,
+  reason?: string,
 ): Promise<{ updatedCount: number; status: AttendanceSessionStatus }> {
   if (actor.role === 'student') {
     throw forbidden('Students cannot create or manage attendance.');
@@ -349,8 +393,13 @@ export async function updateAttendanceRecords(
 
   // First verify session exists and caller may manage attendance for its course
   const sessionRow = await withActor(actor.id, async (tx) => {
-    const res = await tx.query<{ course_id: string; status: AttendanceSessionStatus }>(
-      `SELECT course_id, status FROM public.attendance_sessions WHERE id = $1`,
+    const res = await tx.query<{
+      course_id: string;
+      status: AttendanceSessionStatus;
+      has_attendance_code: boolean;
+    }>(
+      `SELECT course_id, status, attendance_code_hash IS NOT NULL AS has_attendance_code
+         FROM public.attendance_sessions WHERE id = $1`,
       [sessionId],
     );
     return res.rows[0];
@@ -363,8 +412,32 @@ export async function updateAttendanceRecords(
   await assertAttendanceManager(actor, sessionRow.course_id);
 
   let updatedCount = 0;
+  const correctionReason = reason?.trim() || null;
+  if (correctionReason && correctionReason.length > 500) {
+    throw badRequest('The correction reason must be 500 characters or fewer.');
+  }
 
   await withActor(actor.id, async (tx) => {
+    const existing = await tx.query<{
+      student_id: string;
+      status: AttendanceRecordStatus;
+    }>(
+      `SELECT student_id, status
+         FROM public.attendance_records
+        WHERE session_id = $1`,
+      [sessionId],
+    );
+    const currentStatuses = new Map(
+      existing.rows.map((row) => [row.student_id, row.status]),
+    );
+    const corrections = records.filter((record) => {
+      const current = currentStatuses.get(record.studentId);
+      return current !== undefined && current !== 'pending' && current !== record.status;
+    });
+    if (actor.role === 'course_rep' && corrections.length > 0 && !correctionReason) {
+      throw badRequest('Add a reason when correcting an attendance record.');
+    }
+
     for (const rec of records) {
       if (!['pending', 'present', 'absent', 'late'].includes(rec.status)) {
         continue;
@@ -381,6 +454,17 @@ export async function updateAttendanceRecords(
     }
 
     if (finalize) {
+      if (sessionRow.has_attendance_code) {
+        const absent = await tx.query(
+          `UPDATE public.attendance_records
+              SET status = 'absent',
+                  marked_by = $2,
+                  marked_at = clock_timestamp()
+            WHERE session_id = $1 AND status = 'pending'`,
+          [sessionId, actor.id],
+        );
+        updatedCount += absent.rowCount;
+      }
       await tx.query(
         `UPDATE public.attendance_sessions
             SET status = 'finalized'
@@ -401,6 +485,8 @@ export async function updateAttendanceRecords(
           updatedCount,
           finalize,
           modifiedStudentIds: records.map((r) => r.studentId),
+          correctedStudentIds: corrections.map((record) => record.studentId),
+          correctionReason: correctionReason ?? undefined,
         }),
         actor.id,
       ],

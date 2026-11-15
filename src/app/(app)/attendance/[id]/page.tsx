@@ -6,6 +6,8 @@ import { requirePageActor } from '@/server/auth/guards';
 import { getAttendanceSession } from '@/server/services/attendance';
 import { PageHeader, StatusBadge } from '@/components/ui';
 import { MarkingBoard } from '@/components/attendance/marking-board';
+import { AttendanceCodeManager } from '@/components/attendance/attendance-code-manager';
+import { getAttendanceCodeStatus } from '@/server/services/attendance-codes';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -31,6 +33,7 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
 
   const canEdit = actor.role === 'admin' || actor.role === 'course_rep';
   const isAdmin = actor.role === 'admin';
+  const codeStatus = canEdit ? await getAttendanceCodeStatus(actor, id) : null;
 
   return (
     <div className="space-y-6">
@@ -75,6 +78,15 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
           <p className="font-semibold uppercase tracking-wider text-faint mb-1">Session Topic</p>
           <p className="text-navy text-sm">{session.topic}</p>
         </div>
+      ) : null}
+
+      {canEdit && codeStatus ? (
+        <AttendanceCodeManager
+          sessionId={session.id}
+          sessionStatus={session.status}
+          initialStatus={codeStatus}
+          initialRecords={session.records}
+        />
       ) : null}
 
       {/* Marking Board */}

@@ -15,6 +15,7 @@ const updateSchema = z.object({
     }),
   ),
   finalize: z.boolean().optional(),
+  reason: z.string().max(500).optional(),
 });
 
 export async function POST(
@@ -30,6 +31,7 @@ export async function POST(
       id,
       body.records,
       body.finalize,
+      body.reason,
     );
     return json({ ok: true, ...result });
   } catch (error) {
