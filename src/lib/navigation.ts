@@ -95,7 +95,11 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Administration',
       items: [
         { href: '/admin', label: 'Admin overview', description: 'Activity and health at a glance' },
-        { href: '/attendance', label: 'Attendance overview', description: 'Class attendance across all courses' },
+        {
+          href: '/attendance',
+          label: 'Attendance & check-in',
+          description: 'Manage sessions and student code check-in across all courses',
+        },
         { href: '/admin/registrations', label: 'Registrations', description: 'Approve new student accounts' },
         { href: '/admin/students', label: 'Manage students', description: 'Approve index numbers' },
         { href: '/admin/courses', label: 'Manage courses', description: 'Create and archive courses' },

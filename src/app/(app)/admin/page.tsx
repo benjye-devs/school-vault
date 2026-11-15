@@ -179,6 +179,9 @@ export default async function AdminPage() {
           <Link href="/admin/courses" className="cv-btn cv-btn-secondary">
             Manage courses
           </Link>
+          <Link href="/attendance" className="cv-btn cv-btn-secondary">
+            Manage attendance
+          </Link>
           <Link href="/admin/representatives" className="cv-btn cv-btn-secondary">
             Manage representatives
           </Link>
