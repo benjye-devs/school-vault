@@ -285,6 +285,7 @@ export interface AttendanceSession {
   startTime: string;
   topic: string | null;
   status: AttendanceSessionStatus;
+  hasAttendanceCode: boolean;
   createdBy: string;
   creatorName: string | null;
   creatorRole: Role | null;
