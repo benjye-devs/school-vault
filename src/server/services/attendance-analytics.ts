@@ -51,6 +51,25 @@ export interface MonthlyAttendanceTrend {
   averageAttendancePercentage: number | null;
 }
 
+export interface AttendanceRegisterSession {
+  id: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  academicYear: string;
+  semester: number;
+  sessionDate: string;
+  startTime: string;
+  topic: string | null;
+}
+
+export interface AttendanceRegisterRecord {
+  sessionId: string;
+  studentId: string;
+  courseId: string;
+  status: 'present' | 'absent' | 'late' | null;
+}
+
 export interface StudentAttendanceHistoryEntry {
   sessionDate: string;
   startTime: string;
@@ -72,6 +91,10 @@ export interface AttendanceAnalytics {
   courses: CourseAnalytics[];
   students: AnalyticsStudent[];
   monthlyTrends: MonthlyAttendanceTrend[];
+  register: {
+    sessions: AttendanceRegisterSession[];
+    records: AttendanceRegisterRecord[];
+  };
   generatedAt: string;
 }
 
@@ -147,8 +170,13 @@ export async function getAttendanceAnalytics(
   ].join(' AND ');
   const rosterDateWhere = enrollmentOverlap ? `AND ${enrollmentOverlap}` : '';
 
-  const { courseSessionCounts, students, monthlyRows } = selectedIds.length === 0
-    ? { courseSessionCounts: new Map<string, number>(), students: [], monthlyRows: [] }
+  const { courseSessionCounts, students, monthlyRows, registerRows } = selectedIds.length === 0
+    ? {
+      courseSessionCounts: new Map<string, number>(),
+      students: [],
+      monthlyRows: [],
+      registerRows: [],
+    }
     : await withActor(actor.id, async (tx) => {
       const sessionCounts = await tx.query<{
         course_id: string;
@@ -247,6 +275,39 @@ export async function getAttendanceAnalytics(
         params,
       );
 
+      const register = await tx.query<{
+        session_id: string;
+        course_id: string;
+        course_name: string;
+        course_code: string | null;
+        academic_year: string;
+        semester: number | string;
+        session_date: string;
+        start_time: string;
+        topic: string | null;
+        student_id: string;
+        status: 'present' | 'absent' | 'late' | 'pending' | null;
+      }>(
+        `SELECT s.id AS session_id, c.id AS course_id, c.course_name, c.course_code,
+                c.academic_year, c.semester, s.session_date, s.start_time, s.topic,
+                e.student_id, r.status
+           FROM public.attendance_sessions s
+           JOIN public.courses c ON c.id = s.course_id
+           JOIN public.course_enrollments e
+             ON e.course_id = s.course_id
+            AND e.enrolled_on <= s.session_date
+            AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= s.session_date)
+           JOIN public.profiles p ON p.id = e.student_id AND p.role = 'student'
+           LEFT JOIN public.attendance_records r
+             ON r.session_id = s.id
+            AND r.student_id = e.student_id
+          WHERE s.course_id = ANY($1::uuid[])
+            AND s.status = 'finalized'
+            ${sessionDateWhere}
+          ORDER BY c.course_name, s.session_date, s.start_time, p.index_number`,
+        params,
+      );
+
       const number = (value: number | string) => Number(value);
       return {
         courseSessionCounts: new Map(
@@ -278,6 +339,7 @@ export async function getAttendanceAnalytics(
           };
         }),
         monthlyRows: monthly.rows,
+        registerRows: register.rows,
       };
     });
 
@@ -342,6 +404,32 @@ export async function getAttendanceAnalytics(
     };
   });
 
+  const sessionsById = new Map<string, AttendanceRegisterSession>();
+  const registerRecords = registerRows.map((row) => {
+    if (!sessionsById.has(row.session_id)) {
+      const course = coursesInScope.find((item) => item.id === row.course_id);
+      sessionsById.set(row.session_id, {
+        id: row.session_id,
+        courseId: row.course_id,
+        courseName: row.course_name,
+        courseCode: row.course_code,
+        academicYear: course?.academicYear ?? '',
+        semester: Number(row.semester),
+        sessionDate: row.session_date,
+        startTime: row.start_time,
+        topic: row.topic,
+      });
+    }
+    return {
+      sessionId: row.session_id,
+      studentId: row.student_id,
+      courseId: row.course_id,
+      status: row.status === 'present' || row.status === 'absent' || row.status === 'late'
+        ? row.status
+        : null,
+    };
+  });
+
   return {
     filters: {
       ...input,
@@ -372,6 +460,10 @@ export async function getAttendanceAnalytics(
       return a.attendancePercentage - b.attendancePercentage;
     }),
     monthlyTrends,
+    register: {
+      sessions: [...sessionsById.values()],
+      records: registerRecords,
+    },
     generatedAt: new Date().toISOString(),
   };
 }

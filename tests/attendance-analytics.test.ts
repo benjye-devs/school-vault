@@ -1,8 +1,10 @@
 import ExcelJS from 'exceljs';
 import { Readable } from 'node:stream';
+import { inflateSync } from 'node:zlib';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Actor } from '@/lib/types';
 import { getAttendanceAnalytics } from '@/server/services/attendance-analytics';
+import { createAttendancePdfReport } from '@/server/services/attendance-analytics-reports';
 import {
   clearDatabase,
   createAccount,
@@ -15,7 +17,7 @@ import {
   signOut,
 } from './helpers';
 import { createAttendanceSession, updateAttendanceRecords } from '@/server/services/attendance';
-import { withActor } from '@/server/db/client';
+import { withActor, withOwner } from '@/server/db/client';
 import { GET as analyticsRoute } from '@/app/api/attendance/analytics/route';
 import { GET as historyRoute } from '@/app/api/attendance/analytics/history/route';
 import { GET as pdfRoute } from '@/app/api/attendance/analytics/export/pdf/route';
@@ -26,6 +28,32 @@ import {
 } from '@/app/api/admin/attendance/enrollments/route';
 
 const PASSWORD = 'password123';
+
+function extractPdfText(pdf: Buffer): string {
+  const raw = pdf.toString('latin1');
+  const streams = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)];
+  const content = streams.map((match) => {
+    const bytes = Buffer.from(match[1], 'latin1');
+    try {
+      return inflateSync(bytes).toString('latin1');
+    } catch {
+      return bytes.toString('latin1');
+    }
+  }).join('\n');
+  return content
+    .replace(/\[((?:\s*(?:<[0-9A-Fa-f]+>|-?\d+(?:\.\d+)?)\s*)+)\]\s*TJ/g, (_match, sequence: string) =>
+    [...sequence.matchAll(/<([0-9A-Fa-f]+)>/g)]
+      .map(([, hex]) => Buffer.from(hex, 'hex').toString('utf8'))
+      .join(''),
+    )
+    .replace(/<([0-9A-Fa-f]+)>\s*Tj/g, (_match, hex: string) =>
+      Buffer.from(hex, 'hex').toString('utf8'),
+    );
+}
+
+function pdfPageCount(pdf: Buffer): number {
+  return [...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length;
+}
 
 interface Fixture {
   admin: Actor;
@@ -281,7 +309,22 @@ describe('attendance analytics', () => {
     const pdf = await pdfRoute(new Request('http://localhost/api/attendance/analytics/export/pdf'));
     expect(pdf.status).toBe(200);
     expect(pdf.headers.get('content-type')).toBe('application/pdf');
-    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
+    const summaryPdf = Buffer.from(await pdf.arrayBuffer());
+    expect(summaryPdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(summaryPdf.toString('latin1')).toMatch(/\/MediaBox\s+\[0\s+0\s+595\.28\s+841\.89\]/);
+    const summaryText = extractPdfText(summaryPdf).replace(/\s/g, '');
+    expect(summaryText).toContain('STUDENTATTENDANCEREPORT');
+    expect(summaryText).toContain('INDEXNUMBER');
+    expect(summaryText).toContain('STU/ANALYTICS/001');
+
+    const registerResponse = await pdfRoute(new Request(
+      'http://localhost/api/attendance/analytics/export/pdf?reportType=register',
+    ));
+    expect(registerResponse.status).toBe(200);
+    expect(registerResponse.headers.get('content-disposition')).toContain('register.pdf');
+    const registerPdf = Buffer.from(await registerResponse.arrayBuffer());
+    expect(registerPdf.toString('latin1')).toMatch(/\/MediaBox\s+\[0\s+0\s+841\.89\s+595\.28\]/);
+    expect(extractPdfText(registerPdf).replace(/\s/g, '')).toContain('STU/ANALYTICS/001');
 
     const excel = await excelRoute(new Request('http://localhost/api/attendance/analytics/export/excel'));
     expect(excel.status).toBe(200);
@@ -294,6 +337,60 @@ describe('attendance analytics', () => {
       'Monthly Trends',
       'Low Attendance',
     ]);
+  });
+
+  it('paginates long rosters and wide session registers without losing official index values', async () => {
+    const data = await fixture();
+    const longName = 'A very long student name that must wrap across the report table without being clipped';
+    await withOwner(async (tx) => {
+      await tx.query(
+        'UPDATE public.profiles SET index_number = $2, display_name = $3 WHERE id = $1',
+        [data.studentAId, '00001234567890123456', longName],
+      );
+      await tx.query(
+        `WITH added_students AS (
+           INSERT INTO public.profiles (index_number, display_name, password_hash)
+           SELECT '000' || lpad(g::text, 10, '0'),
+                  'Attendance report test student ' || g,
+                  'unused-test-hash'
+             FROM generate_series(1, 36) AS g
+           RETURNING id
+         )
+         INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on)
+         SELECT $1, id, '2026-11-01'::date FROM added_students`,
+        [data.courseA],
+      );
+    });
+
+    for (let day = 1; day <= 12; day += 1) {
+      await finalizeSession(data.rep, data.courseA, `2026-11-${String(day).padStart(2, '0')}`, [
+        { studentId: data.studentAId, status: 'present' },
+        { studentId: data.studentBId, status: day % 2 === 0 ? 'late' : 'absent' },
+      ]);
+    }
+
+    const analytics = await getAttendanceAnalytics(data.admin, { courseId: data.courseA });
+    expect(analytics.register.sessions).toHaveLength(12);
+    expect(analytics.register.records).toHaveLength(440);
+    const summaryPdf = await createAttendancePdfReport(analytics, 'summary');
+    const registerPdf = await createAttendancePdfReport(analytics, 'register');
+    const summaryText = extractPdfText(summaryPdf).replace(/\s/g, '');
+    const registerText = extractPdfText(registerPdf).replace(/\s/g, '');
+
+    expect(pdfPageCount(summaryPdf)).toBeGreaterThan(1);
+    expect(summaryPdf.toString('latin1')).toMatch(/\/MediaBox\s+\[0\s+0\s+595\.28\s+841\.89\]/);
+    expect(summaryText).toContain('00001234567890123456');
+    expect(summaryText).toContain('Averylongstudentname');
+    expect(summaryText).toContain('thatmustwrapacrossthe');
+    expect(summaryText).toContain('reporttablewithoutbeing');
+    expect(summaryText).toContain('clipped');
+    expect(pdfPageCount(registerPdf)).toBeGreaterThanOrEqual(2);
+    expect(registerPdf.toString('latin1')).toMatch(/\/MediaBox\s+\[0\s+0\s+841\.89\s+595\.28\]/);
+    expect(registerText).toContain('00001234567890123456');
+    expect(registerText).toContain('Present');
+    expect(registerText).toContain('Absent');
+    expect(registerText).toContain('Late');
+    expect(registerText).toContain('Page1of');
   });
 
   it('restricts enrollment management to administrators and creates dated enrollments', async () => {

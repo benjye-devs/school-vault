@@ -8,7 +8,7 @@ import type {
   StudentAttendanceHistoryEntry,
 } from '@/server/services/attendance-analytics';
 
-type ExportFormat = 'pdf' | 'excel';
+type ExportFormat = 'pdf-summary' | 'pdf-register' | 'excel';
 type CourseSort = 'course' | 'students' | 'sessions' | 'average' | 'low';
 
 function queryString(filters: AttendanceAnalytics['filters']): string {
@@ -255,18 +255,23 @@ export function AttendanceAnalyticsDashboard({
     setExporting(format);
     setError(null);
     try {
+      const endpoint = format === 'excel' ? 'excel' : 'pdf';
+      const reportQuery = new URLSearchParams(filterQuery);
+      if (format !== 'excel') {
+        reportQuery.set('reportType', format === 'pdf-register' ? 'register' : 'summary');
+      }
       const response = await fetch(
-        `/api/attendance/analytics/export/${format}?${filterQuery}`,
+        `/api/attendance/analytics/export/${endpoint}?${reportQuery}`,
       );
       if (!response.ok) {
         const data = await response.json() as { error?: string };
-        throw new Error(data.error ?? `Could not generate the ${format.toUpperCase()} report.`);
+        throw new Error(data.error ?? `Could not generate the ${format.replace('-', ' ').toUpperCase()} report.`);
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `classvault-attendance-report.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+      link.download = `classvault-attendance-${format === 'excel' ? 'report.xlsx' : `${format.slice(4)}.pdf`}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -356,8 +361,11 @@ export function AttendanceAnalyticsDashboard({
           {loading ? 'Updating analytics…' : `Updated ${new Date(analytics.generatedAt).toLocaleString()}`}
         </p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="cv-btn cv-btn-secondary" onClick={() => void download('pdf')} disabled={exporting !== null}>
-            {exporting === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}
+          <button type="button" className="cv-btn cv-btn-secondary" onClick={() => void download('pdf-summary')} disabled={exporting !== null}>
+            {exporting === 'pdf-summary' ? 'Preparing summary…' : 'Summary PDF'}
+          </button>
+          <button type="button" className="cv-btn cv-btn-secondary" onClick={() => void download('pdf-register')} disabled={exporting !== null}>
+            {exporting === 'pdf-register' ? 'Preparing register…' : 'Detailed register PDF'}
           </button>
           <button type="button" className="cv-btn cv-btn-primary" onClick={() => void download('excel')} disabled={exporting !== null}>
             {exporting === 'excel' ? 'Preparing Excel…' : 'Download Excel'}
