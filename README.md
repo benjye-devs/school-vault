@@ -39,6 +39,7 @@ Designed to be deployed on Vercel with Supabase for the database and file storag
 | Files | PDFs preview inline. Every download is authorised server-side and served as a short-lived signed URL (Supabase) or a private stream (local). |
 | Requests | Students can ask for missing material or report a wrong file. A request never creates a material and never grants upload rights. |
 | Questions | Students can ask questions on an approved material. Course representatives for that course and administrators answer, mark resolved and moderate the thread. |
+| Attendance | Administrators manage dated course enrollment rosters; course representatives record attendance and view analytics only for assigned courses. Students view their own attendance. |
 | Administration | Approved index numbers (single or CSV import), course catalogue, representative assignments, accounts, password resets, settings and an audit log. |
 
 ---
@@ -188,8 +189,11 @@ machine or network has no IPv6 route, use the session pooler instead:
 DATABASE_URL="postgresql://postgres:PASSWORD@db.PROJECT.supabase.co:5432/postgres" npm run db:migrate
 ```
 
-The migration creates the `classvault_app` role, every table, trigger and policy, and the
-`materials` storage helper. It is idempotent — it records itself in `schema_migrations`.
+The migrations create the `classvault_app` role, tables, triggers and policies, including
+attendance and dated course enrollment. They are idempotent — each is recorded in
+`schema_migrations`. Existing attendance records are used to initialize enrollment dates
+from each student's first recorded session in that course; the old schema did not retain
+course enrollment dates, so earlier history cannot be reconstructed more precisely.
 
 ### 3. Create the private bucket
 
@@ -206,6 +210,11 @@ SUPABASE_SERVICE_ROLE_KEY=service-role-key
 SUPABASE_STORAGE_BUCKET=materials
 APP_URL=https://your-domain.example
 ```
+
+`DATABASE_URL` is the Postgres connection used by attendance and all other application
+data. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configure private file storage; they
+do not connect the application to the Supabase database. In production, the app now fails
+clearly if `DATABASE_URL` is missing instead of silently using local PGlite.
 
 ### 5. Provision the first administrator
 
@@ -240,6 +249,9 @@ SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'classvault
    ```
 4. Provision the administrator once, with `--force`.
 5. Visit the deployment, sign in, and approve the first index numbers.
+6. In **Manage courses**, use **Manage roster** to enroll students and set their enrollment
+   dates before creating attendance sessions. New sessions only seed records for students
+   enrolled in that course on the session date.
 
 Notes:
 
@@ -290,6 +302,8 @@ Coverage includes every acceptance criterion:
 - Registration, sign-in, session lifecycle, admin-assisted password reset, single-use
   tokens, CSV import, course archival and settings auditing.
 - Two simultaneous registrations for the same index number produce exactly one account.
+- Attendance analytics use finalized sessions and enrollment dates, exclude pending marks,
+  restrict representatives to assigned courses, and generate protected PDF and Excel reports.
 
 ---
 
@@ -309,7 +323,7 @@ src/
     auth/                  Argon2id hashing, sessions, guards
     db/                    pg and PGlite drivers, role switching
     materials/             upload policy and magic-byte validation
-    services/              business logic (materials, catalogue, admin, auth, requests)
+    services/              business logic (materials, catalogue, attendance, admin, auth, requests)
     storage/               Supabase and local storage drivers
 supabase/migrations/       the canonical schema, RLS policies and triggers
 scripts/                   migrate, seed, reset, provision-admin
@@ -346,6 +360,6 @@ Use this before putting an instance in front of real students.
 ## Deliberately out of scope
 
 This is the MVP. The following are explicitly not built: notifications, threaded discussions,
-public profiles, social feeds, AI features and advanced analytics. The schema keeps room for them
+public profiles, social feeds and AI features. The schema keeps room for them
 (the audit log, download events and view counts are already recorded), but no interface
 exposes them.

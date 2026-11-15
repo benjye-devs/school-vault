@@ -503,19 +503,17 @@ export async function getStudentAttendance(
     markedAt: toIsoOrNull(r.marked_at),
   }));
 
-  // Calculations:
-  // Attendance Percentage = (Number of Present Sessions / Total Finalized Sessions) * 100
-  // Show Late separately in statistics. Do not count Pending sessions as absences.
   const finalized = history.filter((h) => h.sessionStatus === 'finalized');
   const totalFinalizedSessions = finalized.length;
   const presentCount = finalized.filter((h) => h.status === 'present').length;
   const absentCount = finalized.filter((h) => h.status === 'absent').length;
   const lateCount = finalized.filter((h) => h.status === 'late').length;
+  const markedSessions = presentCount + absentCount + lateCount;
 
   const attendancePercentage =
-    totalFinalizedSessions > 0
-      ? Math.round((presentCount / totalFinalizedSessions) * 1000) / 10
-      : 0;
+    markedSessions > 0
+      ? Math.round(((presentCount + lateCount) / markedSessions) * 1000) / 10
+      : null;
 
   const stats: StudentAttendanceStat = {
     totalFinalizedSessions,

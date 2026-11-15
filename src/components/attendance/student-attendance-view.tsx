@@ -31,7 +31,7 @@ export function StudentAttendanceView({ stats, history }: StudentAttendanceViewP
   }, [history, courseFilter, statusFilter]);
 
   const percentageColor =
-    stats.totalFinalizedSessions === 0
+    stats.attendancePercentage === null
       ? 'text-muted'
       : stats.attendancePercentage >= 75
         ? 'text-ok'
@@ -51,8 +51,8 @@ export function StudentAttendanceView({ stats, history }: StudentAttendanceViewP
 
         <div className="cv-card border-ok/30 bg-ok-soft/30 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-ok">Attended</p>
-          <p className="mt-1 text-2xl font-bold text-ok">{stats.presentCount}</p>
-          <p className="mt-0.5 text-xs text-faint">Present sessions</p>
+          <p className="mt-1 text-2xl font-bold text-ok">{stats.presentCount + stats.lateCount}</p>
+          <p className="mt-0.5 text-xs text-faint">Present or late sessions</p>
         </div>
 
         <div className="cv-card border-danger/30 bg-danger-soft/30 p-4">
@@ -70,10 +70,14 @@ export function StudentAttendanceView({ stats, history }: StudentAttendanceViewP
         <div className="cv-card p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted">Attendance Rate</p>
           <p className={`mt-1 text-2xl font-bold ${percentageColor}`}>
-            {stats.totalFinalizedSessions > 0 ? `${stats.attendancePercentage}%` : '—'}
+            {stats.attendancePercentage === null ? 'N/A' : `${stats.attendancePercentage}%`}
           </p>
           <p className="mt-0.5 text-xs text-faint">
-            {stats.attendancePercentage >= 75 ? 'Good standing' : stats.totalFinalizedSessions > 0 ? 'Below target' : 'No records yet'}
+            {stats.attendancePercentage === null
+              ? 'No marked sessions yet'
+              : stats.attendancePercentage >= 75
+                ? 'Good standing'
+                : 'Below target'}
           </p>
         </div>
       </section>

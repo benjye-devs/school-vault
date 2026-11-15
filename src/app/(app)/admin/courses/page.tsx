@@ -8,6 +8,7 @@ import {
   CreateCourseForm,
   DeleteCourseButton,
 } from '@/components/admin/courses-actions';
+import { CourseEnrollmentManager } from '@/components/admin/course-enrollment-manager';
 import { semesterLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Manage courses' };
@@ -81,6 +82,12 @@ export default async function AdminCoursesPage() {
                   </td>
                   <td data-label="Actions" className="whitespace-nowrap">
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      {course.status === 'active' ? (
+                        <CourseEnrollmentManager
+                          courseId={course.id}
+                          courseName={course.courseName}
+                        />
+                      ) : null}
                       <ArchiveCourseButton
                         courseId={course.id}
                         archived={course.status === 'archived'}

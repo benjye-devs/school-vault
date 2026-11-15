@@ -11,6 +11,7 @@ import {
   createAccount,
   createCourse,
   createTestDatabase,
+  enrollTestStudent,
   registerTestStudent,
   signIn,
   signOut,
@@ -85,6 +86,9 @@ async function fixture(): Promise<Fixture> {
     courseName: 'Software Engineering',
     courseCode: 'CSC301',
   });
+
+  await enrollTestStudent(studentA.id, courseA);
+  await enrollTestStudent(studentB.id, courseA);
 
   // Appoint rep for courseA only
   await appointRepresentative(rep.id, [courseA], admin.id);
@@ -348,11 +352,11 @@ describe('Attendance Management System', () => {
     expect(studentRes.status).toBe(200);
     const studentData = await studentRes.json();
 
-    // Student A has 2 finalized sessions: 1 Present, 1 Late -> Attendance % = (1 / 2) * 100 = 50.0%
+    // Both Present and Late count as attended; pending and draft records do not count.
     expect(studentData.stats.totalFinalizedSessions).toBe(2);
     expect(studentData.stats.presentCount).toBe(1);
     expect(studentData.stats.lateCount).toBe(1);
-    expect(studentData.stats.attendancePercentage).toBe(50);
+    expect(studentData.stats.attendancePercentage).toBe(100);
 
     // Student cannot view other student's attendance
     const forbiddenRes = await getStudentAttendanceRoute(

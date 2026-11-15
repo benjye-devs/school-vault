@@ -185,6 +185,11 @@ async function createDb(): Promise<Db> {
   if (env.databaseUrl) {
     return new PgDb(env.databaseUrl);
   }
+  if (env.isProduction) {
+    throw new Error(
+      'DATABASE_URL is required in production. Configure Supabase Postgres; embedded PGlite is for development and tests only.',
+    );
+  }
   const { PGlite } = await import('@electric-sql/pglite');
   if (env.pgliteMemory) {
     return new PgliteDb(await PGlite.create());

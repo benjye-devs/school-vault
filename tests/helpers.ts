@@ -200,6 +200,21 @@ export async function appointRepresentative(
   });
 }
 
+/** Enroll a student in a course with an explicit effective date. */
+export async function enrollTestStudent(
+  studentId: string,
+  courseId: string,
+  enrolledOn = '2026-01-01',
+): Promise<void> {
+  await withOwner(async (tx) => {
+    await tx.query(
+      `INSERT INTO public.course_enrollments (student_id, course_id, enrolled_on)
+       VALUES ($1, $2, $3)`,
+      [studentId, courseId, enrolledOn],
+    );
+  });
+}
+
 /** Build a multipart body for the upload endpoint. */
 export function uploadBody(fields: Record<string, string>, file?: File): FormData {
   const form = new FormData();

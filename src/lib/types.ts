@@ -319,7 +319,7 @@ export interface StudentAttendanceStat {
   presentCount: number;
   absentCount: number;
   lateCount: number;
-  attendancePercentage: number;
+  attendancePercentage: number | null;
 }
 
 export interface StudentAttendanceHistoryItem {
@@ -362,4 +362,3 @@ export interface AdminAttendanceOverview {
   }>;
   recentSessions: AttendanceSession[];
 }
-
