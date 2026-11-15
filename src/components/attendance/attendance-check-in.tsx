@@ -116,9 +116,14 @@ export function AttendanceCheckIn() {
       ) : null}
 
       {sessions.length === 0 ? (
-        <p className="rounded-lg bg-surface-2 p-3 text-sm text-muted">
-          There are no active attendance sessions for your enrolled courses right now.
-        </p>
+        <div className="space-y-1 rounded-lg bg-surface-2 p-3 text-sm text-muted">
+          <p>There are no active attendance sessions for your enrolled courses right now.</p>
+          <p className="text-xs">
+            A course representative or administrator must open a session and generate a valid
+            check-in code. If a session is already open, ask your administrator to confirm that
+            you are on the course attendance roster for that session date.
+          </p>
+        </div>
       ) : (
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.75fr)_auto] sm:items-end">
           <label className="space-y-1 text-xs font-semibold text-muted">

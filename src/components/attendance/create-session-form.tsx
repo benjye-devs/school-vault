@@ -255,41 +255,47 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           Enable student code check-in
         </label>
         {enableCodeCheckIn ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label htmlFor="code-duration" className="text-xs font-semibold text-muted">
-                Code validity
-              </label>
-              <select
-                id="code-duration"
-                value={codeDuration}
-                onChange={(event) => setCodeDuration(Number(event.target.value))}
-                disabled={isSubmitting}
-                className="cv-input"
-              >
-                {[5, 10, 15, 20, 30].map((minutes) => (
-                  <option key={minutes} value={minutes}>{minutes} minutes</option>
-                ))}
-              </select>
+          <>
+            <p className="text-xs text-muted">
+              The code timer starts as soon as the session is created. Create the session when
+              students are ready to check in, or generate a fresh code from the session page later.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="code-duration" className="text-xs font-semibold text-muted">
+                  Code validity
+                </label>
+                <select
+                  id="code-duration"
+                  value={codeDuration}
+                  onChange={(event) => setCodeDuration(Number(event.target.value))}
+                  disabled={isSubmitting}
+                  className="cv-input"
+                >
+                  {[5, 10, 15, 20, 30].map((minutes) => (
+                    <option key={minutes} value={minutes}>{minutes} minutes</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="late-duration" className="text-xs font-semibold text-muted">
+                  Late check-in grace period
+                </label>
+                <select
+                  id="late-duration"
+                  value={lateDuration}
+                  onChange={(event) => setLateDuration(Number(event.target.value))}
+                  disabled={isSubmitting}
+                  className="cv-input"
+                >
+                  <option value={0}>Disabled</option>
+                  {[5, 10, 15, 20, 30].map((minutes) => (
+                    <option key={minutes} value={minutes}>{minutes} minutes</option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="space-y-1">
-              <label htmlFor="late-duration" className="text-xs font-semibold text-muted">
-                Late check-in grace period
-              </label>
-              <select
-                id="late-duration"
-                value={lateDuration}
-                onChange={(event) => setLateDuration(Number(event.target.value))}
-                disabled={isSubmitting}
-                className="cv-input"
-              >
-                <option value={0}>Disabled</option>
-                {[5, 10, 15, 20, 30].map((minutes) => (
-                  <option key={minutes} value={minutes}>{minutes} minutes</option>
-                ))}
-              </select>
-            </div>
-          </div>
+          </>
         ) : null}
         <p className="text-xs text-muted">
           Each code is random, session-specific, stored as a salted hash, and shown once after creation.
