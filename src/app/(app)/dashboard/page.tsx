@@ -8,6 +8,12 @@ import { getAdminStats } from '@/server/services/admin';
 import { getRepresentativeEngagement } from '@/server/services/engagement';
 import { listUpcomingAssignments } from '@/server/services/assignments';
 import { listCourses } from '@/server/services/catalog';
+import {
+  getAdminAttendanceOverview,
+  getCourseRepAttendanceSummary,
+  getStudentAttendance,
+} from '@/server/services/attendance';
+import { Plus } from 'lucide-react';
 import { EmptyState, PageHeader, StatTile, StatusBadge } from '@/components/ui';
 import { DonutChart } from '@/components/donut-chart';
 import { MaterialList } from '@/components/material-card';
@@ -37,6 +43,10 @@ export default async function DashboardPage() {
 
   const stats = isAdmin ? await getAdminStats(actor) : null;
   const engagement = isRep ? await getRepresentativeEngagement(actor) : null;
+
+  const attendanceAdmin = isAdmin ? await getAdminAttendanceOverview(actor) : null;
+  const attendanceRep = isRep ? await getCourseRepAttendanceSummary(actor) : null;
+  const attendanceStudent = !isAdmin && !isRep ? await getStudentAttendance(actor) : null;
 
   const latest = await listMaterials(actor, { pageSize: 6 });
 
@@ -76,6 +86,202 @@ export default async function DashboardPage() {
           />
           <StatTile label="Approved material" value={stats.approvedMaterials} href="/admin/materials" />
           <StatTile label="Open requests" value={stats.openRequests} href="/admin/requests" />
+        </section>
+      ) : null}
+
+      {/* Attendance Section */}
+      {isRep && attendanceRep ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-navy">Attendance Management</h2>
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-hover">
+                Course Rep
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link href="/attendance/new" className="cv-btn cv-btn-secondary py-1 text-xs">
+                <Plus size={13} />
+                New session
+              </Link>
+              <Link href="/attendance" className="text-sm text-accent hover:underline">
+                View all
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatTile
+              label="Students in class"
+              value={attendanceRep.totalStudents}
+              href="/attendance"
+            />
+            <StatTile
+              label="Sessions conducted"
+              value={attendanceRep.totalSessions}
+              href="/attendance"
+            />
+            <div className="cv-card p-3 sm:col-span-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">Latest Session</p>
+              {attendanceRep.latestSession ? (
+                <div className="mt-1 flex items-baseline justify-between">
+                  <div className="min-w-0 pr-2">
+                    <p className="font-semibold text-navy text-xs truncate">
+                      {attendanceRep.latestSession.courseName}
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      {attendanceRep.latestSession.sessionDate} at {attendanceRep.latestSession.startTime}
+                      {attendanceRep.latestSession.topic ? ` · ${attendanceRep.latestSession.topic}` : ''}
+                    </p>
+                  </div>
+                  <StatusBadge status={attendanceRep.latestSession.status} />
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-faint">No sessions conducted yet.</p>
+              )}
+            </div>
+          </div>
+
+          {attendanceRep.recentSessions.length > 0 ? (
+            <div className="cv-card overflow-x-auto">
+              <table className="cv-table w-full">
+                <thead>
+                  <tr>
+                    <th>Session Date</th>
+                    <th>Course</th>
+                    <th>Topic</th>
+                    <th className="text-center">Status</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attendanceRep.recentSessions.slice(0, 3).map((s) => (
+                    <tr key={s.id}>
+                      <td className="text-xs font-medium text-navy">{s.sessionDate}</td>
+                      <td className="text-xs text-muted">{s.courseName}</td>
+                      <td className="text-xs text-muted">{s.topic || '—'}</td>
+                      <td className="text-center">
+                        <StatusBadge status={s.status} />
+                      </td>
+                      <td className="text-right">
+                        <Link href={`/attendance/${s.id}`} className="text-xs text-accent hover:underline">
+                          Manage
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {!isAdmin && !isRep && attendanceStudent ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-navy">Attendance Record</h2>
+            <Link href="/attendance" className="text-sm text-accent hover:underline">
+              View full history
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatTile
+              label="Classes held"
+              value={attendanceStudent.stats.totalFinalizedSessions}
+              href="/attendance"
+            />
+            <StatTile
+              label="Attended"
+              value={attendanceStudent.stats.presentCount}
+              href="/attendance"
+            />
+            <StatTile
+              label="Missed"
+              value={attendanceStudent.stats.absentCount}
+              href="/attendance"
+            />
+            <StatTile
+              label="Attendance rate"
+              value={
+                attendanceStudent.stats.totalFinalizedSessions > 0
+                  ? `${attendanceStudent.stats.attendancePercentage}%`
+                  : '—'
+              }
+              hint={
+                attendanceStudent.stats.lateCount > 0
+                  ? `${attendanceStudent.stats.lateCount} late`
+                  : undefined
+              }
+              href="/attendance"
+            />
+          </div>
+
+          {attendanceStudent.history.length > 0 ? (
+            <div className="cv-card overflow-x-auto">
+              <table className="cv-table w-full">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Course</th>
+                    <th>Topic</th>
+                    <th className="text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attendanceStudent.history.slice(0, 3).map((h) => (
+                    <tr key={h.id}>
+                      <td className="text-xs font-medium text-navy">{h.sessionDate}</td>
+                      <td className="text-xs text-muted">{h.courseName}</td>
+                      <td className="text-xs text-muted">{h.topic || '—'}</td>
+                      <td className="text-right">
+                        <StatusBadge status={h.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {isAdmin && attendanceAdmin ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-navy">Attendance Overview</h2>
+            <Link href="/attendance" className="text-sm text-accent hover:underline">
+              View across courses
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatTile
+              label="Total sessions"
+              value={attendanceAdmin.totalSessions}
+              href="/attendance"
+            />
+            <StatTile
+              label="Finalized"
+              value={attendanceAdmin.finalizedSessions}
+              href="/attendance"
+            />
+            <StatTile
+              label="Draft sessions"
+              value={attendanceAdmin.draftSessions}
+              href="/attendance"
+            />
+            <StatTile
+              label="Overall attendance"
+              value={
+                attendanceAdmin.finalizedSessions > 0
+                  ? `${attendanceAdmin.overallAttendanceRate}%`
+                  : '—'
+              }
+              href="/attendance"
+            />
+          </div>
         </section>
       ) : null}
 

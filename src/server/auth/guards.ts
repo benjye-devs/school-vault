@@ -34,6 +34,11 @@ export function canManageAssignments(actor: Actor | null): boolean {
   return actor?.role === 'admin' || actor?.role === 'course_rep';
 }
 
+/** Administrators and course representatives may manage attendance. */
+export function canManageAttendance(actor: Actor | null): boolean {
+  return actor?.role === 'admin' || actor?.role === 'course_rep';
+}
+
 /** Only administrators may approve, reject, delete or administer. */
 export function canAdminister(actor: Actor | null): boolean {
   return actor?.role === 'admin';
@@ -135,6 +140,32 @@ export async function assertAssignmentManager(actor: Actor, courseId: string): P
 
   if (!rows[0]?.allowed) {
     throw forbidden('You are not a representative for this course, so you cannot manage its assignments.');
+  }
+}
+
+/**
+ * Verify that the actor may manage attendance for the given course.
+ *
+ * Administrators may manage every course; a course representative only the
+ * courses they currently represent. Students may never manage attendance.
+ */
+export async function assertAttendanceManager(actor: Actor, courseId: string): Promise<void> {
+  if (actor.role === 'admin') return;
+
+  if (actor.role !== 'course_rep') {
+    throw forbidden('Students cannot create or manage attendance.');
+  }
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ allowed: boolean }>(
+      'SELECT public.is_representative_for($1) AS allowed',
+      [courseId],
+    );
+    return result.rows;
+  });
+
+  if (!rows[0]?.allowed) {
+    throw forbidden('You are not a representative for this course, so you cannot manage its attendance.');
   }
 }
 

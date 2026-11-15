@@ -266,3 +266,100 @@ export interface FolderTree {
   /** Material that has never been filed in a folder. */
   unfiledCount: number;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Attendance                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export type AttendanceSessionStatus = 'draft' | 'finalized';
+export type AttendanceRecordStatus = 'pending' | 'present' | 'absent' | 'late';
+
+export interface AttendanceSession {
+  id: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  academicYear: string;
+  semester: number;
+  sessionDate: string;
+  startTime: string;
+  topic: string | null;
+  status: AttendanceSessionStatus;
+  createdBy: string;
+  creatorName: string | null;
+  creatorRole: Role | null;
+  createdAt: string;
+  updatedAt: string;
+  studentCount: number;
+  presentCount: number;
+  absentCount: number;
+  lateCount: number;
+  pendingCount: number;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  sessionId: string;
+  studentId: string;
+  studentName: string | null;
+  indexNumber: string;
+  status: AttendanceRecordStatus;
+  markedBy: string | null;
+  markedByName: string | null;
+  markedAt: string | null;
+  updatedAt: string;
+}
+
+export interface AttendanceSessionWithRecords extends AttendanceSession {
+  records: AttendanceRecord[];
+}
+
+export interface StudentAttendanceStat {
+  totalFinalizedSessions: number;
+  presentCount: number;
+  absentCount: number;
+  lateCount: number;
+  attendancePercentage: number;
+}
+
+export interface StudentAttendanceHistoryItem {
+  id: string;
+  sessionId: string;
+  sessionDate: string;
+  startTime: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  topic: string | null;
+  status: AttendanceRecordStatus;
+  sessionStatus: AttendanceSessionStatus;
+  markedAt: string | null;
+}
+
+export interface CourseRepAttendanceSummary {
+  assignedCourses: Course[];
+  totalStudents: number;
+  totalSessions: number;
+  latestSession: AttendanceSession | null;
+  recentSessions: AttendanceSession[];
+}
+
+export interface AdminAttendanceOverview {
+  totalSessions: number;
+  finalizedSessions: number;
+  draftSessions: number;
+  totalRecordsMarked: number;
+  overallAttendanceRate: number;
+  courses: Array<{
+    courseId: string;
+    courseName: string;
+    courseCode: string | null;
+    sessionCount: number;
+    finalizedCount: number;
+    presentCount: number;
+    totalRecords: number;
+    attendancePercentage: number;
+  }>;
+  recentSessions: AttendanceSession[];
+}
+

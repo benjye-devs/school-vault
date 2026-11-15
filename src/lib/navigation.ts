@@ -24,6 +24,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/attendance', label: 'Attendance', description: 'Your attendance records and statistics' },
         { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find materials and courses quickly' },
@@ -45,6 +46,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/attendance', label: 'Attendance', description: 'Your attendance records and statistics' },
         { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find materials and courses quickly' },
@@ -91,6 +93,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Administration',
       items: [
         { href: '/admin', label: 'Admin overview', description: 'Activity and health at a glance' },
+        { href: '/attendance', label: 'Attendance overview', description: 'Class attendance across all courses' },
         { href: '/admin/registrations', label: 'Registrations', description: 'Approve new student accounts' },
         { href: '/admin/students', label: 'Manage students', description: 'Approve index numbers' },
         { href: '/admin/courses', label: 'Manage courses', description: 'Create and archive courses' },

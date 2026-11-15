@@ -1,0 +1,84 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ChevronLeft, Calendar, Clock, BookOpen } from 'lucide-react';
+import { requirePageActor } from '@/server/auth/guards';
+import { getAttendanceSession } from '@/server/services/attendance';
+import { PageHeader, StatusBadge } from '@/components/ui';
+import { MarkingBoard } from '@/components/attendance/marking-board';
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  return {
+    title: `Attendance Session ${id.slice(0, 8)}`,
+  };
+}
+
+export default async function AttendanceSessionPage({ params }: PageProps) {
+  const actor = await requirePageActor();
+  const { id } = await params;
+
+  let session;
+  try {
+    session = await getAttendanceSession(actor, id);
+  } catch (error) {
+    notFound();
+  }
+
+  const canEdit = actor.role === 'admin' || actor.role === 'course_rep';
+  const isAdmin = actor.role === 'admin';
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/attendance"
+          className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-navy transition-colors mb-3"
+        >
+          <ChevronLeft size={14} />
+          Back to Attendance
+        </Link>
+        <PageHeader
+          title={session.courseName}
+          description={
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted mt-1">
+              {session.courseCode ? (
+                <span className="font-mono font-medium text-navy">{session.courseCode}</span>
+              ) : null}
+              <span className="flex items-center gap-1">
+                <Calendar size={13} className="text-faint" />
+                {session.sessionDate}
+              </span>
+              <span className="flex items-center gap-1">
+                <Clock size={13} className="text-faint" />
+                {session.startTime}
+              </span>
+              <span>
+                {session.academicYear} · Semester {session.semester}
+              </span>
+            </div>
+          }
+          actions={
+            <div className="flex items-center gap-2">
+              <StatusBadge status={session.status} />
+            </div>
+          }
+        />
+      </div>
+
+      {session.topic ? (
+        <div className="rounded-lg border border-line bg-surface p-4 text-xs">
+          <p className="font-semibold uppercase tracking-wider text-faint mb-1">Session Topic</p>
+          <p className="text-navy text-sm">{session.topic}</p>
+        </div>
+      ) : null}
+
+      {/* Marking Board */}
+      <MarkingBoard session={session} canEdit={canEdit} isAdmin={isAdmin} />
+    </div>
+  );
+}

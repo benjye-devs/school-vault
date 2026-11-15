@@ -1,0 +1,670 @@
+/**
+ * Attendance Management System service.
+ *
+ * Course representatives manage attendance for their assigned courses.
+ * Students view their personal attendance statistics and history.
+ * Administrators have full visibility across all courses.
+ *
+ * Enforced by service logic AND Row Level Security in 0009_attendance.sql.
+ */
+import type {
+  Actor,
+  AdminAttendanceOverview,
+  AttendanceRecord,
+  AttendanceRecordStatus,
+  AttendanceSession,
+  AttendanceSessionStatus,
+  AttendanceSessionWithRecords,
+  CourseRepAttendanceSummary,
+  Role,
+  StudentAttendanceHistoryItem,
+  StudentAttendanceStat,
+} from '@/lib/types';
+import { withActor } from '@/server/db/client';
+import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
+import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
+import { assertAttendanceManager } from '@/server/auth/guards';
+import { listUploadableCourses } from '@/server/services/catalog';
+
+/* -------------------------------------------------------------------------- */
+/* Mapping & SQL                                                              */
+/* -------------------------------------------------------------------------- */
+
+interface AttendanceSessionRow {
+  id: string;
+  course_id: string;
+  course_name: string;
+  course_code: string | null;
+  academic_year: string;
+  semester: number;
+  session_date: string | Date;
+  start_time: string;
+  topic: string | null;
+  status: AttendanceSessionStatus;
+  created_by: string;
+  creator_name: string | null;
+  creator_role: Role | null;
+  created_at: unknown;
+  updated_at: unknown;
+  student_count?: number | string;
+  present_count?: number | string;
+  absent_count?: number | string;
+  late_count?: number | string;
+  pending_count?: number | string;
+}
+
+interface AttendanceRecordRow {
+  id: string;
+  session_id: string;
+  student_id: string;
+  student_name: string | null;
+  index_number: string;
+  status: AttendanceRecordStatus;
+  marked_by: string | null;
+  marked_by_name: string | null;
+  marked_at: unknown;
+  updated_at: unknown;
+}
+
+const SELECT_SESSION_BASE = `
+  SELECT s.id,
+         s.course_id,
+         c.course_name,
+         c.course_code,
+         c.academic_year,
+         c.semester,
+         s.session_date,
+         s.start_time,
+         s.topic,
+         s.status,
+         s.created_by,
+         p.display_name AS creator_name,
+         p.role AS creator_role,
+         s.created_at,
+         s.updated_at,
+         COUNT(r.id)::int AS student_count,
+         COUNT(CASE WHEN r.status = 'present' THEN 1 END)::int AS present_count,
+         COUNT(CASE WHEN r.status = 'absent' THEN 1 END)::int AS absent_count,
+         COUNT(CASE WHEN r.status = 'late' THEN 1 END)::int AS late_count,
+         COUNT(CASE WHEN r.status = 'pending' THEN 1 END)::int AS pending_count
+    FROM public.attendance_sessions s
+    JOIN public.courses c ON c.id = s.course_id
+    JOIN public.profiles p ON p.id = s.created_by
+    LEFT JOIN public.attendance_records r ON r.session_id = s.id
+`;
+
+function mapSession(row: AttendanceSessionRow): AttendanceSession {
+  const dateStr =
+    typeof row.session_date === 'string'
+      ? row.session_date.slice(0, 10)
+      : new Date(row.session_date).toISOString().slice(0, 10);
+
+  const timeStr =
+    typeof row.start_time === 'string'
+      ? row.start_time.slice(0, 5)
+      : String(row.start_time).slice(0, 5);
+
+  return {
+    id: row.id,
+    courseId: row.course_id,
+    courseName: row.course_name,
+    courseCode: row.course_code,
+    academicYear: row.academic_year,
+    semester: Number(row.semester),
+    sessionDate: dateStr,
+    startTime: timeStr,
+    topic: row.topic,
+    status: row.status,
+    createdBy: row.created_by,
+    creatorName: row.creator_name,
+    creatorRole: row.creator_role,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+    studentCount: toNumber(row.student_count ?? 0),
+    presentCount: toNumber(row.present_count ?? 0),
+    absentCount: toNumber(row.absent_count ?? 0),
+    lateCount: toNumber(row.late_count ?? 0),
+    pendingCount: toNumber(row.pending_count ?? 0),
+  };
+}
+
+function mapRecord(row: AttendanceRecordRow): AttendanceRecord {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    studentId: row.student_id,
+    studentName: row.student_name,
+    indexNumber: row.index_number,
+    status: row.status,
+    markedBy: row.marked_by,
+    markedByName: row.marked_by_name,
+    markedAt: toIsoOrNull(row.marked_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operations                                                                 */
+/* -------------------------------------------------------------------------- */
+
+export interface CreateSessionInput {
+  courseId: string;
+  sessionDate: string; // YYYY-MM-DD
+  startTime: string;   // HH:mm or HH:mm:ss
+  topic?: string | null;
+  allowDuplicate?: boolean;
+}
+
+export async function createAttendanceSession(
+  actor: Actor,
+  input: CreateSessionInput,
+): Promise<AttendanceSessionWithRecords> {
+  if (actor.role === 'student') {
+    throw forbidden('Students cannot create or manage attendance.');
+  }
+
+  const courseId = input.courseId?.trim();
+  if (!courseId) throw badRequest('Please choose a course.');
+
+  await assertAttendanceManager(actor, courseId);
+
+  const sessionDate = input.sessionDate?.trim();
+  if (!sessionDate || !/^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) {
+    throw badRequest('Please provide a valid session date (YYYY-MM-DD).');
+  }
+
+  const startTime = input.startTime?.trim();
+  if (!startTime || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(startTime)) {
+    throw badRequest('Please provide a valid start time (e.g. 09:00).');
+  }
+  // Normalise start time to HH:MM:00
+  const parts = startTime.split(':');
+  const normalisedTime = `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:00`;
+
+  const topic = input.topic?.trim() || null;
+  if (topic && topic.length > 300) {
+    throw badRequest('Session topic or description must not exceed 300 characters.');
+  }
+
+  // Prevent duplicate attendance sessions for the same course, date, and time
+  const isDuplicate = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<{ id: string }>(
+      `SELECT id FROM public.attendance_sessions
+        WHERE course_id = $1 AND session_date = $2 AND start_time = $3`,
+      [courseId, sessionDate, normalisedTime],
+    );
+    return res.rows.length > 0;
+  });
+
+  if (isDuplicate && actor.role !== 'admin' && !input.allowDuplicate) {
+    throw conflict(
+      'An attendance session for this course, date, and time already exists.',
+    );
+  }
+
+  const sessionId = await withActor(actor.id, async (tx) => {
+    const sessionRes = await tx.query<{ id: string }>(
+      `INSERT INTO public.attendance_sessions
+         (course_id, created_by, session_date, start_time, topic, status)
+       VALUES ($1, $2, $3, $4, $5, 'draft')
+       RETURNING id`,
+      [courseId, actor.id, sessionDate, normalisedTime, topic],
+    );
+    const sid = sessionRes.rows[0].id;
+
+    // Seed pending records for all registered approved students using security-definer helper
+    await tx.query(`SELECT public.sync_attendance_session_students($1)`, [sid]);
+
+    // Audit log
+    await tx.query(
+      `SELECT public.write_audit('attendance.session_created', 'attendance_session', $1, $2, $3)`,
+      [
+        sid,
+        JSON.stringify({
+          courseId,
+          sessionDate,
+          startTime: normalisedTime,
+          topic,
+        }),
+        actor.id,
+      ],
+    );
+
+    return sid;
+  });
+
+  return getAttendanceSession(actor, sessionId);
+}
+
+export async function getAttendanceSession(
+  actor: Actor,
+  sessionId: string,
+): Promise<AttendanceSessionWithRecords> {
+  const sessionRow = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<AttendanceSessionRow>(
+      `${SELECT_SESSION_BASE}
+        WHERE s.id = $1
+        GROUP BY s.id, c.id, p.id`,
+      [sessionId],
+    );
+    return res.rows[0];
+  });
+
+  if (!sessionRow) {
+    throw notFound('That attendance session could not be found.');
+  }
+
+  // If rep or admin, sync any students who registered after session creation
+  if (actor.role === 'admin' || actor.role === 'course_rep') {
+    await withActor(actor.id, async (tx) => {
+      await tx.query(`SELECT public.sync_attendance_session_students($1)`, [sessionId]);
+    });
+  }
+
+  // Fetch records
+  const records = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<AttendanceRecordRow>(
+      `SELECT r.id,
+              r.session_id,
+              r.student_id,
+              p.display_name AS student_name,
+              p.index_number,
+              r.status,
+              r.marked_by,
+              m.display_name AS marked_by_name,
+              r.marked_at,
+              r.updated_at
+         FROM public.attendance_records r
+         JOIN public.profiles p ON p.id = r.student_id
+         LEFT JOIN public.profiles m ON m.id = r.marked_by
+        WHERE r.session_id = $1
+        ORDER BY p.index_number ASC`,
+      [sessionId],
+    );
+    return res.rows.map(mapRecord);
+  });
+
+  const session = mapSession(sessionRow);
+  return { ...session, records };
+}
+
+export async function listAttendanceSessions(
+  actor: Actor,
+  query: { courseId?: string; status?: AttendanceSessionStatus } = {},
+): Promise<AttendanceSession[]> {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  const push = (v: unknown): string => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+
+  if (query.courseId) {
+    conditions.push(`s.course_id = ${push(query.courseId)}`);
+  }
+  if (query.status) {
+    conditions.push(`s.status = ${push(query.status)}`);
+  }
+
+  // Course Rep role constraint: only sessions for their assigned courses
+  if (actor.role === 'course_rep') {
+    conditions.push(`EXISTS (
+      SELECT 1 FROM public.course_representatives cr
+       WHERE cr.course_id = s.course_id
+         AND cr.profile_id = ${push(actor.id)}
+         AND cr.revoked_at IS NULL
+    )`);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<AttendanceSessionRow>(
+      `${SELECT_SESSION_BASE}
+       ${where}
+       GROUP BY s.id, c.id, p.id
+       ORDER BY s.session_date DESC, s.start_time DESC`,
+      params,
+    );
+    return res.rows;
+  });
+
+  return rows.map(mapSession);
+}
+
+export interface UpdateRecordItem {
+  studentId: string;
+  status: AttendanceRecordStatus;
+}
+
+export async function updateAttendanceRecords(
+  actor: Actor,
+  sessionId: string,
+  records: UpdateRecordItem[],
+  finalize = false,
+): Promise<{ updatedCount: number; status: AttendanceSessionStatus }> {
+  if (actor.role === 'student') {
+    throw forbidden('Students cannot create or manage attendance.');
+  }
+
+  // First verify session exists and caller may manage attendance for its course
+  const sessionRow = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<{ course_id: string; status: AttendanceSessionStatus }>(
+      `SELECT course_id, status FROM public.attendance_sessions WHERE id = $1`,
+      [sessionId],
+    );
+    return res.rows[0];
+  });
+
+  if (!sessionRow) {
+    throw notFound('That attendance session could not be found.');
+  }
+
+  await assertAttendanceManager(actor, sessionRow.course_id);
+
+  let updatedCount = 0;
+
+  await withActor(actor.id, async (tx) => {
+    for (const rec of records) {
+      if (!['pending', 'present', 'absent', 'late'].includes(rec.status)) {
+        continue;
+      }
+      const res = await tx.query(
+        `UPDATE public.attendance_records
+            SET status = $1,
+                marked_by = $2,
+                marked_at = now()
+          WHERE session_id = $3 AND student_id = $4`,
+        [rec.status, actor.id, sessionId, rec.studentId],
+      );
+      updatedCount += res.rowCount;
+    }
+
+    if (finalize) {
+      await tx.query(
+        `UPDATE public.attendance_sessions
+            SET status = 'finalized'
+          WHERE id = $1`,
+        [sessionId],
+      );
+    }
+
+    // Write audit log
+    await tx.query(
+      `SELECT public.write_audit(
+        $1, 'attendance_session', $2, $3, $4
+      )`,
+      [
+        finalize ? 'attendance.session_finalized' : 'attendance.records_updated',
+        sessionId,
+        JSON.stringify({
+          updatedCount,
+          finalize,
+          modifiedStudentIds: records.map((r) => r.studentId),
+        }),
+        actor.id,
+      ],
+    );
+  });
+
+  const nextStatus = finalize ? 'finalized' : sessionRow.status;
+  return { updatedCount, status: nextStatus };
+}
+
+export async function deleteAttendanceSession(
+  actor: Actor,
+  sessionId: string,
+): Promise<void> {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can permanently delete attendance sessions.');
+  }
+
+  await withActor(actor.id, async (tx) => {
+    const res = await tx.query<{ id: string; course_id: string }>(
+      `DELETE FROM public.attendance_sessions WHERE id = $1 RETURNING id, course_id`,
+      [sessionId],
+    );
+    if (res.rows.length === 0) {
+      throw notFound('That attendance session could not be found.');
+    }
+    await tx.query(
+      `SELECT public.write_audit('attendance.session_deleted', 'attendance_session', $1, $2, $3)`,
+      [sessionId, JSON.stringify({ courseId: res.rows[0].course_id }), actor.id],
+    );
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Student View & Stats                                                       */
+/* -------------------------------------------------------------------------- */
+
+export async function getStudentAttendance(
+  actor: Actor,
+  targetStudentId?: string,
+): Promise<{ stats: StudentAttendanceStat; history: StudentAttendanceHistoryItem[] }> {
+  const studentId = targetStudentId || actor.id;
+
+  if (actor.role === 'student' && studentId !== actor.id) {
+    throw forbidden('Students can only view their own attendance records.');
+  }
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<{
+      id: string;
+      session_id: string;
+      session_date: string | Date;
+      start_time: string;
+      course_id: string;
+      course_name: string;
+      course_code: string | null;
+      topic: string | null;
+      status: AttendanceRecordStatus;
+      session_status: AttendanceSessionStatus;
+      marked_at: unknown;
+    }>(
+      `SELECT r.id,
+              r.session_id,
+              s.session_date,
+              s.start_time,
+              s.course_id,
+              c.course_name,
+              c.course_code,
+              s.topic,
+              r.status,
+              s.status AS session_status,
+              r.marked_at
+         FROM public.attendance_records r
+         JOIN public.attendance_sessions s ON s.id = r.session_id
+         JOIN public.courses c ON c.id = s.course_id
+        WHERE r.student_id = $1
+        ORDER BY s.session_date DESC, s.start_time DESC`,
+      [studentId],
+    );
+    return res.rows;
+  });
+
+  const history: StudentAttendanceHistoryItem[] = rows.map((r) => ({
+    id: r.id,
+    sessionId: r.session_id,
+    sessionDate:
+      typeof r.session_date === 'string'
+        ? r.session_date.slice(0, 10)
+        : new Date(r.session_date).toISOString().slice(0, 10),
+    startTime:
+      typeof r.start_time === 'string'
+        ? r.start_time.slice(0, 5)
+        : String(r.start_time).slice(0, 5),
+    courseId: r.course_id,
+    courseName: r.course_name,
+    courseCode: r.course_code,
+    topic: r.topic,
+    status: r.status,
+    sessionStatus: r.session_status,
+    markedAt: toIsoOrNull(r.marked_at),
+  }));
+
+  // Calculations:
+  // Attendance Percentage = (Number of Present Sessions / Total Finalized Sessions) * 100
+  // Show Late separately in statistics. Do not count Pending sessions as absences.
+  const finalized = history.filter((h) => h.sessionStatus === 'finalized');
+  const totalFinalizedSessions = finalized.length;
+  const presentCount = finalized.filter((h) => h.status === 'present').length;
+  const absentCount = finalized.filter((h) => h.status === 'absent').length;
+  const lateCount = finalized.filter((h) => h.status === 'late').length;
+
+  const attendancePercentage =
+    totalFinalizedSessions > 0
+      ? Math.round((presentCount / totalFinalizedSessions) * 1000) / 10
+      : 0;
+
+  const stats: StudentAttendanceStat = {
+    totalFinalizedSessions,
+    presentCount,
+    absentCount,
+    lateCount,
+    attendancePercentage,
+  };
+
+  return { stats, history };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Course Representative Dashboard Summary                                    */
+/* -------------------------------------------------------------------------- */
+
+export async function getCourseRepAttendanceSummary(
+  actor: Actor,
+): Promise<CourseRepAttendanceSummary> {
+  const assignedCourses = await listUploadableCourses(actor);
+
+  // Total students in assigned courses: active registered students
+  const totalStudents = await withActor(actor.id, async (tx) => {
+    const res = await tx.query<{ count: number | string }>(
+      `SELECT count(*)::bigint AS count
+         FROM public.profiles
+        WHERE role = 'student'
+          AND account_status = 'active'
+          AND registration_status = 'approved'`,
+    );
+    return toNumber(res.rows[0]?.count ?? 0);
+  });
+
+  const sessions = await listAttendanceSessions(actor);
+  const totalSessions = sessions.length;
+  const latestSession = sessions[0] || null;
+  const recentSessions = sessions.slice(0, 5);
+
+  return {
+    assignedCourses,
+    totalStudents,
+    totalSessions,
+    latestSession,
+    recentSessions,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Administrator Overview                                                     */
+/* -------------------------------------------------------------------------- */
+
+export async function getAdminAttendanceOverview(
+  actor: Actor,
+): Promise<AdminAttendanceOverview> {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can view attendance overview.');
+  }
+
+  return withActor(actor.id, async (tx) => {
+    const sessionsRes = await tx.query<{
+      total_sessions: number | string;
+      finalized_sessions: number | string;
+      draft_sessions: number | string;
+    }>(
+      `SELECT count(*)::bigint AS total_sessions,
+              count(CASE WHEN status = 'finalized' THEN 1 END)::bigint AS finalized_sessions,
+              count(CASE WHEN status = 'draft' THEN 1 END)::bigint AS draft_sessions
+         FROM public.attendance_sessions`,
+    );
+
+    const recordsRes = await tx.query<{
+      marked_records: number | string;
+      present_records: number | string;
+      finalized_records: number | string;
+    }>(
+      `SELECT count(CASE WHEN r.status <> 'pending' THEN 1 END)::bigint AS marked_records,
+              count(CASE WHEN r.status = 'present' AND s.status = 'finalized' THEN 1 END)::bigint AS present_records,
+              count(CASE WHEN s.status = 'finalized' THEN 1 END)::bigint AS finalized_records
+         FROM public.attendance_records r
+         JOIN public.attendance_sessions s ON s.id = r.session_id`,
+    );
+
+    const coursesRes = await tx.query<{
+      course_id: string;
+      course_name: string;
+      course_code: string | null;
+      session_count: number | string;
+      finalized_count: number | string;
+      present_count: number | string;
+      total_records: number | string;
+    }>(
+      `SELECT c.id AS course_id,
+              c.course_name,
+              c.course_code,
+              count(DISTINCT s.id)::int AS session_count,
+              count(DISTINCT CASE WHEN s.status = 'finalized' THEN s.id END)::int AS finalized_count,
+              count(CASE WHEN s.status = 'finalized' AND r.status = 'present' THEN 1 END)::int AS present_count,
+              count(CASE WHEN s.status = 'finalized' THEN r.id END)::int AS total_records
+         FROM public.courses c
+         LEFT JOIN public.attendance_sessions s ON s.course_id = c.id
+         LEFT JOIN public.attendance_records r ON r.session_id = s.id
+        WHERE c.status = 'active'
+        GROUP BY c.id
+        ORDER BY c.course_name ASC`,
+    );
+
+    const totalSessions = toNumber(sessionsRes.rows[0]?.total_sessions ?? 0);
+    const finalizedSessions = toNumber(sessionsRes.rows[0]?.finalized_sessions ?? 0);
+    const draftSessions = toNumber(sessionsRes.rows[0]?.draft_sessions ?? 0);
+    const totalRecordsMarked = toNumber(recordsRes.rows[0]?.marked_records ?? 0);
+    const presentRecords = toNumber(recordsRes.rows[0]?.present_records ?? 0);
+    const finalizedRecords = toNumber(recordsRes.rows[0]?.finalized_records ?? 0);
+
+    const overallAttendanceRate =
+      finalizedRecords > 0
+        ? Math.round((presentRecords / finalizedRecords) * 1000) / 10
+        : 0;
+
+    const courseBreakdown = coursesRes.rows.map((cr) => {
+      const fRecords = toNumber(cr.total_records);
+      const pCount = toNumber(cr.present_count);
+      return {
+        courseId: cr.course_id,
+        courseName: cr.course_name,
+        courseCode: cr.course_code,
+        sessionCount: toNumber(cr.session_count),
+        finalizedCount: toNumber(cr.finalized_count),
+        presentCount: pCount,
+        totalRecords: fRecords,
+        attendancePercentage:
+          fRecords > 0 ? Math.round((pCount / fRecords) * 1000) / 10 : 0,
+      };
+    });
+
+    const recentSessionsRes = await tx.query<AttendanceSessionRow>(
+      `${SELECT_SESSION_BASE}
+       GROUP BY s.id, c.id, p.id
+       ORDER BY s.session_date DESC, s.start_time DESC
+       LIMIT 10`,
+    );
+
+    return {
+      totalSessions,
+      finalizedSessions,
+      draftSessions,
+      totalRecordsMarked,
+      overallAttendanceRate,
+      courses: courseBreakdown,
+      recentSessions: recentSessionsRes.rows.map(mapSession),
+    };
+  });
+}

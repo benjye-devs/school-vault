@@ -116,17 +116,19 @@ export function Badge({
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {
   const tone =
-    status === 'approved' || status === 'active' || status === 'fulfilled' || status === 'published'
+    status === 'approved' || status === 'active' || status === 'fulfilled' || status === 'published' || status === 'present' || status === 'finalized'
       ? 'ok'
-      : status === 'pending' || status === 'open' || status === 'in_progress' || status === 'issued' || status === 'draft'
-        ? 'warn'
-        : status === 'rejected' || status === 'suspended' || status === 'disabled' || status === 'revoked'
-          ? 'danger'
-          : 'neutral';
+      : status === 'pending'
+        ? 'neutral'
+        : status === 'open' || status === 'in_progress' || status === 'issued' || status === 'draft' || status === 'late'
+          ? 'warn'
+          : status === 'rejected' || status === 'suspended' || status === 'disabled' || status === 'revoked' || status === 'absent'
+            ? 'danger'
+            : 'neutral';
 
   const label: Record<string, string> = {
     approved: 'Approved',
-    pending: 'Pending review',
+    pending: 'Pending',
     rejected: 'Rejected',
     active: 'Active',
     superseded: 'Previous version',
@@ -141,6 +143,10 @@ export function StatusBadge({ status }: { status: string | null | undefined }) {
     draft: 'Draft',
     published: 'Published',
     archived: 'Archived',
+    present: 'Present',
+    absent: 'Absent',
+    late: 'Late',
+    finalized: 'Finalized',
   };
 
   return <Badge tone={tone}>{label[status ?? ''] ?? status ?? '—'}</Badge>;
