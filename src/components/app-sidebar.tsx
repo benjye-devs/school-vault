@@ -18,15 +18,15 @@ export function AppSidebar({ role }: { role: Role }) {
   return (
     <nav
       aria-label="Main navigation"
-      className="hidden w-60 shrink-0 lg:block"
+      className="hidden w-60 shrink-0 rounded-2xl bg-[#14233f] p-3 text-white shadow-sm lg:block"
     >
       <div className="sticky top-20 space-y-6">
         {sections.map((section) => (
           <div key={section.title}>
-            <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+            <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               {section.title}
             </p>
-            <ul className="space-y-0.5">
+            <ul className="space-y-1">
               {section.items.map((item) => {
                 const active =
                   pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -35,10 +35,11 @@ export function AppSidebar({ role }: { role: Role }) {
                     <Link
                       href={item.href}
                       aria-current={active ? 'page' : undefined}
-                      className={`block rounded-md px-3 py-1.5 text-sm transition-colors ${
+                      title={item.description}
+                      className={`block rounded-lg border-l-2 px-3 py-2 text-sm transition-colors ${
                         active
-                          ? 'bg-accent-soft font-medium text-accent-hover'
-                          : 'text-muted hover:bg-surface hover:text-navy'
+                          ? 'border-blue-300 bg-white/10 font-medium text-white'
+                          : 'border-transparent text-slate-300 hover:bg-white/10 hover:text-white'
                       }`}
                     >
                       {item.label}

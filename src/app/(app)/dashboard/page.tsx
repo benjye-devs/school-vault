@@ -1,495 +1,354 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Upload } from 'lucide-react';
-import { requirePageActor } from '@/server/auth/guards';
-import { listRecentlyViewed, listMaterials, listOwnSubmissions } from '@/server/services/materials';
-import { listRequests } from '@/server/services/requests';
-import { getAdminStats } from '@/server/services/admin';
-import { getRepresentativeEngagement } from '@/server/services/engagement';
-import { listUpcomingAssignments } from '@/server/services/assignments';
-import { listCourses } from '@/server/services/catalog';
 import {
-  getAdminAttendanceOverview,
-  getCourseRepAttendanceSummary,
-  getStudentAttendance,
-} from '@/server/services/attendance';
-import { Plus } from 'lucide-react';
-import { EmptyState, PageHeader, StatTile, StatusBadge } from '@/components/ui';
-import { DonutChart } from '@/components/donut-chart';
+  ArrowUpRight,
+  Bookmark,
+  BookOpen,
+  CalendarCheck,
+  ClipboardList,
+  FileCheck2,
+  FileClock,
+  GraduationCap,
+  Users,
+} from 'lucide-react';
+import { requirePageActor } from '@/server/auth/guards';
+import { listMaterials, listOwnSubmissions } from '@/server/services/materials';
+import { listRequests } from '@/server/services/requests';
+import { getAdminStats, listAuditLogs } from '@/server/services/admin';
+import { listUpcomingAssignments } from '@/server/services/assignments';
+import { getStudentAttendance } from '@/server/services/attendance';
+import { getDashboardInsights, getDashboardStorage } from '@/server/services/dashboard';
+import {
+  AttendanceOverview,
+  DashboardActivityList,
+  DashboardCourses,
+  DashboardMetric,
+  DashboardSection,
+  DashboardStorageCard,
+  DashboardTrendChart,
+  QuickAction,
+} from '@/components/dashboard/dashboard-widgets';
 import { MaterialList } from '@/components/material-card';
 import { formatDate, roleLabel, semesterLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
-export default async function DashboardPage() {
-  const actor = await requirePageActor();
+type DashboardSearchParams = {
+  days?: string;
+  academicYear?: string;
+  semester?: string;
+};
 
-  const [recent, bookmarks, requests, courses, notices] = await Promise.all([
-    listRecentlyViewed(actor, 6),
-    listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
-    listRequests(actor, {}),
-    listCourses(actor),
-    listUpcomingAssignments(actor, 4),
-  ]);
+function parseDays(value?: string): number {
+  const parsed = Number(value);
+  return parsed === 30 || parsed === 180 ? parsed : 90;
+}
 
+function parseSemester(value?: string): number | undefined {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 3 ? parsed : undefined;
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
+  const [actor, params] = await Promise.all([requirePageActor(), searchParams]);
   const isAdmin = actor.role === 'admin';
   const isRep = actor.role === 'course_rep';
+  const days = parseDays(params.days);
+  const semester = parseSemester(params.semester);
+  const academicYear = params.academicYear?.trim() || undefined;
 
-  const roleName = roleLabel(actor.role).toLowerCase();
-  const roleArticle = /^[aeiou]/.test(roleName) ? 'an' : 'a';
+  const [
+    dashboard,
+    adminStats,
+    submissions,
+    requests,
+    assignments,
+    bookmarks,
+    latestMaterials,
+    studentAttendance,
+    adminActivity,
+  ] = await Promise.all([
+    getDashboardInsights(actor, { days, academicYear, semester }),
+    isAdmin ? getAdminStats(actor) : Promise.resolve(null),
+    isAdmin || isRep ? listOwnSubmissions(actor) : Promise.resolve([]),
+    listRequests(actor, {}),
+    listUpcomingAssignments(actor, 20),
+    listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
+    listMaterials(actor, { pageSize: 50 }),
+    actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
+    isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
+  ]);
+  const storage = isAdmin || isRep
+    ? await getDashboardStorage(actor)
+    : null;
 
-  const submissions = isAdmin || isRep ? await listOwnSubmissions(actor) : [];
-  const pending = submissions.filter((material) => material.status === 'pending').length;
+  const approvedMaterials = dashboard.courses.reduce((total, course) => total + course.materials, 0);
+  const activeAssignments = dashboard.courses.reduce((total, course) => total + course.assignments, 0);
+  const courseEnrollments = dashboard.courses.reduce((total, course) => total + course.students, 0);
+  const scopedCourseIds = new Set(dashboard.courses.map((course) => course.id));
+  const scopedAssignments = assignments.filter((assignment) => scopedCourseIds.has(assignment.courseId));
+  const scopedMaterials = latestMaterials.items.filter((material) => scopedCourseIds.has(material.courseId));
+  const scopedSubmissions = submissions.filter((material) => scopedCourseIds.has(material.courseId));
+  const pendingMaterials = scopedSubmissions.filter((material) => material.status === 'pending').length;
+  const activity = adminActivity
+    ? adminActivity.items.map((entry) => ({
+      id: entry.id,
+      kind: 'admin' as const,
+      title: entry.action.replace(/[._]/g, ' '),
+      detail: `${entry.actorName ?? 'Administrator'} · ${entry.entityType ?? 'administrative action'}`,
+      href: '/admin/audit-logs',
+      occurredAt: entry.createdAt,
+    }))
+    : dashboard.activity;
+  const yearOptions = dashboard.academicYears;
+  const semesterOptions = dashboard.semesters;
+  const roleName = roleLabel(actor.role);
+  const greetingName = actor.displayName ?? actor.indexNumber;
 
-  const stats = isAdmin ? await getAdminStats(actor) : null;
-  const engagement = isRep ? await getRepresentativeEngagement(actor) : null;
-
-  const attendanceAdmin = isAdmin ? await getAdminAttendanceOverview(actor) : null;
-  const attendanceRep = isRep ? await getCourseRepAttendanceSummary(actor) : null;
-  const attendanceStudent = !isAdmin && !isRep ? await getStudentAttendance(actor) : null;
-
-  const latest = await listMaterials(actor, { pageSize: 6 });
+  const quickActions = isAdmin
+    ? [
+      { href: '/upload', label: 'Upload material', description: 'Add learning resources', icon: <BookOpen size={18} /> },
+      { href: '/assignments/manage', label: 'Manage assignments', description: 'Publish course work', icon: <ClipboardList size={18} /> },
+      { href: '/attendance', label: 'Attendance', description: 'Manage class sessions', icon: <CalendarCheck size={18} /> },
+      { href: '/materials', label: 'Browse materials', description: 'Open the learning library', icon: <BookOpen size={18} /> },
+      { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+      { href: '/admin/courses', label: 'Manage courses', description: 'Review academic offerings', icon: <GraduationCap size={18} /> },
+    ]
+    : isRep
+      ? [
+        { href: '/upload', label: 'Upload material', description: 'Share course resources', icon: <BookOpen size={18} /> },
+        { href: '/assignments/manage', label: 'Manage assignments', description: 'Set work for your courses', icon: <ClipboardList size={18} /> },
+        { href: '/attendance/new', label: 'New attendance session', description: 'Open class check-in', icon: <CalendarCheck size={18} /> },
+        { href: '/materials', label: 'Browse materials', description: 'Open the learning library', icon: <BookOpen size={18} /> },
+        { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+        { href: '/courses', label: 'Your courses', description: 'View assigned courses', icon: <GraduationCap size={18} /> },
+      ]
+      : [
+        { href: '/requests', label: 'Request material', description: 'Ask for missing resources', icon: <FileClock size={18} /> },
+        { href: '/assignments', label: 'Assignments', description: 'Review upcoming course work', icon: <ClipboardList size={18} /> },
+        { href: '/attendance', label: 'Attendance', description: 'Review your class record', icon: <CalendarCheck size={18} /> },
+        { href: '/materials', label: 'Browse materials', description: 'Explore course resources', icon: <BookOpen size={18} /> },
+        { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+        { href: '/bookmarks', label: 'Bookmarks', description: 'Open your saved materials', icon: <Bookmark size={18} /> },
+      ];
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title={`Welcome back, ${actor.displayName ?? actor.indexNumber}`}
-        description={`You are signed in as ${roleArticle} ${roleName}.`}
-        actions={
-          isAdmin || isRep ? (
-            <Link href="/upload" className="cv-btn cv-btn-primary">
-              <Upload size={16} />
-              Upload material
-            </Link>
-          ) : (
-            <Link href="/requests" className="cv-btn cv-btn-secondary">
-              Request material
-            </Link>
-          )
-        }
-      />
-
-      {stats ? (
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="Students" value={stats.students} href="/admin/students" />
-          <StatTile
-            label="Pending registrations"
-            value={stats.pendingRegistrations}
-            href="/admin/registrations"
-            hint="Awaiting approval"
-          />
-          <StatTile
-            label="Pending uploads"
-            value={stats.pendingMaterials}
-            href="/admin/uploads"
-            hint="Waiting for review"
-          />
-          <StatTile label="Approved material" value={stats.approvedMaterials} href="/admin/materials" />
-          <StatTile label="Open requests" value={stats.openRequests} href="/admin/requests" />
-        </section>
-      ) : null}
-
-      {/* Attendance Section */}
-      {isRep && attendanceRep ? (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-navy">Attendance Management</h2>
-              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-hover">
-                Course Rep
+    <div className="space-y-9 pb-10">
+      <section className="relative overflow-hidden rounded-2xl bg-[#14233f] px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9">
+        <div className="relative z-10 max-w-3xl">
+          <p className="text-sm font-medium text-blue-200">{roleName} dashboard</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+            Welcome back, {greetingName}
+          </h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-200 sm:text-base">
+            {isAdmin
+              ? 'A clear view of ClassVault activity, academic engagement and platform operations.'
+              : isRep
+                ? 'Your courses, learning resources and attendance activity in one place.'
+                : 'Your courses, upcoming work and personal academic progress in one place.'}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-slate-200">
+            <span className="rounded-full border border-white/20 px-3 py-1.5">{roleName}</span>
+            {actor.role !== 'student' && yearOptions[0] ? (
+              <span className="rounded-full border border-white/20 px-3 py-1.5">
+                Current course year: {yearOptions[0]}
               </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link href="/attendance/new" className="cv-btn cv-btn-secondary py-1 text-xs">
-                <Plus size={13} />
-                New session
-              </Link>
-              <Link href="/attendance" className="text-sm text-accent hover:underline">
-                View all
-              </Link>
-            </div>
+            ) : null}
+            {actor.role === 'student' && studentAttendance && studentAttendance.stats.attendancePercentage !== null ? (
+              <span className="rounded-full border border-white/20 px-3 py-1.5">
+                Attendance: {studentAttendance.stats.attendancePercentage}%
+              </span>
+            ) : null}
           </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatTile
-              label="Students in class"
-              value={attendanceRep.totalStudents}
-              href="/attendance"
-            />
-            <StatTile
-              label="Sessions conducted"
-              value={attendanceRep.totalSessions}
-              href="/attendance"
-            />
-            <div className="cv-card p-3 sm:col-span-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">Latest Session</p>
-              {attendanceRep.latestSession ? (
-                <div className="mt-1 flex items-baseline justify-between">
-                  <div className="min-w-0 pr-2">
-                    <p className="font-semibold text-navy text-xs truncate">
-                      {attendanceRep.latestSession.courseName}
-                    </p>
-                    <p className="text-[11px] text-muted">
-                      {attendanceRep.latestSession.sessionDate} at {attendanceRep.latestSession.startTime}
-                      {attendanceRep.latestSession.topic ? ` · ${attendanceRep.latestSession.topic}` : ''}
-                    </p>
-                  </div>
-                  <StatusBadge status={attendanceRep.latestSession.status} />
-                </div>
-              ) : (
-                <p className="mt-1 text-xs text-faint">No sessions conducted yet.</p>
-              )}
-            </div>
-          </div>
-
-          {attendanceRep.recentSessions.length > 0 ? (
-            <div className="cv-card overflow-x-auto">
-              <table className="cv-table w-full">
-                <thead>
-                  <tr>
-                    <th>Session Date</th>
-                    <th>Course</th>
-                    <th>Topic</th>
-                    <th className="text-center">Status</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attendanceRep.recentSessions.slice(0, 3).map((s) => (
-                    <tr key={s.id}>
-                      <td className="text-xs font-medium text-navy">{s.sessionDate}</td>
-                      <td className="text-xs text-muted">{s.courseName}</td>
-                      <td className="text-xs text-muted">{s.topic || '—'}</td>
-                      <td className="text-center">
-                        <StatusBadge status={s.status} />
-                      </td>
-                      <td className="text-right">
-                        <Link href={`/attendance/${s.id}`} className="text-xs text-accent hover:underline">
-                          Manage
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      {!isAdmin && !isRep && attendanceStudent ? (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-navy">Attendance Record</h2>
-            <Link href="/attendance" className="text-sm text-accent hover:underline">
-              View full history
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatTile
-              label="Classes held"
-              value={attendanceStudent.stats.totalFinalizedSessions}
-              href="/attendance"
-            />
-            <StatTile
-              label="Attended"
-              value={attendanceStudent.stats.presentCount}
-              href="/attendance"
-            />
-            <StatTile
-              label="Missed"
-              value={attendanceStudent.stats.absentCount}
-              href="/attendance"
-            />
-            <StatTile
-              label="Attendance rate"
-              value={
-                attendanceStudent.stats.totalFinalizedSessions > 0
-                  ? `${attendanceStudent.stats.attendancePercentage}%`
-                  : '—'
-              }
-              hint={
-                attendanceStudent.stats.lateCount > 0
-                  ? `${attendanceStudent.stats.lateCount} late`
-                  : undefined
-              }
-              href="/attendance"
-            />
-          </div>
-
-          {attendanceStudent.history.length > 0 ? (
-            <div className="cv-card overflow-x-auto">
-              <table className="cv-table w-full">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Course</th>
-                    <th>Topic</th>
-                    <th className="text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attendanceStudent.history.slice(0, 3).map((h) => (
-                    <tr key={h.id}>
-                      <td className="text-xs font-medium text-navy">{h.sessionDate}</td>
-                      <td className="text-xs text-muted">{h.courseName}</td>
-                      <td className="text-xs text-muted">{h.topic || '—'}</td>
-                      <td className="text-right">
-                        <StatusBadge status={h.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      {isAdmin && attendanceAdmin ? (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-navy">Attendance Overview</h2>
-            <Link href="/attendance" className="text-sm text-accent hover:underline">
-              View across courses
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatTile
-              label="Total sessions"
-              value={attendanceAdmin.totalSessions}
-              href="/attendance"
-            />
-            <StatTile
-              label="Finalized"
-              value={attendanceAdmin.finalizedSessions}
-              href="/attendance"
-            />
-            <StatTile
-              label="Draft sessions"
-              value={attendanceAdmin.draftSessions}
-              href="/attendance"
-            />
-            <StatTile
-              label="Overall attendance"
-              value={
-                attendanceAdmin.finalizedSessions > 0
-                  ? `${attendanceAdmin.overallAttendanceRate}%`
-                  : '—'
-              }
-              href="/attendance"
-            />
-          </div>
-        </section>
-      ) : null}
-
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Assignment notices</h2>
-          <Link href="/assignments" className="text-sm text-accent hover:underline">
-            View all
+          <Link
+            href={isAdmin || isRep ? '/upload' : '/assignments'}
+            className="mt-6 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#14233f] transition hover:bg-blue-50"
+          >
+            {isAdmin || isRep ? 'Upload course material' : 'View upcoming assignments'}
+            <ArrowUpRight size={16} />
           </Link>
         </div>
-        {notices.length === 0 ? (
-          <EmptyState
-            title="No assignments yet"
-            description="No assignments have been assigned to your courses yet."
-          />
-        ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {notices.map((assignment) => (
-              <li key={assignment.id}>
-                <Link
-                  href={`/assignments/${assignment.id}`}
-                  className="cv-card flex h-full flex-col gap-1 p-4 transition-colors hover:bg-surface"
-                >
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                    {assignment.courseName}
-                  </span>
-                  <span className="font-medium text-navy">{assignment.title}</span>
-                  <span className="text-xs text-faint">
-                    Due {formatDate(assignment.dueOn)}
-                    {assignment.attachmentCount > 0
-                      ? ` · ${assignment.attachmentCount} attachment${
-                          assignment.attachmentCount === 1 ? '' : 's'
-                        }`
-                      : ''}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div aria-hidden="true" className="absolute -right-12 -top-20 h-72 w-72 rounded-full border border-white/10" />
+        <div aria-hidden="true" className="absolute -right-2 -top-10 h-52 w-52 rounded-full border border-white/10" />
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-6">
-          {isAdmin || isRep ? (
-            <section>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Your submissions</h2>
-                <Link href="/submissions" className="text-sm text-accent hover:underline">
-                  View all
-                </Link>
-              </div>
-              {submissions.length === 0 ? (
-                <EmptyState
-                  title="You have not uploaded anything yet"
-                  description="Upload slides for a course you represent and they will appear here."
-                />
-              ) : (
-                <div className="cv-card overflow-x-auto">
-                  <table className="cv-table">
-                    <thead>
-                      <tr>
-                        <th>Title</th>
-                        <th>Course</th>
-                        <th>Uploaded</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {submissions.slice(0, 6).map((material) => (
-                        <tr key={material.id}>
-                          <td data-label="Title">
-                            <Link
-                              href={`/materials/${material.id}`}
-                              className="font-medium text-navy hover:text-accent hover:underline"
-                            >
-                              {material.title}
-                            </Link>
-                          </td>
-                          <td data-label="Course" className="text-muted">
-                            {material.courseName}
-                          </td>
-                          <td data-label="Uploaded" className="whitespace-nowrap text-muted">
-                            {formatDate(material.createdAt)}
-                          </td>
-                          <td data-label="Status" className="whitespace-nowrap">
-                            <StatusBadge status={material.status} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {pending > 0 ? (
-                <p className="mt-2 text-xs text-faint">
-                  {pending} submission{pending === 1 ? '' : 's'} waiting for an administrator.
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">
-                {isAdmin || isRep ? 'Recently viewed' : 'Latest material'}
-              </h2>
-              <Link href="/materials" className="text-sm text-accent hover:underline">
-                Browse all
-              </Link>
-            </div>
-            {(isAdmin || isRep ? recent : latest.items).length === 0 ? (
-              <EmptyState
-                title="Nothing here yet"
-                description={
-                  isAdmin || isRep
-                    ? 'Material you open will appear here.'
-                    : 'Nothing has been shared yet. Check back soon.'
-                }
+      <DashboardSection
+        title="Overview"
+        description={isAdmin ? 'Current platform totals from ClassVault records.' : 'A snapshot of the academic activity available to you.'}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {isAdmin && adminStats ? (
+            <>
+              <DashboardMetric label="Student accounts" value={adminStats.students} hint="All student profiles" href="/admin/students" icon={<Users size={19} />} />
+              <DashboardMetric label="Active courses" value={adminStats.activeCourses} href="/admin/courses" icon={<GraduationCap size={19} />} tone="violet" />
+              <DashboardMetric label="Approved materials" value={adminStats.approvedMaterials} href="/admin/materials" icon={<FileCheck2 size={19} />} tone="green" />
+              <DashboardMetric label="Pending submissions" value={adminStats.pendingMaterials} hint="Awaiting review" href="/admin/uploads" icon={<FileClock size={19} />} tone="amber" />
+              <DashboardMetric label="Pending registrations" value={adminStats.pendingRegistrations} href="/admin/registrations" icon={<Users size={19} />} tone="cyan" />
+              <DashboardMetric label="Active assignments" value={activeAssignments} href="/assignments" icon={<ClipboardList size={19} />} tone="violet" />
+              <DashboardMetric label="Overall attendance" value={dashboard.attendance.rate === null ? '—' : `${dashboard.attendance.rate}%`} hint="Finalized sessions in active courses" href="/attendance/analytics" icon={<CalendarCheck size={19} />} tone="green" />
+              <DashboardMetric label="Open requests" value={adminStats.openRequests} href="/admin/requests" icon={<FileClock size={19} />} tone="amber" />
+            </>
+          ) : isRep ? (
+            <>
+              <DashboardMetric label="Assigned courses" value={dashboard.courses.length} href="/courses" icon={<GraduationCap size={19} />} tone="violet" />
+              <DashboardMetric label="Course enrollments" value={courseEnrollments} hint="May include a student in multiple courses" href="/attendance" icon={<Users size={19} />} />
+              <DashboardMetric label="Course materials" value={approvedMaterials} href="/materials" icon={<BookOpen size={19} />} tone="green" />
+              <DashboardMetric label="Upcoming assignments" value={activeAssignments} href="/assignments" icon={<ClipboardList size={19} />} tone="violet" />
+              <DashboardMetric label="Attendance rate" value={dashboard.attendance.rate === null ? '—' : `${dashboard.attendance.rate}%`} hint="Finalized sessions only" href="/attendance/analytics" icon={<CalendarCheck size={19} />} tone="green" />
+              <DashboardMetric label="Pending uploads" value={pendingMaterials} href="/submissions" icon={<FileClock size={19} />} tone="amber" />
+            </>
+          ) : (
+            <>
+              <DashboardMetric label="My courses" value={dashboard.courses.length} href="/courses" icon={<GraduationCap size={19} />} tone="violet" />
+              <DashboardMetric label="Available materials" value={approvedMaterials} href="/materials" icon={<BookOpen size={19} />} tone="green" />
+              <DashboardMetric label="Upcoming assignments" value={activeAssignments} href="/assignments" icon={<ClipboardList size={19} />} tone="violet" />
+              <DashboardMetric
+                label="Attendance rate"
+                value={studentAttendance?.stats.attendancePercentage === null || !studentAttendance
+                  ? '—'
+                  : `${studentAttendance.stats.attendancePercentage}%`}
+                hint="Finalized sessions only"
+                href="/attendance"
+                icon={<CalendarCheck size={19} />}
+                tone="green"
               />
-            ) : (
-              <MaterialList materials={isAdmin || isRep ? recent : latest.items} />
-            )}
-          </section>
+              <DashboardMetric label="Bookmarked materials" value={bookmarks.total} href="/bookmarks" icon={<Bookmark size={19} />} tone="cyan" />
+              <DashboardMetric label="Open requests" value={requests.total} href="/requests" icon={<FileClock size={19} />} tone="amber" />
+            </>
+          )}
         </div>
+      </DashboardSection>
 
-        <aside className="min-w-0 space-y-4">
-          {engagement ? (
-            <section className="cv-card p-4">
-              <h2 className="text-sm font-semibold">Students in your courses</h2>
-              {engagement.courseCount === 0 ? (
-                <p className="mt-1 text-xs text-faint">
-                  You are not assigned to a course yet, so there is nothing to measure.
-                </p>
-              ) : (
-                <>
-                  <p className="mt-1 text-xs text-faint">
-                    Registered students who have read, bookmarked or downloaded material in the{' '}
-                    {engagement.courseCount} course
-                    {engagement.courseCount === 1 ? '' : 's'} you represent.
-                  </p>
-                  <div className="mt-4">
-                    <DonutChart
-                      size={128}
-                      thickness={14}
-                      ariaLabel={`${engagement.engagedStudents} of ${engagement.totalStudents} registered students have engaged with your courses.`}
-                      centerValue={engagement.engagedStudents}
-                      centerLabel="engaged"
-                      slices={[
-                        {
-                          label: 'Engaged',
-                          value: engagement.engagedStudents,
-                          color: 'var(--color-accent)',
-                        },
-                        {
-                          label: 'Not yet engaged',
-                          value: Math.max(
-                            engagement.totalStudents - engagement.engagedStudents,
-                            0,
-                          ),
-                          color: 'var(--color-line-strong)',
-                        },
-                      ]}
-                    />
-                  </div>
-                </>
-              )}
-            </section>
-          ) : null}
+      <DashboardSection
+        title="Academic activity"
+        description="Weekly activity from records visible to your account."
+        action={
+          <form method="get" className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-white p-2">
+            <label className="text-xs text-muted">
+              Date range
+              <select name="days" defaultValue={String(days)} className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="180">180 days</option>
+              </select>
+            </label>
+            <label className="text-xs text-muted">
+              Academic year
+              <select name="academicYear" defaultValue={academicYear ?? ''} className="ml-2 max-w-36 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
+                <option value="">All years</option>
+                {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-muted">
+              Semester
+              <select name="semester" defaultValue={semester ? String(semester) : ''} className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
+                <option value="">All</option>
+                {semesterOptions.map((item) => <option key={item} value={item}>{semesterLabel(item)}</option>)}
+              </select>
+            </label>
+            <button type="submit" className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800">
+              Apply
+            </button>
+          </form>
+        }
+      >
+        <DashboardTrendChart points={dashboard.trends} includeRegistrations={isAdmin} />
+      </DashboardSection>
 
-          <section className="cv-card p-4">
-            <h2 className="text-sm font-semibold">At a glance</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <dt className="text-muted">Bookmarked</dt>
-                <dd className="font-medium tabular-nums">{bookmarks.total}</dd>
-              </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-muted">Requests</dt>
-                <dd className="font-medium tabular-nums">{requests.total}</dd>
-              </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-muted">Courses</dt>
-                <dd className="font-medium tabular-nums">{courses.length}</dd>
-              </div>
-            </dl>
-          </section>
+      <DashboardSection
+        title={isAdmin ? 'Platform attendance' : isRep ? 'Course attendance' : 'My attendance'}
+        description="Present, late and absent records from finalized sessions only."
+        action={
+          <Link href={actor.role === 'student' ? '/attendance' : '/attendance/analytics'} className="text-sm font-medium text-blue-700 hover:underline">
+            View details <ArrowUpRight size={14} className="inline" />
+          </Link>
+        }
+      >
+        <AttendanceOverview
+          attendance={actor.role === 'student' && studentAttendance
+            ? {
+              present: studentAttendance.stats.presentCount,
+              absent: studentAttendance.stats.absentCount,
+              late: studentAttendance.stats.lateCount,
+              rate: studentAttendance.stats.attendancePercentage,
+            }
+            : dashboard.attendance}
+          courses={dashboard.courses}
+          href={actor.role === 'student' ? '/attendance' : '/attendance/analytics'}
+        />
+      </DashboardSection>
 
-          {requests.items.length > 0 ? (
-            <section className="cv-card p-4">
-              <h2 className="text-sm font-semibold">Recent requests</h2>
-              <ul className="mt-3 space-y-2.5">
-                {requests.items.slice(0, 5).map((request) => (
-                  <li key={request.id} className="text-sm">
-                    <p className="font-medium text-navy">{request.title}</p>
-                    <p className="text-xs text-faint">
-                      {request.courseName ?? 'General'} · {semesterLabel(request.semester)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-              <Link href="/requests" className="mt-3 inline-block text-sm text-accent hover:underline">
-                View all requests
-              </Link>
-            </section>
-          ) : null}
-        </aside>
+      {storage ? (
+        <DashboardSection
+          title="Storage analytics"
+          description={isAdmin
+            ? 'Measured object metadata for the configured ClassVault storage bucket.'
+            : 'Measured files linked to the courses assigned to you.'}
+        >
+          <DashboardStorageCard storage={storage} />
+        </DashboardSection>
+      ) : null}
+
+      <DashboardSection title="Quick actions" description="Jump directly to the tools you use most.">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {quickActions.map((action) => <QuickAction key={action.href} {...action} />)}
+        </div>
+      </DashboardSection>
+
+      <DashboardSection
+        title={isAdmin ? 'Active courses' : isRep ? 'Your courses' : 'My courses'}
+        description="Course information and activity are limited to the academic period selected above."
+        action={<Link href="/courses" className="text-sm font-medium text-blue-700 hover:underline">Browse courses</Link>}
+      >
+        <DashboardCourses courses={dashboard.courses} />
+      </DashboardSection>
+
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+        <DashboardSection
+          title="Recent activity"
+          description={isAdmin ? 'Recent administrative events from the audit log.' : 'Recent materials, assignments and attendance in your course scope.'}
+          action={isAdmin
+            ? <Link href="/admin/audit-logs" className="text-sm font-medium text-blue-700 hover:underline">Activity log</Link>
+            : undefined}
+        >
+          <DashboardActivityList activity={activity} />
+        </DashboardSection>
+
+        <DashboardSection
+          title={isAdmin || isRep ? 'Recent uploads' : 'Recently shared'}
+          description="Learning materials you can access."
+          action={<Link href="/materials" className="text-sm font-medium text-blue-700 hover:underline">Browse all</Link>}
+        >
+          {scopedMaterials.length > 0
+            ? <MaterialList materials={scopedMaterials.slice(0, 5)} />
+            : <div className="rounded-xl border border-line bg-white p-5 text-sm text-muted">No materials are available in this course scope yet.</div>}
+        </DashboardSection>
       </div>
+
+      <DashboardSection
+        title={isAdmin || isRep ? 'Upcoming assignments' : 'Assignments due soon'}
+        description="Published assignments with upcoming due dates."
+        action={<Link href="/assignments" className="text-sm font-medium text-blue-700 hover:underline">View assignments</Link>}
+      >
+        {scopedAssignments.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {scopedAssignments.slice(0, 6).map((assignment) => (
+              <Link key={assignment.id} href={`/assignments/${assignment.id}`} className="rounded-xl border border-line bg-white p-4 shadow-sm transition hover:border-blue-200 hover:shadow-md">
+                <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{assignment.courseCode ?? assignment.courseName}</p>
+                <p className="mt-2 font-semibold text-navy">{assignment.title}</p>
+                <p className="mt-2 text-xs text-muted">{assignment.courseName}</p>
+                <p className="mt-3 text-xs text-faint">Due {formatDate(assignment.dueOn)}</p>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-line bg-white p-5 text-sm text-muted">No upcoming published assignments.</div>
+        )}
+      </DashboardSection>
     </div>
   );
 }

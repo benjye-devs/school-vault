@@ -13,7 +13,7 @@
  * name is kept in the database for display only and never used to build a
  * storage path.
  */
-import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '@/lib/env';
 
@@ -23,12 +23,20 @@ export interface SignedUpload {
 }
 
 export interface StoredObjectInfo {
-  size: number;
+  size: number | null;
+  contentType: string | null;
+}
+
+export interface StoredObjectMetadata {
+  bucket: string;
+  path: string;
+  size: number | null;
   contentType: string | null;
 }
 
 export interface StorageDriver {
   readonly name: 'supabase' | 'local';
+  readonly bucketName: string;
   put(objectPath: string, data: Buffer, contentType: string): Promise<void>;
   get(objectPath: string): Promise<Buffer>;
   /** Duplicate one stored object, without downloading it through the server. */
@@ -47,12 +55,15 @@ export interface StorageDriver {
   createSignedUploadUrl(objectPath: string): Promise<SignedUpload | null>;
   /** Size and content type of a stored object, or `null` when it is missing. */
   stat(objectPath: string): Promise<StoredObjectInfo | null>;
+  /** List object metadata only; never downloads object contents. */
+  listObjects(): Promise<StoredObjectMetadata[]>;
   /** Read the first bytes of an object, for signature checks. */
   readHead(objectPath: string, length: number): Promise<Buffer>;
 }
 
 class LocalStorageDriver implements StorageDriver {
   readonly name = 'local' as const;
+  readonly bucketName = 'local';
   private root: string;
 
   constructor(root: string) {
@@ -114,6 +125,43 @@ class LocalStorageDriver implements StorageDriver {
     }
   }
 
+  async listObjects(): Promise<StoredObjectMetadata[]> {
+    const objects: StoredObjectMetadata[] = [];
+    const walk = async (directory: string, prefix: string): Promise<void> => {
+      const entries = await readdir(directory, { withFileTypes: true });
+      await Promise.all(entries.map(async (entry) => {
+        const absolutePath = path.join(directory, entry.name);
+        const objectPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          await walk(absolutePath, objectPath);
+        } else if (entry.isFile()) {
+          const info = await stat(absolutePath);
+          objects.push({
+            bucket: this.bucketName,
+            path: objectPath,
+            size: info.size,
+            contentType: null,
+          });
+        }
+      }));
+    };
+
+    try {
+      await walk(this.root, '');
+    } catch (error) {
+      if (
+        error !== null
+        && typeof error === 'object'
+        && 'code' in error
+        && error.code === 'ENOENT'
+      ) {
+        return [];
+      }
+      throw error;
+    }
+    return objects;
+  }
+
   async readHead(objectPath: string, length: number): Promise<Buffer> {
     const handle = await open(this.resolve(objectPath), 'r');
     try {
@@ -128,6 +176,7 @@ class LocalStorageDriver implements StorageDriver {
 
 class SupabaseStorageDriver implements StorageDriver {
   readonly name = 'supabase' as const;
+  readonly bucketName: string;
   private client: import('@supabase/supabase-js').SupabaseClient;
   private bucket: string;
 
@@ -137,6 +186,7 @@ class SupabaseStorageDriver implements StorageDriver {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     this.bucket = bucket;
+    this.bucketName = bucket;
   }
 
   async put(objectPath: string, data: Buffer, contentType: string): Promise<void> {
@@ -194,7 +244,64 @@ class SupabaseStorageDriver implements StorageDriver {
   async stat(objectPath: string): Promise<StoredObjectInfo | null> {
     const { data, error } = await this.client.storage.from(this.bucket).info(objectPath);
     if (error || !data) return null;
-    return { size: data.size ?? 0, contentType: data.contentType ?? null };
+    const rawSize: unknown = data.size;
+    const parsedSize = typeof rawSize === 'number'
+      ? rawSize
+      : typeof rawSize === 'string'
+        ? Number(rawSize)
+        : NaN;
+    const size = Number.isSafeInteger(parsedSize) && parsedSize >= 0 ? parsedSize : null;
+    return { size, contentType: data.contentType ?? null };
+  }
+
+  async listObjects(): Promise<StoredObjectMetadata[]> {
+    const objects: StoredObjectMetadata[] = [];
+    const visited = new Set<string>();
+
+    const walk = async (prefix: string): Promise<void> => {
+      if (visited.has(prefix)) return;
+      visited.add(prefix);
+      let offset = 0;
+      const pageSize = 1000;
+
+      while (true) {
+        const { data, error } = await this.client.storage.from(this.bucket).list(prefix, {
+          limit: pageSize,
+          offset,
+          sortBy: { column: 'name', order: 'asc' },
+        });
+        if (error) throw new Error(`Storage metadata listing failed: ${error.message}`);
+        const entries = data ?? [];
+
+        for (const entry of entries) {
+          const objectPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+          if (entry.id === null) {
+            await walk(objectPath);
+            continue;
+          }
+          const rawSize = entry.metadata?.size;
+          const parsedSize = typeof rawSize === 'number'
+            ? rawSize
+            : typeof rawSize === 'string'
+              ? Number(rawSize)
+              : NaN;
+          objects.push({
+            bucket: this.bucketName,
+            path: objectPath,
+            size: Number.isSafeInteger(parsedSize) && parsedSize >= 0 ? parsedSize : null,
+            contentType: typeof entry.metadata?.mimetype === 'string'
+              ? entry.metadata.mimetype
+              : null,
+          });
+        }
+
+        if (entries.length < pageSize) break;
+        offset += pageSize;
+      }
+    };
+
+    await walk('');
+    return objects;
   }
 
   async readHead(objectPath: string, length: number): Promise<Buffer> {
