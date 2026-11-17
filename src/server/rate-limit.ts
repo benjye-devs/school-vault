@@ -82,7 +82,12 @@ export const RATE_LIMITS = {
    * the campus connection.
    */
   register: { limit: 300, windowSeconds: 60 * 60 },
-  resetRequest: { limit: 60, windowSeconds: 60 * 60 },
+  /**
+   * Self-service reset requests now send e-mail, so the old 60/hour allowance
+   * would let one badly behaved client flood a student's inbox. Still generous
+   * enough for a shared campus address.
+   */
+  resetRequest: { limit: 10, windowSeconds: 60 * 60 },
   resetRedeem: { limit: 60, windowSeconds: 60 * 60 },
   upload: { limit: 30, windowSeconds: 60 * 60 },
   request: { limit: 20, windowSeconds: 60 * 60 },

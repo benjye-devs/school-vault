@@ -81,6 +81,7 @@ describe('administrative flows', () => {
     const forgot = await forgotRoute(
       jsonRequest('http://localhost/api/auth/password/forgot', {
         indexNumber: 'CSC/2021/020',
+        mode: 'admin',
         reason: 'I changed phones and lost my password.',
       }),
     );
@@ -164,6 +165,7 @@ describe('administrative flows', () => {
     await forgotRoute(
       jsonRequest('http://localhost/api/auth/password/forgot', {
         indexNumber: 'CSC/2021/021',
+        mode: 'admin',
       }),
     );
 

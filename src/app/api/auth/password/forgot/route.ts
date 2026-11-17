@@ -1,10 +1,20 @@
 import { z } from 'zod';
-import { requestPasswordReset } from '@/server/services/auth';
+import {
+  ADMIN_PASSWORD_RESET_REQUEST_MESSAGE,
+  PASSWORD_RESET_REQUEST_MESSAGE,
+  requestEmailPasswordReset,
+  requestPasswordReset,
+} from '@/server/services/auth';
 import { clientIp, errorResponse, json, parseBody } from '@/server/http';
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit';
 
 const schema = z.object({
-  indexNumber: z.string().min(1, 'Enter your index number.'),
+  // Deliberately no e-mail field: the address is only ever read from the
+  // account matched by this index number.
+  indexNumber: z.string().trim().min(1, 'Enter your index number.').max(64),
+  // The sign-in form always uses the e-mailed link. `admin` is retained for the
+  // existing administrator-assisted workflow and its integrations.
+  mode: z.enum(['email', 'admin']).default('email'),
   reason: z.string().max(500).optional().nullable(),
 });
 
@@ -24,13 +34,20 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const body = await parseBody(request, schema);
-    await requestPasswordReset(body.indexNumber, body.reason ?? null, ip);
+    if (body.mode === 'admin') {
+      await requestPasswordReset(body.indexNumber, body.reason ?? null, ip);
+    } else {
+      await requestEmailPasswordReset(body.indexNumber, ip);
+    }
 
-    // The same answer is returned whether or not the account exists.
+    // The same answer is returned whether or not the account exists, and even
+    // if the mail provider is unavailable.
     return json({
       ok: true,
       message:
-        'If that index number has an account, a password reset request has been sent to your administrator.',
+        body.mode === 'admin'
+          ? ADMIN_PASSWORD_RESET_REQUEST_MESSAGE
+          : PASSWORD_RESET_REQUEST_MESSAGE,
     });
   } catch (error) {
     return errorResponse(error);

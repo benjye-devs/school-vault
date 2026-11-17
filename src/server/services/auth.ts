@@ -11,7 +11,16 @@ import { withActor, withOwner } from '@/server/db/client';
 import { toBoolean, toIsoOrNull } from '@/server/db/values';
 import { badRequest, unauthorized } from '@/server/errors';
 import { hashPassword, normaliseIndexNumber, validatePasswordStrength, verifyPassword } from '@/server/auth/password';
-import { createSession, destroyAllSessions } from '@/server/auth/session';
+import {
+  createSession,
+  destroyAllSessions,
+  generateSessionToken,
+  hashToken,
+} from '@/server/auth/session';
+import {
+  PASSWORD_RESET_TTL_MINUTES,
+  sendPasswordResetEmail,
+} from '@/server/email/password-reset';
 
 export const INDEX_NUMBER_PATTERN = /^[A-Z0-9][A-Z0-9/-]{1,31}$/;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -385,11 +394,93 @@ export async function requestPasswordReset(
   );
 }
 
+/** Legacy admin-assisted requests keep their original, equally generic answer. */
+export const ADMIN_PASSWORD_RESET_REQUEST_MESSAGE =
+  'If that index number has an account, a password reset request has been sent to your administrator.';
+
+/** Identical answer for every index number, valid or not. */
+export const PASSWORD_RESET_REQUEST_MESSAGE =
+  `If that index number has an account, we've emailed a one-time reset link ` +
+  `to the address registered to it. It expires in ${PASSWORD_RESET_TTL_MINUTES} minutes.`;
+
+/**
+ * Issue and e-mail a self-service reset link.
+ *
+ * The database function looks the account up by index number and returns the
+ * registered address only when one exists. Nothing here distinguishes an
+ * unknown index number from a failed delivery, so callers always answer with
+ * the same generic success message.
+ */
+export async function requestEmailPasswordReset(
+  indexNumber: string,
+  ip?: string | null,
+): Promise<{ delivered: boolean }> {
+  const normalised = normaliseIndexNumber(indexNumber ?? '');
+  if (!normalised) return { delivered: false };
+
+  const token = generateSessionToken();
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60_000);
+
+  const rows = await withActor(
+    null,
+    async (tx) => {
+      const result = await tx.query<{ request_id: string; email: string }>(
+        `SELECT request_id, email
+           FROM public.create_email_password_reset($1, $2, $3, $4)`,
+        [normalised, hashToken(token), expiresAt.toISOString(), ip ?? null],
+      );
+      return result.rows;
+    },
+    { allowAuth: true },
+  );
+
+  const target = rows[0];
+  if (!target?.email) return { delivered: false };
+
+  try {
+    await sendPasswordResetEmail({ to: target.email, token, expiresAt });
+    return { delivered: true };
+  } catch (error) {
+    // Never let a mail failure reveal that the index number was recognised.
+    console.error('[classvault] password reset e-mail could not be sent:', error);
+    try {
+      await withActor(
+        null,
+        async (tx) => {
+          await tx.query('SELECT public.revoke_email_password_reset($1)', [target.request_id]);
+        },
+        { allowAuth: true },
+      );
+    } catch (revokeError) {
+      console.error('[classvault] could not revoke undelivered reset token:', revokeError);
+    }
+    return { delivered: false };
+  }
+}
+
+/** Non-consuming check used by the reset page before it shows the form. */
+export async function isPasswordResetTokenValid(token: string): Promise<boolean> {
+  if (typeof token !== 'string' || token.length < 10 || token.length > 512) return false;
+
+  const rows = await withActor(
+    null,
+    async (tx) => {
+      const result = await tx.query<{ valid: boolean }>(
+        'SELECT public.inspect_email_password_reset($1) AS valid',
+        [hashToken(token)],
+      );
+      return result.rows;
+    },
+    { allowAuth: true },
+  );
+
+  return rows[0]?.valid === true;
+}
+
 export async function redeemPasswordReset(token: string, newPassword: string): Promise<void> {
   const strength = validatePasswordStrength(newPassword);
   if (strength) throw badRequest(strength);
 
-  const { hashToken } = await import('@/server/auth/session');
   const passwordHash = await hashPassword(newPassword);
 
   try {
@@ -422,7 +513,6 @@ export async function issueResetToken(
     throw unauthorized('Only an administrator can issue a reset token.');
   }
 
-  const { generateSessionToken, hashToken } = await import('@/server/auth/session');
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
 

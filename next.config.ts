@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The reset token lives in this URL. Never let a proxy or browser
+        // cache the page that displays it.
+        source: '/reset-password',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      {
         // The worker is fetched on every visit so an update is picked up as
         // soon as it is deployed. The scope must allow it to control the app.
         source: '/sw.js',

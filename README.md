@@ -209,12 +209,25 @@ SUPABASE_URL=https://PROJECT.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=service-role-key
 SUPABASE_STORAGE_BUCKET=materials
 APP_URL=https://your-domain.example
+RESEND_API_KEY=re_your_api_key
+PASSWORD_RESET_FROM=ClassVault <no-reply@your-domain.example>
+PASSWORD_RESET_REPLY_TO=support@your-domain.example
 ```
 
 `DATABASE_URL` is the Postgres connection used by attendance and all other application
 data. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configure private file storage; they
 do not connect the application to the Supabase database. In production, the app now fails
 clearly if `DATABASE_URL` is missing instead of silently using local PGlite.
+
+Password recovery uses [Resend](https://resend.com) as its transactional e-mail provider.
+Create an API key, verify the sending domain, and set `RESEND_API_KEY` plus
+`PASSWORD_RESET_FROM` in production; `PASSWORD_RESET_REPLY_TO` is optional. The reset link
+is built from `APP_URL`, so it must be the public origin. No e-mail library is added — the
+provider is called with `fetch`. If the provider is not configured, requests still receive
+the identical generic success response, and no reset token is left active. The earlier
+administrator-assisted workflow is preserved: clients that post `mode: 'admin'` (and an
+optional `reason`) to `/api/auth/password/forgot` still create a pending request for the
+admin console instead of sending e-mail.
 
 ### 5. Provision the first administrator
 
@@ -258,7 +271,10 @@ Notes:
 - Node.js 20 is required.
 - The app is fully dynamic (it reads the session cookie), so there is nothing to
   pre-render beyond the marketing-free shell.
-- Set `APP_URL` to the production origin so generated reset links are correct.
+- Set `APP_URL` to the production origin so generated reset links are correct, and set the
+  Resend variables above so self-service password-reset e-mails can be delivered.
+- Apply `supabase/migrations/0016_email_password_reset.sql` before deploying the code that
+  calls it (`npm run db:migrate`).
 
 ---
 

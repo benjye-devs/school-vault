@@ -117,6 +117,22 @@ export const env = {
     return str('APP_URL') ?? 'http://localhost:3000';
   },
 
+  /**
+   * Resend is the transactional e-mail provider used for password recovery.
+   * The key is server-only and must never be exposed to the browser.
+   */
+  get resendApiKey(): string | undefined {
+    return str('RESEND_API_KEY');
+  },
+  /** Verified sender, e.g. `ClassVault <no-reply@your-domain.example>`. */
+  get passwordResetFrom(): string | undefined {
+    return str('PASSWORD_RESET_FROM');
+  },
+  /** Optional reply-to address for students who reply to the reset e-mail. */
+  get passwordResetReplyTo(): string | undefined {
+    return str('PASSWORD_RESET_REPLY_TO');
+  },
+
   /** Allow the development seed script to populate example courses. */
   get allowSeedData(): boolean {
     return !isProduction || bool('ALLOW_SEED_DATA', false);

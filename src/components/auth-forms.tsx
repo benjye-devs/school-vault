@@ -31,11 +31,13 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState<string | null>(
-    params.get('registered') === 'approved'
-      ? 'Account created. Your index number was already approved, so you can sign in right away.'
-      : params.get('registered')
-        ? 'Account created. You can sign in, but an administrator must approve it before you can use the library.'
-        : null,
+    params.get('reset') === 'success'
+      ? 'Your password has been reset. Sign in with your new password.'
+      : params.get('registered') === 'approved'
+        ? 'Account created. Your index number was already approved, so you can sign in right away.'
+        : params.get('registered')
+          ? 'Account created. You can sign in, but an administrator must approve it before you can use the library.'
+          : null,
   );
   const [busy, setBusy] = useState(false);
 
@@ -70,7 +72,13 @@ export function LoginForm() {
       </p>
 
       <div className="mt-5 space-y-4">
-        {error ? <Message tone={params.get('registered') ? 'success' : 'error'}>{error}</Message> : null}
+        {error ? (
+          <Message
+            tone={params.get('registered') || params.get('reset') === 'success' ? 'success' : 'error'}
+          >
+            {error}
+          </Message>
+        ) : null}
 
         <div>
           <label className="cv-label" htmlFor="indexNumber">
@@ -105,7 +113,7 @@ export function LoginForm() {
 
       <div className="mt-5 flex flex-col gap-1 border-t border-line pt-4 text-sm">
         <a href="/forgot-password" className="text-accent hover:underline">
-          Forgotten your password?
+          Forgot password?
         </a>
         <a href="/register" className="text-accent hover:underline">
           Create an account
@@ -281,9 +289,8 @@ export function ForgotPasswordForm() {
     setMessage(null);
 
     const form = new FormData(event.currentTarget);
-    const result = await apiPost('/api/auth/password/forgot', {
+    const result = await apiPost<{ message?: string }>('/api/auth/password/forgot', {
       indexNumber: String(form.get('indexNumber') ?? ''),
-      reason: String(form.get('reason') ?? '') || null,
     });
 
     setBusy(false);
@@ -294,16 +301,17 @@ export function ForgotPasswordForm() {
     }
 
     setMessage(
-      'If that index number has an account, a password reset request has been sent to your administrator.',
+      result.data?.message ??
+        "If that index number has an account, we've emailed a one-time reset link.",
     );
   }
 
   return (
     <form onSubmit={onSubmit} className="cv-card p-6">
-      <h1 className="text-xl">Reset your password</h1>
+      <h1 className="text-xl">Forgot your password?</h1>
       <p className="mt-1 text-sm text-muted">
-        Password recovery is assisted by an administrator. Tell us your index number and a
-        representative will issue you a one-time reset link.
+        Enter your student index number. If it matches an account, we&apos;ll email a one-time
+        reset link to the address registered to it.
       </p>
 
       <div className="mt-5 space-y-4">
@@ -319,20 +327,18 @@ export function ForgotPasswordForm() {
             name="indexNumber"
             className="cv-input"
             placeholder="e.g. 12345678"
+            autoComplete="username"
+            maxLength={64}
             required
             autoFocus
           />
-        </div>
-
-        <div>
-          <label className="cv-label" htmlFor="reason">
-            Why do you need a reset? <span className="font-normal text-faint">(optional)</span>
-          </label>
-          <textarea id="reason" name="reason" rows={3} className="cv-input resize-y" />
+          <p className="mt-1 text-xs text-faint">
+            You don&apos;t need to enter your email address — we use the one on your account.
+          </p>
         </div>
 
         <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Sending…' : 'Request a reset'}
+          {busy ? 'Sending…' : 'Email me a reset link'}
         </button>
       </div>
 
@@ -368,7 +374,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       return;
     }
 
-    router.push('/login');
+    router.push('/login?reset=success');
     router.refresh();
   }
 
@@ -376,7 +382,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Choose a new password</h1>
       <p className="mt-1 text-sm text-muted">
-        This link can be used once. All of your other sessions will be signed out.
+        This link can be used once and expires after 30 minutes. All of your other sessions will be
+        signed out.
       </p>
 
       <div className="mt-5 space-y-4">
@@ -392,9 +399,12 @@ export function ResetPasswordForm({ token }: { token: string }) {
             autoComplete="new-password"
             autoFocus
           />
-          <p className="mt-1 text-xs text-faint">
-            At least 6 characters, including a letter and a number.
-          </p>
+          <ul className="mt-2 space-y-1 text-xs text-faint">
+            <li>• At least 6 characters</li>
+            <li>• At least one letter</li>
+            <li>• At least one number</li>
+            <li>• No more than 200 characters</li>
+          </ul>
         </div>
 
         <div>
