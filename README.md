@@ -209,8 +209,8 @@ SUPABASE_URL=https://PROJECT.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=service-role-key
 SUPABASE_STORAGE_BUCKET=materials
 APP_URL=https://your-domain.example
-RESEND_API_KEY=re_your_api_key
-PASSWORD_RESET_FROM=ClassVault <no-reply@your-domain.example>
+BREVO_API_KEY=your_brevo_api_key
+PASSWORD_RESET_FROM=no-reply@your-domain.example
 PASSWORD_RESET_REPLY_TO=support@your-domain.example
 ```
 
@@ -219,15 +219,18 @@ data. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configure private file stor
 do not connect the application to the Supabase database. In production, the app now fails
 clearly if `DATABASE_URL` is missing instead of silently using local PGlite.
 
-Password recovery uses [Resend](https://resend.com) as its transactional e-mail provider.
-Create an API key, verify the sending domain, and set `RESEND_API_KEY` plus
-`PASSWORD_RESET_FROM` in production; `PASSWORD_RESET_REPLY_TO` is optional. The reset link
-is built from `APP_URL`, so it must be the public origin. No e-mail library is added — the
-provider is called with `fetch`. If the provider is not configured, requests still receive
-the identical generic success response, and no reset token is left active. The earlier
-administrator-assisted workflow is preserved: clients that post `mode: 'admin'` (and an
-optional `reason`) to `/api/auth/password/forgot` still create a pending request for the
-admin console instead of sending e-mail.
+Password recovery uses [Brevo](https://www.brevo.com) transactional e-mail through its
+official `POST https://api.brevo.com/v3/smtp/email` REST endpoint. Create an API key with
+transactional e-mail permission, verify the sender address or authenticate its sending
+domain, and set `BREVO_API_KEY` plus `PASSWORD_RESET_FROM` in production. Configure
+`PASSWORD_RESET_FROM` as the bare verified address; the legacy `Name <address>` form is also
+accepted. `PASSWORD_RESET_REPLY_TO` is optional. The reset link is built from `APP_URL`, so
+it must be the public origin. No e-mail library is added — the provider is called with
+`fetch`. If the provider is not configured, requests still receive the identical generic
+success response, and no reset token is left active. The earlier administrator-assisted
+workflow is preserved: clients that post `mode: 'admin'` (and an optional `reason`) to
+`/api/auth/password/forgot` still create a pending request for the admin console instead of
+sending e-mail.
 
 ### 5. Provision the first administrator
 

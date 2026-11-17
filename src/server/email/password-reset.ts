@@ -1,7 +1,7 @@
 /**
  * Transactional password-reset e-mail.
  *
- * Resend is used through its REST API with a plain `fetch` call, so no mail
+ * Brevo is used through its REST API with a plain `fetch` call, so no mail
  * SDK is needed. Only the server can reach this module; it never receives a
  * user-supplied address — the auth service passes the registered one.
  */
@@ -9,7 +9,8 @@ import { env } from '@/lib/env';
 
 export const PASSWORD_RESET_TTL_MINUTES = 30;
 
-const RESEND_ENDPOINT = 'https://api.resend.com/emails';
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const DEFAULT_SENDER_NAME = 'ClassVault';
 
 export class EmailNotConfiguredError extends Error {
   constructor() {
@@ -39,6 +40,29 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+interface ParsedAddress {
+  email: string;
+  name?: string;
+}
+
+/**
+ * Accept both `name <address>` and a bare address. Brevo needs the two parts
+ * separately, while the documented configuration is deliberately just the
+ * verified sender address.
+ */
+function parseAddress(value: string, fallbackName?: string): ParsedAddress {
+  const trimmed = value.trim();
+  const angle = trimmed.match(/^(.*?)\s*<([^<>]+)>$/);
+  const email = (angle ? angle[2] : trimmed).trim();
+  const displayName = (angle ? angle[1] : '').trim().replace(/^["']|["']$/g, '');
+  const name = displayName || fallbackName;
+
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    throw new EmailNotConfiguredError();
+  }
+  return name ? { email, name } : { email };
 }
 
 export function buildPasswordResetLink(token: string): string {
@@ -135,29 +159,31 @@ export function renderPasswordResetEmail({
 
 /** Send the reset e-mail. Throws on configuration or provider failures. */
 export async function sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void> {
-  const apiKey = env.resendApiKey;
-  const from = env.passwordResetFrom;
-  if (!apiKey || !from) throw new EmailNotConfiguredError();
+  const apiKey = env.brevoApiKey;
+  const configuredFrom = env.passwordResetFrom;
+  if (!apiKey || !configuredFrom) throw new EmailNotConfiguredError();
 
+  const sender = parseAddress(configuredFrom, DEFAULT_SENDER_NAME);
   const link = buildPasswordResetLink(input.token);
   const message = renderPasswordResetEmail({ link, expiresAt: input.expiresAt });
 
   const payload: Record<string, unknown> = {
-    from,
-    to: [input.to],
+    sender,
+    to: [{ email: input.to }],
     subject: message.subject,
-    html: message.html,
-    text: message.text,
-    tags: [{ name: 'category', value: 'password_reset' }],
+    htmlContent: message.html,
+    textContent: message.text,
+    tags: ['password_reset'],
   };
   const replyTo = env.passwordResetReplyTo;
-  if (replyTo) payload.reply_to = replyTo;
+  if (replyTo) payload.replyTo = parseAddress(replyTo);
 
-  const response = await fetch(RESEND_ENDPOINT, {
+  const response = await fetch(BREVO_ENDPOINT, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      'api-key': apiKey,
       'Content-Type': 'application/json',
+      Accept: 'application/json',
     },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(10_000),

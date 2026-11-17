@@ -1,7 +1,7 @@
 /**
  * Self-service, e-mailed password recovery.
  *
- * Resend is stubbed at the `fetch` boundary, so these tests exercise the real
+ * Brevo is stubbed at the `fetch` boundary, so these tests exercise the real
  * route handlers, database functions, token hashing and mail body without
  * contacting a provider.
  */
@@ -27,9 +27,9 @@ import { GET as meRoute } from '@/app/api/auth/me/route';
 const OLD_PASSWORD = 'oldpassword9';
 const NEW_PASSWORD = 'brandnewpass9';
 const APP_URL = 'https://classvault.test';
-const SENDER = 'ClassVault <no-reply@classvault.test>';
-const API_KEY = 're_test_key';
-const RESEND_ENDPOINT = 'https://api.resend.com/emails';
+const SENDER = 'no-reply@classvault.test';
+const API_KEY = 'brevo_test_key';
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 
 interface ResetRow {
   id: string;
@@ -41,11 +41,13 @@ interface ResetRow {
 }
 
 interface SentEmail {
-  from: string;
-  to: string[];
+  sender: { email: string; name?: string };
+  to: { email: string }[];
   subject: string;
-  html: string;
-  text: string;
+  htmlContent: string;
+  textContent: string;
+  tags: string[];
+  replyTo?: { email: string; name?: string };
 }
 
 function jsonRequest(url: string, body: unknown): Request {
@@ -63,7 +65,7 @@ function sentEmail(callIndex: number): SentEmail {
 }
 
 function tokenFrom(email: SentEmail): string {
-  const match = email.text.match(/reset-password\?token=([A-Za-z0-9_-]+)/);
+  const match = email.textContent.match(/reset-password\?token=([A-Za-z0-9_-]+)/);
   if (!match) throw new Error('No reset token found in the e-mail.');
   return match[1];
 }
@@ -100,7 +102,7 @@ async function issueResetEmail(
 describe('e-mailed password recovery', () => {
   beforeAll(async () => {
     process.env.APP_URL = APP_URL;
-    process.env.RESEND_API_KEY = API_KEY;
+    process.env.BREVO_API_KEY = API_KEY;
     process.env.PASSWORD_RESET_FROM = SENDER;
     delete process.env.PASSWORD_RESET_REPLY_TO;
     await createTestDatabase();
@@ -110,8 +112,8 @@ describe('e-mailed password recovery', () => {
     await clearDatabase();
     signOut();
     fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ id: 'em_test' }), {
-        status: 200,
+      new Response(JSON.stringify({ messageId: 'brevo_test_message' }), {
+        status: 201,
         headers: { 'content-type': 'application/json' },
       }),
     );
@@ -142,25 +144,31 @@ describe('e-mailed password recovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(RESEND_ENDPOINT);
+    expect(url).toBe(BREVO_ENDPOINT);
     expect(init?.method).toBe('POST');
-    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${API_KEY}` });
+    expect(init?.headers).toMatchObject({
+      'api-key': API_KEY,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    });
 
     const message = sentEmail(0);
-    expect(message.to).toEqual([emailAddress]);
-    expect(message.from).toBe(SENDER);
+    expect(message.sender).toEqual({ email: SENDER, name: 'ClassVault' });
+    expect(message.to).toEqual([{ email: emailAddress }]);
     expect(message.subject).toMatch(/reset your classvault password/i);
+    expect(message.tags).toEqual(['password_reset']);
+    expect(message.replyTo).toBeUndefined();
 
     const token = tokenFrom(message);
     const expectedLink = `${APP_URL}/reset-password?token=${token}`;
-    expect(message.html).toContain(expectedLink);
-    expect(message.text).toContain(expectedLink);
-    expect(message.text).toContain('expires in 30 minutes');
-    expect(message.text).toContain('can only be used once');
-    expect(message.text).toMatch(/did not request/i);
+    expect(message.htmlContent).toContain(expectedLink);
+    expect(message.textContent).toContain(expectedLink);
+    expect(message.textContent).toContain('expires in 30 minutes');
+    expect(message.textContent).toContain('can only be used once');
+    expect(message.textContent).toMatch(/did not request/i);
 
     // No password, index number or personal name is disclosed in the e-mail.
-    for (const content of [message.html, message.text]) {
+    for (const content of [message.htmlContent, message.textContent]) {
       expect(content).not.toContain(OLD_PASSWORD);
       expect(content).not.toContain(indexNumber);
       expect(content).not.toContain('Reset Student');
@@ -195,7 +203,7 @@ describe('e-mailed password recovery', () => {
     expect(unknown.status).toBe(known.status);
     expect(await unknown.json()).toEqual(await known.json());
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(sentEmail(0).to).toEqual(['known@example.test']);
+    expect(sentEmail(0).to).toEqual([{ email: 'known@example.test' }]);
 
     const rows = await resetRows();
     expect(rows).toHaveLength(1);
