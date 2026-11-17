@@ -124,13 +124,44 @@ async function finalizeSession(
   courseId: string,
   sessionDate: string,
   statuses: Array<{ studentId: string; status: 'pending' | 'present' | 'absent' | 'late' }>,
+  options: { excludeStudents?: string[] } = {},
 ) {
   const session = await createAttendanceSession(actor, {
     courseId,
     sessionDate,
     startTime: '09:00',
   });
-  await updateAttendanceRecords(actor, session.id, statuses, true);
+
+  // A test can remove a student's seeded record entirely when it needs that
+  // student to have no attendance data at all (for example, to check that a
+  // null percentage is excluded from the low-attendance count).
+  if (options.excludeStudents?.length) {
+    await withOwner(async (tx) => {
+      await tx.query(
+        `DELETE FROM public.attendance_records
+          WHERE session_id = $1 AND student_id = ANY($2::uuid[])`,
+        [session.id, options.excludeStudents],
+      );
+    });
+  }
+
+  // Hardened sessions require every seeded record to be marked. Callers pass
+  // deliberately marked records; everyone else on the enrollment roster is
+  // marked absent so the session can be finalized.
+  const marked = new Map(statuses.map((item) => [item.studentId, item.status]));
+  const seeded = await withOwner(async (tx) => {
+    const result = await tx.query<{ student_id: string }>(
+      'SELECT student_id FROM public.attendance_records WHERE session_id = $1',
+      [session.id],
+    );
+    return result.rows;
+  });
+  const records = seeded.map((row) => ({
+    studentId: row.student_id,
+    status: marked.get(row.student_id) ?? 'absent' as const,
+  }));
+
+  await updateAttendanceRecords(actor, session.id, records, true);
   return session;
 }
 
@@ -148,11 +179,11 @@ describe('attendance analytics', () => {
     const data = await fixture();
     await finalizeSession(data.rep, data.courseA, '2026-11-10', [
       { studentId: data.studentBId, status: 'absent' },
-    ]);
+    ], { excludeStudents: [data.studentCId] });
     await finalizeSession(data.rep, data.courseA, '2026-11-12', [
       { studentId: data.studentAId, status: 'late' },
       { studentId: data.studentBId, status: 'present' },
-    ]);
+    ], { excludeStudents: [data.studentCId] });
     await createAttendanceSession(data.rep, {
       courseId: data.courseA,
       sessionDate: '2026-11-13',

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, Calendar, Check, Clock, Copy } from 'lucide-react';
 import type { Course } from '@/lib/types';
+import { announceAttendanceChange } from '@/lib/client';
 import { Notice } from '@/components/ui';
 
 interface CreateSessionFormProps {
@@ -76,6 +77,8 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to create attendance session.');
       }
+
+      announceAttendanceChange();
 
       if (data.session.checkInCode) {
         setGenerated({

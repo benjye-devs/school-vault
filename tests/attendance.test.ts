@@ -475,6 +475,11 @@ describe('Attendance Management System', () => {
   it('hides a session from a student who has no record in it', async () => {
     const f = await fixture();
 
+    // Manual sessions seed enrolled students, so put both students on this
+    // course before removing one of the seeded records below.
+    await enrollTestStudent(f.studentAId, f.courseB);
+    await enrollTestStudent(f.studentBId, f.courseB);
+
     await signIn('ADMIN/ATTENDANCE', PASSWORD);
     const createRes = await createSessionRoute(
       jsonRequest('http://localhost/api/attendance/sessions', {
@@ -653,7 +658,10 @@ describe('Attendance Management System', () => {
     const pendingRes = await updateRecordsRoute(
       jsonRequest(
         `http://localhost/api/attendance/sessions/${s2.id}/records`,
-        { records: [{ studentId: f.studentAId, status: 'pending' }] },
+        {
+          records: [{ studentId: f.studentAId, status: 'pending' }],
+          reason: 'Marking this record as unmarked after a data-entry error.',
+        },
       ),
       sessionParams(s2.id),
     );
@@ -665,9 +673,9 @@ describe('Attendance Management System', () => {
     );
     const studentData = await studentRes.json();
 
-    // The pending record is excluded, not treated as an absence:
-    // 1 present out of 1 marked finalized session = 100%.
-    expect(studentData.stats.totalFinalizedSessions).toBe(1);
+    // Both sessions are still finalized, but the pending record is excluded
+    // from the calculation: 1 present out of 1 marked record = 100%.
+    expect(studentData.stats.totalFinalizedSessions).toBe(2);
     expect(studentData.stats.presentCount).toBe(1);
     expect(studentData.stats.absentCount).toBe(0);
     expect(studentData.stats.attendancePercentage).toBe(100);

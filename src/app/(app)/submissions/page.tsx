@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { Upload } from 'lucide-react';
 import { requirePageUploader } from '@/server/auth/guards';
 import { listOwnSubmissions } from '@/server/services/materials';
-import { EmptyState, Notice, PageHeader, StatusBadge } from '@/components/ui';
-import { formatBytes, formatDate, semesterLabel } from '@/lib/format';
+import { Notice, PageHeader } from '@/components/ui';
+import { SubmissionBrowser } from '@/components/submission-browser';
 
 export const metadata: Metadata = { title: 'My submissions' };
 
@@ -29,70 +29,12 @@ export default async function SubmissionsPage() {
       />
 
       {materials.length === 0 ? (
-        <EmptyState
-          title="You have not uploaded anything yet"
-          description="Material you upload is reviewed by an administrator before students can see it."
-          action={
-            <Link href="/upload" className="cv-btn cv-btn-primary">
-              Upload your first material
-            </Link>
-          }
-        />
+        <Notice tone="info">
+          You have not uploaded anything yet. Material you upload is reviewed by an administrator
+          before students can see it.
+        </Notice>
       ) : (
-        <div className="cv-card overflow-x-auto">
-          <table className="cv-table">
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Course</th>
-                <th>Term</th>
-                <th>Size</th>
-                <th>Uploaded</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {materials.map((material) => (
-                <tr key={material.id}>
-                  <td data-label="Title">
-                    <Link
-                      href={`/materials/${material.id}`}
-                      className="font-medium text-navy hover:text-accent hover:underline"
-                    >
-                      {material.title}
-                    </Link>
-                    {material.topic ? (
-                      <p className="mt-0.5 text-xs text-muted">{material.topic}</p>
-                    ) : null}
-                    {material.status === 'rejected' && material.moderationFeedback ? (
-                      <p className="mt-1 max-w-md text-xs text-danger">
-                        {material.moderationFeedback}
-                      </p>
-                    ) : null}
-                  </td>
-                  <td data-label="Course" className="text-muted">
-                    {material.courseName}
-                    {material.courseCode ? ` (${material.courseCode})` : ''}
-                  </td>
-                  <td data-label="Term" className="whitespace-nowrap text-muted">
-                    {semesterLabel(material.semester)}
-                    <br />
-                    <span className="text-xs">{material.academicYear}</span>
-                  </td>
-                  <td data-label="Size" className="whitespace-nowrap text-muted">
-                    {formatBytes(material.fileSize)}
-                  </td>
-                  <td data-label="Uploaded" className="whitespace-nowrap text-muted">
-                    {formatDate(material.createdAt)}
-                  </td>
-                  <td data-label="Status" className="whitespace-nowrap">
-                    <StatusBadge status={material.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SubmissionBrowser materials={materials} />
       )}
 
       <Notice tone="info">

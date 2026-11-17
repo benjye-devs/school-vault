@@ -78,6 +78,25 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.has_own_attendance_record(uuid) TO classvault_app;
 
+-- Eligibility is a narrow, non-sensitive fact. The record guard runs as the
+-- caller so its authorisation checks are real, but the narrowed profile policy
+-- would hide other students from a course representative. This helper reads
+-- only the three eligibility columns and exposes nothing else.
+CREATE OR REPLACE FUNCTION public.is_eligible_for_code_attendance(p_student_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.profiles p
+     WHERE p.id = p_student_id
+       AND p.role = 'student'
+       AND p.account_status = 'active'
+       AND p.registration_status = 'approved'
+  )
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_eligible_for_code_attendance(uuid) TO classvault_app;
+
 -- ---------------------------------------------------------------------------
 -- Profile visibility: self or administrator
 -- ---------------------------------------------------------------------------
@@ -189,14 +208,7 @@ BEGIN
     END IF;
 
     IF v_has_attendance_code THEN
-      IF NOT EXISTS (
-        SELECT 1
-          FROM public.profiles p
-         WHERE p.id = NEW.student_id
-           AND p.role = 'student'
-           AND p.account_status = 'active'
-           AND p.registration_status = 'approved'
-      ) THEN
+      IF NOT public.is_eligible_for_code_attendance(NEW.student_id) THEN
         RAISE EXCEPTION 'student is not eligible for code-based attendance'
           USING ERRCODE = '42501';
       END IF;

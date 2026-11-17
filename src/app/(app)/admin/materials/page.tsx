@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listMaterials } from '@/server/services/materials';
 import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
+import { QueueFilters } from '@/components/queue-filters';
 import { ModerationActions } from '@/components/admin/moderation-actions';
 import { formatBytes, formatDateTime, semesterLabel } from '@/lib/format';
 
@@ -44,35 +45,18 @@ export default async function AdminMaterialsPage({
         description="Every material in the library, whatever its status."
       />
 
-      <form action="/admin/materials" method="get" className="cv-card flex flex-wrap items-end gap-3 p-3">
-        <div className="w-44">
-          <label className="cv-label text-xs" htmlFor="status">
-            Status
-          </label>
-          <select id="status" name="status" className="cv-input py-1.5 text-sm" defaultValue={status ?? ''}>
-            <option value="">All</option>
-            <option value="pending">Pending review</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </div>
-        <div className="min-w-48 flex-1">
-          <label className="cv-label text-xs" htmlFor="q">
-            Search
-          </label>
-          <input
-            id="q"
-            name="q"
-            type="search"
-            defaultValue={params.q ?? ''}
-            placeholder="Title, course, uploader"
-            className="cv-input py-1.5 text-sm"
-          />
-        </div>
-        <button type="submit" className="cv-btn cv-btn-secondary">
-          Filter
-        </button>
-      </form>
+      <QueueFilters
+        basePath="/admin/materials"
+        status={status}
+        statuses={[
+          { value: '', label: 'All' },
+          { value: 'pending', label: 'Pending review' },
+          { value: 'approved', label: 'Approved' },
+          { value: 'rejected', label: 'Rejected' },
+        ]}
+        query={params.q}
+        queryPlaceholder="Title, course, uploader"
+      />
 
       {result.items.length === 0 ? (
         <EmptyState title="No material matches" description="Try a different filter." />

@@ -1,13 +1,15 @@
 'use client';
 
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect } from 'react';
 import { Search, X } from 'lucide-react';
 
 /**
  * The filter bar for the material browser.
  *
- * Filters are plain URL parameters, so every view is linkable and shareable.
+ * Every change is a URL parameter, so views stay linkable. Selects apply
+ * immediately and the text search is debounced, with a visible pending state
+ * while the server re-renders the authorised result set.
  */
 export function MaterialFilters({
   courses,
@@ -22,42 +24,47 @@ export function MaterialFilters({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const [query, setQuery] = useState(params.get('q') ?? '');
 
-  function update(key: string, value: string) {
+  useEffect(() => {
+    setQuery(params.get('q') ?? '');
+  }, [params]);
+
+  const update = useCallback((key: string, value: string) => {
     const next = new URLSearchParams(params.toString());
     if (value) next.set(key, value);
     else next.delete(key);
     next.delete('page');
-    router.push(`/materials?${next.toString()}`);
-  }
+    const suffix = next.toString();
+    startTransition(() => {
+      router.push(suffix ? `/materials?${suffix}` : '/materials', { scroll: false });
+    });
+  }, [params, router]);
 
-  // Keep the form in sync with the URL when the user navigates back.
   useEffect(() => {
-    // no-op: the form is uncontrolled and re-rendered with the new params
-  }, [params]);
+    if (query === (params.get('q') ?? '')) return;
+    const timer = window.setTimeout(() => update('q', query), 300);
+    return () => window.clearTimeout(timer);
+  }, [params, query, update]);
 
   const selectClass = 'cv-input py-1.5 pr-8 text-sm';
 
   return (
     <form
-      action="/materials"
-      method="get"
+      onSubmit={(event) => event.preventDefault()}
+      aria-busy={isPending}
       className="cv-card flex flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end"
     >
       <div className="min-w-0 flex-1 sm:min-w-56">
-        <label className="cv-label text-xs" htmlFor="q">
-          Search
-        </label>
+        <label className="cv-label text-xs" htmlFor="q">Search</label>
         <div className="relative">
-          <Search
-            size={15}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint"
-          />
+          <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
           <input
             id="q"
-            name="q"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
             type="search"
-            defaultValue={params.get('q') ?? ''}
             placeholder="Title, topic, course…"
             className="cv-input py-1.5 pr-3 pl-8 text-sm"
           />
@@ -65,94 +72,77 @@ export function MaterialFilters({
       </div>
 
       <div className="sm:w-52">
-        <label className="cv-label text-xs" htmlFor="courseId">
-          Course
-        </label>
+        <label className="cv-label text-xs" htmlFor="courseId">Course</label>
         <select
           id="courseId"
-          name="courseId"
-          className={selectClass}
-          defaultValue={params.get('courseId') ?? ''}
+          value={params.get('courseId') ?? ''}
           onChange={(event) => update('courseId', event.target.value)}
+          className={selectClass}
         >
           <option value="">All courses</option>
           {courses.map((course) => (
             <option key={course.id} value={course.id}>
-              {course.courseCode ? `${course.courseCode} — ` : ''}
-              {course.courseName}
+              {course.courseCode ? `${course.courseCode} — ` : ''}{course.courseName}
             </option>
           ))}
         </select>
       </div>
 
       <div className="sm:w-36">
-        <label className="cv-label text-xs" htmlFor="academicYear">
-          Year
-        </label>
+        <label className="cv-label text-xs" htmlFor="academicYear">Year</label>
         <select
           id="academicYear"
-          name="academicYear"
-          className={selectClass}
-          defaultValue={params.get('academicYear') ?? ''}
+          value={params.get('academicYear') ?? ''}
           onChange={(event) => update('academicYear', event.target.value)}
+          className={selectClass}
         >
           <option value="">All years</option>
-          {academicYears.map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
+          {academicYears.map((year) => <option key={year} value={year}>{year}</option>)}
         </select>
       </div>
 
       <div className="sm:w-36">
-        <label className="cv-label text-xs" htmlFor="semester">
-          Semester
-        </label>
+        <label className="cv-label text-xs" htmlFor="semester">Semester</label>
         <select
           id="semester"
-          name="semester"
-          className={selectClass}
-          defaultValue={params.get('semester') ?? ''}
+          value={params.get('semester') ?? ''}
           onChange={(event) => update('semester', event.target.value)}
+          className={selectClass}
         >
           <option value="">All</option>
-          {semesters.map((semester) => (
-            <option key={semester} value={semester}>
-              Semester {semester}
-            </option>
-          ))}
+          {semesters.map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}
         </select>
       </div>
 
       <div className="sm:w-44">
-        <label className="cv-label text-xs" htmlFor="fileType">
-          File type
-        </label>
+        <label className="cv-label text-xs" htmlFor="fileType">File type</label>
         <select
           id="fileType"
-          name="fileType"
-          className={selectClass}
-          defaultValue={params.get('fileType') ?? ''}
+          value={params.get('fileType') ?? ''}
           onChange={(event) => update('fileType', event.target.value)}
+          className={selectClass}
         >
           <option value="">All types</option>
-          {fileTypes.map((type) => (
-            <option key={type} value={type}>
-              {type}
-            </option>
-          ))}
+          {fileTypes.map((type) => <option key={type} value={type}>{type}</option>)}
         </select>
       </div>
 
       <div className="flex items-center gap-2">
-        <button type="submit" className="cv-btn cv-btn-secondary">
-          Apply
-        </button>
+        <span className={`text-xs ${isPending ? 'text-accent' : 'text-faint'}`} aria-live="polite">
+          {isPending ? 'Updating…' : 'Live'}
+        </span>
         {params.toString() ? (
-          <a href="/materials" className="cv-btn cv-btn-ghost" title="Clear filters">
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              startTransition(() => router.push('/materials', { scroll: false }));
+            }}
+            className="cv-btn cv-btn-ghost"
+            title="Clear filters"
+          >
             <X size={16} />
-          </a>
+          </button>
         ) : null}
       </div>
     </form>

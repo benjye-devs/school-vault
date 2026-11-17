@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2, Calendar, BookOpen, CheckCircle2, AlertTriangle } from 'lucide-react';
 import type { AdminAttendanceOverview, AttendanceSession } from '@/lib/types';
+import { announceAttendanceChange } from '@/lib/client';
 import { EmptyState, Notice, StatusBadge } from '@/components/ui';
 import { Modal } from '@/components/modal';
 
@@ -50,6 +51,7 @@ export function AdminAttendanceView({ overview }: AdminAttendanceViewProps) {
         message: 'Attendance session deleted successfully.',
       });
       setSessionToDelete(null);
+      announceAttendanceChange();
       router.refresh();
     } catch (err: any) {
       setFeedback({

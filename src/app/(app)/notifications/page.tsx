@@ -1,13 +1,12 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { BellOff } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import {
   countUnreadNotifications,
   listNotifications,
 } from '@/server/services/notifications';
-import { EmptyState, PageHeader, Pagination } from '@/components/ui';
-import { MarkAllReadButton, NotificationList } from '@/components/notification-inbox';
+import { PageHeader } from '@/components/ui';
+import { NotificationCenter } from '@/components/notification-inbox';
+import { LiveRefresh } from '@/components/live-refresh';
 
 export const metadata: Metadata = { title: 'Notifications' };
 
@@ -32,15 +31,16 @@ export default async function NotificationsPage({
     countUnreadNotifications(actor),
   ]);
 
-  const buildHref = (target: number) => {
-    const query = new URLSearchParams();
-    if (unreadOnly) query.set('filter', 'unread');
-    query.set('page', String(target));
-    return `/notifications?${query.toString()}`;
-  };
-
   return (
     <div className="space-y-6">
+      <div className="flex justify-end">
+        <LiveRefresh
+          intervalMs={45_000}
+          eventNames={['classvault:notifications']}
+          label="Inbox live"
+        />
+      </div>
+
       <PageHeader
         title="Notifications"
         description={
@@ -48,57 +48,15 @@ export default async function NotificationsPage({
             ? "You're all caught up."
             : `${unread} unread notification${unread === 1 ? '' : 's'}.`
         }
-        actions={<MarkAllReadButton unreadCount={unread} />}
       />
 
-      <nav
-        aria-label="Filter notifications"
-        className="flex flex-wrap items-center gap-2 text-sm"
-      >
-        <Link
-          href="/notifications"
-          aria-current={!unreadOnly ? 'page' : undefined}
-          className={`rounded-md px-3 py-1.5 ${
-            !unreadOnly
-              ? 'bg-navy text-white'
-              : 'border border-line-strong text-navy hover:bg-surface'
-          }`}
-        >
-          All
-        </Link>
-        <Link
-          href="/notifications?filter=unread"
-          aria-current={unreadOnly ? 'page' : undefined}
-          className={`rounded-md px-3 py-1.5 ${
-            unreadOnly
-              ? 'bg-navy text-white'
-              : 'border border-line-strong text-navy hover:bg-surface'
-          }`}
-        >
-          Unread{unread > 0 ? ` (${unread})` : ''}
-        </Link>
-      </nav>
-
-      {notifications.items.length === 0 ? (
-        <EmptyState
-          icon={<BellOff size={28} />}
-          title={unreadOnly ? 'No unread notifications' : 'No notifications yet'}
-          description={
-            unreadOnly
-              ? "Everything here has been read. Switch to 'All' to see older updates."
-              : 'Approvals, new material, answers, assignments, timetables and requests will appear here.'
-          }
-        />
-      ) : (
-        <>
-          <NotificationList notifications={notifications.items} />
-          <Pagination
-            page={notifications.page}
-            pageCount={notifications.pageCount}
-            buildHref={buildHref}
-          />
-        </>
-      )}
+      <NotificationCenter
+        initialItems={notifications.items}
+        initialUnread={unread}
+        unreadOnly={unreadOnly}
+        page={notifications.page}
+        pageCount={notifications.pageCount}
+      />
     </div>
   );
 }

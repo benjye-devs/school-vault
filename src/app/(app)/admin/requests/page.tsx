@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listRequests } from '@/server/services/requests';
 import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
+import { QueueFilters } from '@/components/queue-filters';
 import { RequestActions } from '@/components/request-actions';
 import { formatDate, semesterLabel, titleCase } from '@/lib/format';
 
@@ -41,28 +42,20 @@ export default async function AdminRequestsPage({
         description="Material students have asked for, or reported as wrong."
       />
 
-      <form action="/admin/requests" method="get" className="cv-card flex flex-wrap items-end gap-3 p-3">
-        <div className="w-44">
-          <label className="cv-label text-xs" htmlFor="status">
-            Status
-          </label>
-          <select
-            id="status"
-            name="status"
-            className="cv-input py-1.5 text-sm"
-            defaultValue={status ?? ''}
-          >
-            <option value="">All</option>
-            <option value="open">Open</option>
-            <option value="in_progress">In progress</option>
-            <option value="fulfilled">Fulfilled</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </div>
-        <button type="submit" className="cv-btn cv-btn-secondary">
-          Filter
-        </button>
-      </form>
+      <QueueFilters
+        basePath="/admin/requests"
+        status={status}
+        statuses={[
+          { value: '', label: 'All' },
+          { value: 'open', label: 'Open' },
+          { value: 'in_progress', label: 'In progress' },
+          { value: 'fulfilled', label: 'Fulfilled' },
+          { value: 'rejected', label: 'Rejected' },
+        ]}
+        queryLabel="Search requests"
+        queryPlaceholder="Request title or student"
+        alwaysShowSearch={false}
+      />
 
       {result.items.length === 0 ? (
         <EmptyState title="No requests" description="Students have not asked for anything yet." />

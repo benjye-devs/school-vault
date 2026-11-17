@@ -5,6 +5,7 @@ import { ClipboardList } from 'lucide-react';
 import { canManageAssignments, requirePageActor } from '@/server/auth/guards';
 import { listAssignments } from '@/server/services/assignments';
 import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
+import { QueueFilters } from '@/components/queue-filters';
 import { formatDate } from '@/lib/format';
 import type { AssignmentStatus } from '@/lib/types';
 
@@ -60,19 +61,12 @@ export default async function ManageAssignmentsPage({
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((filter) => (
-          <Link
-            key={filter.value}
-            href={`/assignments/manage?status=${filter.value}`}
-            className={`cv-btn px-3 py-1.5 text-sm ${
-              filter.value === status ? 'cv-btn-primary' : 'cv-btn-secondary'
-            }`}
-          >
-            {filter.label}
-          </Link>
-        ))}
-      </div>
+      <QueueFilters
+        basePath="/assignments/manage"
+        status={status}
+        statuses={FILTERS}
+        alwaysShowSearch={false}
+      />
 
       {result.items.length === 0 ? (
         <EmptyState

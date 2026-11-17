@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { FileText, Download, Bookmark } from 'lucide-react';
+import { FileText, Download } from 'lucide-react';
 import type { Material } from '@/lib/types';
+import { BookmarkToggle } from '@/components/bookmark-toggle';
 import {
   formatBytes,
   formatDate,
@@ -65,11 +66,13 @@ export function MaterialCard({
             <StatusBadge status={material.status} />
           </span>
         ) : null}
-        {material.bookmarked ? (
-          <span className={material.status !== 'approved' ? '' : 'ml-auto'} title="Bookmarked">
-            <Bookmark size={13} className="fill-accent text-accent" />
-          </span>
-        ) : null}
+        <span className={material.status !== 'approved' ? '' : 'ml-auto'}>
+          <BookmarkToggle
+            materialId={material.id}
+            initialBookmarked={material.bookmarked ?? false}
+            compact
+          />
+        </span>
       </div>
     </article>
   );

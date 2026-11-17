@@ -205,6 +205,31 @@
 }
 
 /*
+ * Small entrance transition for client-updated rows. It is deliberately short
+ * and disabled for people who prefer reduced motion.
+ */
+@keyframes cv-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cv-enter {
+  animation: cv-enter 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-enter {
+    animation: none;
+  }
+}
+
+/*
  * Phones and other narrow screens.
  *
  * These rules sit outside the cascade layers on purpose: they need to win over

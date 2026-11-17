@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Download, Eye, Pencil } from 'lucide-react';
+import { BookmarkToggle } from '@/components/bookmark-toggle';
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getMaterial, listCourseTopics } from '@/server/services/materials';
 import { listMaterialQuestions } from '@/server/services/material-questions';
@@ -93,6 +94,10 @@ export default async function MaterialPage({
                 Preview
               </a>
             ) : null}
+            <BookmarkToggle
+              materialId={material.id}
+              initialBookmarked={material.bookmarked ?? false}
+            />
             <a
               href={`/api/materials/${material.id}/file?disposition=attachment`}
               className="cv-btn cv-btn-primary"

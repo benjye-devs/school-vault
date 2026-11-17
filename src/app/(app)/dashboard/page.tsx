@@ -29,7 +29,9 @@ import {
   QuickAction,
 } from '@/components/dashboard/dashboard-widgets';
 import { MaterialList } from '@/components/material-card';
-import { formatDate, roleLabel, semesterLabel } from '@/lib/format';
+import { DashboardFilters } from '@/components/dashboard/dashboard-filters';
+import { LiveRefresh } from '@/components/live-refresh';
+import { formatDate, roleLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -152,6 +154,11 @@ export default async function DashboardPage({
                 : 'Your courses, upcoming work and personal academic progress in one place.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-slate-200">
+            <LiveRefresh
+              intervalMs={60_000}
+              eventNames={['classvault:notifications', 'classvault:attendance']}
+              label="Dashboard live"
+            />
             <span className="rounded-full border border-white/20 px-3 py-1.5">{roleName}</span>
             {actor.role !== 'student' && yearOptions[0] ? (
               <span className="rounded-full border border-white/20 px-3 py-1.5">
@@ -227,33 +234,13 @@ export default async function DashboardPage({
         title="Academic activity"
         description="Weekly activity from records visible to your account."
         action={
-          <form method="get" className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-white p-2">
-            <label className="text-xs text-muted">
-              Date range
-              <select name="days" defaultValue={String(days)} className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="180">180 days</option>
-              </select>
-            </label>
-            <label className="text-xs text-muted">
-              Academic year
-              <select name="academicYear" defaultValue={academicYear ?? ''} className="ml-2 max-w-36 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
-                <option value="">All years</option>
-                {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
-              </select>
-            </label>
-            <label className="text-xs text-muted">
-              Semester
-              <select name="semester" defaultValue={semester ? String(semester) : ''} className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy">
-                <option value="">All</option>
-                {semesterOptions.map((item) => <option key={item} value={item}>{semesterLabel(item)}</option>)}
-              </select>
-            </label>
-            <button type="submit" className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800">
-              Apply
-            </button>
-          </form>
+          <DashboardFilters
+            days={days}
+            academicYear={academicYear}
+            semester={semester}
+            academicYears={yearOptions}
+            semesters={semesterOptions}
+          />
         }
       >
         <DashboardTrendChart points={dashboard.trends} includeRegistrations={isAdmin} />

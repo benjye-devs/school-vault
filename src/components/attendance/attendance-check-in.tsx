@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2 } from 'lucide-react';
 import type { ActiveCheckInSession } from '@/server/services/attendance-codes';
+import { announceAttendanceChange } from '@/lib/client';
 import { Notice } from '@/components/ui';
 
 export function AttendanceCheckIn() {
@@ -82,6 +83,7 @@ export function AttendanceCheckIn() {
       setSuccess(data.status === 'late'
         ? 'Attendance successfully recorded. You are marked Late.'
         : 'Attendance successfully recorded. You are marked Present.');
+      announceAttendanceChange();
       setCode('');
     } catch (submitError) {
       setError(submitError instanceof Error

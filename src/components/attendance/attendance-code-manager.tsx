@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
 import type { AttendanceRecord, AttendanceSessionStatus } from '@/lib/types';
 import type { AttendanceCodeStatus } from '@/server/services/attendance-codes';
+import { announceAttendanceChange } from '@/lib/client';
 import { Notice } from '@/components/ui';
 
 interface AttendanceCodeManagerProps {
@@ -100,6 +101,7 @@ export function AttendanceCodeManager({
       if (!response.ok) throw new Error(data.error || 'Could not update the attendance code.');
       setStatus(data.status);
       setGeneratedCode(data.code ?? null);
+      announceAttendanceChange();
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : 'Could not update the attendance code.');
     } finally {

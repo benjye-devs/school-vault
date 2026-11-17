@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listRegistrations } from '@/server/services/admin';
 import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
+import { QueueFilters } from '@/components/queue-filters';
 import { RegistrationActions } from '@/components/admin/registration-actions';
 import { formatDateTime, roleLabel } from '@/lib/format';
 import type { RegistrationStatus } from '@/lib/types';
@@ -56,48 +56,16 @@ export default async function AdminRegistrationsPage({
         description="New accounts for index numbers that are not already on the approved list wait here until you approve them. Approving gives the student access to the library and their course assignments."
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((filter) => {
-          const query = new URLSearchParams();
-          if (filter.value !== 'all') query.set('status', filter.value);
-          if (params.q) query.set('q', params.q);
-          const href = `/admin/registrations?${query.toString()}`;
-          const active = filter.value === status;
-          return (
-            <Link
-              key={filter.value}
-              href={href}
-              className={`cv-btn px-3 py-1.5 text-sm ${active ? 'cv-btn-primary' : 'cv-btn-secondary'}`}
-            >
-              {filter.label}
-            </Link>
-          );
-        })}
-      </div>
-
-      <form action="/admin/registrations" method="get" className="cv-card flex flex-wrap items-end gap-3 p-3">
-        <input type="hidden" name="status" value={status} />
-        <div className="min-w-56 flex-1">
-          <label className="cv-label text-xs" htmlFor="q">
-            Search
-          </label>
-          <input
-            id="q"
-            name="q"
-            defaultValue={params.q ?? ''}
-            placeholder="Index number, name or e-mail"
-            className="cv-input py-1.5 text-sm"
-          />
-        </div>
-        <button type="submit" className="cv-btn cv-btn-secondary">
-          Search
-        </button>
-        {params.q ? (
-          <Link href={`/admin/registrations?status=${status}`} className="cv-btn cv-btn-ghost">
-            Clear
-          </Link>
-        ) : null}
-      </form>
+      <QueueFilters
+        basePath="/admin/registrations"
+        status={status}
+        statuses={FILTERS.map((filter) => ({
+          value: filter.value === 'all' ? '' : filter.value,
+          label: filter.label,
+        }))}
+        query={params.q}
+        queryPlaceholder="Index number, name or e-mail"
+      />
 
       {result.items.length === 0 ? (
         <EmptyState

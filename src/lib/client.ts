@@ -128,3 +128,10 @@ export async function apiDelete<T = unknown>(
 
   return { ok: true, data: payload as T };
 }
+
+/** Announce a successful attendance mutation to live dashboard panels. */
+export function announceAttendanceChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('classvault:attendance'));
+  }
+}

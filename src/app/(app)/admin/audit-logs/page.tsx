@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listAuditLogs } from '@/server/services/admin';
 import { EmptyState, PageHeader, Pagination } from '@/components/ui';
+import { QueueFilters } from '@/components/queue-filters';
 import { formatDateTime, roleLabel, titleCase } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Activity log' };
@@ -31,28 +32,13 @@ export default async function AdminAuditLogsPage({
         description="Every privileged action is recorded: uploads, approvals, role changes and account edits."
       />
 
-      <form action="/admin/audit-logs" method="get" className="cv-card flex flex-wrap items-end gap-3 p-3">
-        <div className="min-w-56 flex-1">
-          <label className="cv-label text-xs" htmlFor="action">
-            Action
-          </label>
-          <input
-            id="action"
-            name="action"
-            defaultValue={params.action ?? ''}
-            placeholder="e.g. material.approved"
-            className="cv-input py-1.5 font-mono text-sm"
-          />
-        </div>
-        <button type="submit" className="cv-btn cv-btn-secondary">
-          Filter
-        </button>
-        {params.action ? (
-          <a href="/admin/audit-logs" className="cv-btn cv-btn-ghost">
-            Clear
-          </a>
-        ) : null}
-      </form>
+      <QueueFilters
+        basePath="/admin/audit-logs"
+        query={params.action}
+        queryParam="action"
+        queryLabel="Action"
+        queryPlaceholder="e.g. material.approved"
+      />
 
       {result.items.length === 0 ? (
         <EmptyState title="No entries" description="Nothing has been logged for this filter yet." />

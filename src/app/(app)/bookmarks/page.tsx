@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
-import { Bookmark } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { listBookmarks } from '@/server/services/materials';
-import { EmptyState, PageHeader } from '@/components/ui';
-import { MaterialList } from '@/components/material-card';
+import { PageHeader } from '@/components/ui';
+import { BookmarkBrowser } from '@/components/bookmark-browser';
 
 export const metadata: Metadata = { title: 'Bookmarks' };
 
@@ -18,15 +17,7 @@ export default async function BookmarksPage() {
         description="Material you saved for later. Only you can see this list."
       />
 
-      {materials.length === 0 ? (
-        <EmptyState
-          icon={<Bookmark size={28} />}
-          title="Nothing bookmarked yet"
-          description="Open a material and use the bookmark button to keep it here."
-        />
-      ) : (
-        <MaterialList materials={materials} />
-      )}
+      <BookmarkBrowser materials={materials} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, CheckCircle2, Clock, Search, XCircle, AlertTriangle, HelpCircle, Save, Lock } from 'lucide-react';
 import type { AttendanceRecordStatus, AttendanceSessionWithRecords } from '@/lib/types';
+import { announceAttendanceChange } from '@/lib/client';
 import { Modal } from '@/components/modal';
 import { Notice } from '@/components/ui';
 
@@ -141,6 +142,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
       });
       setSaveModalOpen(false);
       setFinalizeModalOpen(false);
+      announceAttendanceChange();
       router.refresh();
     } catch (err: any) {
       setFeedback({
