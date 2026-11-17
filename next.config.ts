@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: '2mb',
     },
+    // Keep security upgrade reminders enabled for this app.
+    agentUpgrade: 'security',
   },
   async headers() {
     return [
