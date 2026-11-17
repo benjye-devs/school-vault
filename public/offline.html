@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#16233d" />
+    <title>Offline · ClassVault</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --canvas: #ffffff;
+        --surface: #f6f7f9;
+        --navy: #16233d;
+        --muted: #5a6478;
+        --faint: #6b7280;
+        --line: #e3e6ec;
+        --gold: #e0b64a;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+        background: var(--canvas);
+        color: var(--navy);
+        font-family:
+          ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+          Arial, sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      main {
+        width: 100%;
+        max-width: 26rem;
+        text-align: center;
+      }
+
+      img {
+        width: 88px;
+        height: 88px;
+        border-radius: 20px;
+        box-shadow: 0 10px 30px rgb(22 35 61 / 18%);
+      }
+
+      h1 {
+        margin: 1.25rem 0 0.25rem;
+        font-size: 1.35rem;
+        letter-spacing: -0.01em;
+      }
+
+      p {
+        margin: 0.35rem 0 0;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+
+      .card {
+        margin-top: 1.5rem;
+        padding: 1rem;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--faint);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .dot {
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 999px;
+        background: var(--gold);
+      }
+
+      button {
+        margin-top: 1rem;
+        width: 100%;
+        min-height: 2.75rem;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--navy);
+        color: #fff;
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #1d2c4d;
+      }
+
+      small {
+        display: block;
+        margin-top: 1.25rem;
+        color: var(--faint);
+        font-size: 0.8rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icon-192x192.png" alt="ClassVault" width="88" height="88" />
+      <h1>You are offline</h1>
+      <p>
+        ClassVault needs a connection to load your courses. Any page you already have open
+        is still available.
+      </p>
+      <div class="card">
+        <span class="status"><span class="dot" aria-hidden="true"></span>No connection</span>
+        <button type="button" onclick="location.reload()">Try again</button>
+      </div>
+      <small>Your downloads and saved files are unaffected.</small>
+    </main>
+  </body>
+</html>

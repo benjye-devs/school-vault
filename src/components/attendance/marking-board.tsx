@@ -396,9 +396,14 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             {sessionStatus !== 'finalized' ? (
               <button
                 type="button"
-                disabled={isSaving}
+                disabled={isSaving || (!session.hasAttendanceCode && counts.pending > 0)}
+                title={
+                  !session.hasAttendanceCode && counts.pending > 0
+                    ? `Mark all ${counts.pending} pending students before finalizing.`
+                    : 'Finalize this session'
+                }
                 onClick={() => setFinalizeModalOpen(true)}
-                className="cv-btn cv-btn-primary"
+                className="cv-btn cv-btn-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Lock size={15} />
                 Finalize Session
@@ -444,7 +449,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
           <p className="text-xs text-faint">
             {session.hasAttendanceCode
               ? 'Students who have not checked in will be marked Absent when the session is finalized.'
-              : 'Unmarked students will remain Pending until the session is finalized.'}
+              : 'Every student must be marked before finalizing. Pending records are never counted as absences.'}
           </p>
           {hasCorrections && !isAdmin ? (
             <label className="block space-y-1 text-xs font-medium text-muted">
@@ -481,7 +486,11 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                 type="button"
                 className="cv-btn cv-btn-primary"
                 onClick={() => persistChanges(true)}
-                disabled={isSaving || (hasCorrections && !isAdmin && !correctionReason.trim())}
+                disabled={
+                  isSaving ||
+                  (!session.hasAttendanceCode && counts.pending > 0) ||
+                  (hasCorrections && !isAdmin && !correctionReason.trim())
+                }
               >
                 {isSaving ? 'Finalizing...' : 'Confirm & Finalize'}
               </button>
@@ -494,9 +503,10 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             <p>• {counts.absent} Absent</p>
             <p>• {counts.late} Late</p>
             {counts.pending > 0 ? (
-              <p>
+              <p className={session.hasAttendanceCode ? '' : 'font-semibold text-danger'}>
                 • {counts.pending} students remain unmarked and will be marked{' '}
                 {session.hasAttendanceCode ? 'Absent' : 'Pending'}.
+                {!session.hasAttendanceCode ? ' Mark every student before finalizing.' : ''}
               </p>
             ) : null}
           </div>

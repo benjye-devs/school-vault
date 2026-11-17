@@ -53,7 +53,11 @@ export default async function RequestsPage() {
           ) : (
             <ul className="space-y-2">
               {requests.items.map((request) => (
-                <li key={request.id} className="cv-card p-4">
+                <li
+                  key={request.id}
+                  id={`request-${request.id}`}
+                  className="cv-card scroll-mt-20 p-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-navy">{request.title}</p>

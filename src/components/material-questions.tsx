@@ -192,7 +192,7 @@ function QuestionItem({
   }
 
   return (
-    <article className="rounded-lg border border-line p-4">
+    <article id={`question-${question.id}`} className="scroll-mt-20 rounded-lg border border-line p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-navy">

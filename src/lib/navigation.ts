@@ -24,6 +24,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/notifications', label: 'Notifications', description: 'Approvals and updates about your courses' },
         { href: '/attendance', label: 'Attendance', description: 'Your attendance records and statistics' },
         { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
@@ -46,6 +47,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       title: 'Library',
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
+        { href: '/notifications', label: 'Notifications', description: 'Approvals and updates about your courses' },
         { href: '/attendance', label: 'Attendance', description: 'Your attendance records and statistics' },
         { href: '/attendance/analytics', label: 'Attendance analytics', description: 'Course trends and attendance reports' },
         { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines for your courses' },
@@ -73,6 +75,7 @@ export const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { href: '/dashboard', label: 'Dashboard', description: 'Your recent activity' },
         { href: '/attendance/analytics', label: 'Attendance analytics', description: 'Course trends and attendance reports' },
+        { href: '/notifications', label: 'Notifications', description: 'Approvals and updates across courses' },
         { href: '/assignments', label: 'Assignments', description: 'Notices and deadlines across courses' },
         { href: '/timetable', label: 'Timetable', description: 'The published class timetable' },
         { href: '/search', label: 'Search', description: 'Find anything in the library' },

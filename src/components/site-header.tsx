@@ -1,12 +1,19 @@
 import Link from 'next/link';
-import { Bell, ChevronDown, Library, Search } from 'lucide-react';
+import { ChevronDown, Library, Search } from 'lucide-react';
 import type { Actor } from '@/lib/types';
 import { roleLabel } from '@/lib/format';
 import { MobileNav } from '@/components/mobile-nav';
 import { SignOutButton } from '@/components/sign-out-button';
 import { BackButton } from '@/components/back-button';
+import { NotificationBell } from '@/components/notification-bell';
 
-export function SiteHeader({ actor }: { actor: Actor | null }) {
+export function SiteHeader({
+  actor,
+  unreadCount = 0,
+}: {
+  actor: Actor | null;
+  unreadCount?: number;
+}) {
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:px-6">
@@ -59,40 +66,7 @@ export function SiteHeader({ actor }: { actor: Actor | null }) {
               <Search size={20} />
             </Link>
 
-            <details className="relative hidden sm:block">
-              <summary
-                className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-lg text-muted transition hover:bg-surface hover:text-navy [&::-webkit-details-marker]:hidden"
-                aria-label="Open updates"
-                title="Updates"
-              >
-                <Bell size={18} />
-              </summary>
-              <div className="absolute right-0 z-50 mt-2 w-64 rounded-xl border border-line bg-white p-2 shadow-lg">
-                <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-faint">Updates & activity</p>
-                {(actor.role === 'admin'
-                  ? [
-                    { href: '/admin/audit-logs', label: 'Administrative activity' },
-                    { href: '/admin/registrations', label: 'Review registrations' },
-                    { href: '/admin/uploads', label: 'Review material uploads' },
-                  ]
-                  : actor.role === 'course_rep'
-                    ? [
-                      { href: '/assignments', label: 'Course assignments' },
-                      { href: '/requests', label: 'Material requests' },
-                      { href: '/submissions', label: 'Your submissions' },
-                    ]
-                    : [
-                      { href: '/assignments', label: 'Upcoming assignments' },
-                      { href: '/attendance', label: 'Attendance record' },
-                      { href: '/requests', label: 'Your requests' },
-                    ]
-                ).map((item) => (
-                  <Link key={item.href} href={item.href} className="block rounded-lg px-3 py-2 text-sm text-navy hover:bg-surface">
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </details>
+            <NotificationBell initialUnread={unreadCount} />
 
             <details className="relative hidden lg:block">
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface [&::-webkit-details-marker]:hidden">

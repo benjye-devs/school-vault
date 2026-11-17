@@ -11,6 +11,15 @@ export type TimetableStatus = 'pending' | 'active' | 'superseded' | 'rejected';
 export type AssignmentStatus = 'draft' | 'published' | 'archived';
 export type AssignmentDeadline = 'upcoming' | 'past' | 'all';
 
+export type NotificationKind =
+  | 'material_approved'
+  | 'material_rejected'
+  | 'material_new'
+  | 'question_answered'
+  | 'assignment_new'
+  | 'timetable_published'
+  | 'request_updated';
+
 export interface Actor {
   id: string;
   indexNumber: string;
@@ -241,6 +250,24 @@ export interface Paged<T> {
   page: number;
   pageSize: number;
   pageCount: number;
+}
+
+/** One in-app notification. Rows are private to the recipient. */
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  href: string | null;
+  actorId: string | null;
+  courseId: string | null;
+  materialId: string | null;
+  assignmentId: string | null;
+  timetableId: string | null;
+  questionId: string | null;
+  requestId: string | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 /** A folder in a course, derived from the topics of the material inside it. */

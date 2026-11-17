@@ -649,6 +649,87 @@ export async function setProfileRole(
 }
 
 /**
+ * Change the index number on an account.
+ *
+ * This lets an administrator keep a dedicated admin sign-in separate from
+ * their student identity: rename the admin account to an administrative
+ * index, then register as a student with the real index number. Any
+ * approved-list entry tied to the old index number is released, so the real
+ * holder can claim it through normal registration.
+ */
+export async function changeProfileIndexNumber(
+  actor: Actor,
+  profileId: string,
+  indexNumber: string,
+): Promise<void> {
+  if (actor.role !== 'admin') {
+    throw forbidden('Only an administrator can change index numbers.');
+  }
+
+  const next = normaliseIndexNumber(indexNumber ?? '');
+  if (!isValidIndexNumber(next)) {
+    throw badRequest('Enter a valid index number.');
+  }
+
+  await withActor(actor.id, async (tx) => {
+    const found = await tx.query<{
+      index_number: string;
+      role: Role;
+      approved_student_id: string | null;
+    }>(
+      `SELECT index_number, role, approved_student_id
+         FROM public.profiles
+        WHERE id = $1`,
+      [profileId],
+    );
+    const profile = found.rows[0];
+    if (!profile) throw notFound('That account could not be found.');
+
+    if (profile.index_number === next) return;
+
+    const clash = await tx.query<{ id: string }>(
+      'SELECT id FROM public.profiles WHERE index_number = $1 AND id <> $2',
+      [next, profileId],
+    );
+    if (clash.rows.length > 0) {
+      throw conflict('That index number is already used by another account.');
+    }
+
+    // Release the approved-list entry this account was holding. The real
+    // holder can then register (or reclaim it) with their own account.
+    if (profile.approved_student_id) {
+      await tx.query(
+        'UPDATE public.approved_students SET claimed_at = NULL WHERE id = $1',
+        [profile.approved_student_id],
+      );
+    }
+    await tx.query(
+      `UPDATE public.approved_students
+          SET claimed_at = NULL
+        WHERE index_number = $1`,
+      [profile.index_number],
+    );
+
+    await tx.query(
+      `UPDATE public.profiles
+          SET index_number = $2,
+              approved_student_id = NULL
+        WHERE id = $1`,
+      [profileId, next],
+    );
+
+    await tx.query(
+      `SELECT public.write_audit('profile.index_number_changed', 'profile', $1, $2, $3)`,
+      [
+        profileId,
+        JSON.stringify({ from: profile.index_number, to: next, role: profile.role }),
+        actor.id,
+      ],
+    );
+  });
+}
+
+/**
  * Delete an account.
  *
  * The approved index number survives, and is released so the holder can

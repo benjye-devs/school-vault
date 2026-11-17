@@ -1,11 +1,17 @@
 import { z } from 'zod';
-import { deleteProfile, setAccountStatus, setProfileRole } from '@/server/services/admin';
+import {
+  changeProfileIndexNumber,
+  deleteProfile,
+  setAccountStatus,
+  setProfileRole,
+} from '@/server/services/admin';
 import { errorResponse, json, parseBody } from '@/server/http';
 import { requireActor } from '@/server/auth/guards';
 
 const schema = z.object({
   accountStatus: z.enum(['active', 'suspended', 'disabled']).optional(),
   role: z.enum(['student', 'course_rep']).optional(),
+  indexNumber: z.string().trim().min(2).max(32).optional(),
 });
 
 export async function PATCH(
@@ -22,6 +28,9 @@ export async function PATCH(
     }
     if (body.accountStatus !== undefined) {
       await setAccountStatus(actor, id, body.accountStatus);
+    }
+    if (body.indexNumber !== undefined) {
+      await changeProfileIndexNumber(actor, id, body.indexNumber);
     }
 
     return json({ ok: true, message: 'The account has been updated.' });

@@ -16,6 +16,7 @@ import {
   signIn,
   signOut,
 } from './helpers';
+import { withActor, withOwner } from '@/server/db/client';
 import {
   GET as listSessionsRoute,
   POST as createSessionRoute,
@@ -27,6 +28,7 @@ import {
 import { POST as updateRecordsRoute } from '@/app/api/attendance/sessions/[id]/records/route';
 import { GET as getStudentAttendanceRoute } from '@/app/api/attendance/student/route';
 import { GET as getOverviewRoute } from '@/app/api/attendance/overview/route';
+import { PATCH as updateAccountRoute } from '@/app/api/admin/profiles/[id]/route';
 
 const PASSWORD = 'password123';
 
@@ -405,5 +407,359 @@ describe('Attendance Management System', () => {
       sessionParams(session.id),
     );
     expect(getRes.status).toBe(404);
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* Hardening regressions                                                  */
+  /* ---------------------------------------------------------------------- */
+
+  it('does not expose password hashes or other accounts to a Course Rep', async () => {
+    const f = await fixture();
+
+    const rows = await withActor(f.repId, async (tx) => {
+      const res = await tx.query<{ id: string; password_hash: string }>(
+        'SELECT id, password_hash FROM public.profiles',
+      );
+      return res.rows;
+    });
+
+    // The representative sees their own row and nothing else.
+    expect(rows.map((row) => row.id)).toEqual([f.repId]);
+
+    const other = await withActor(f.repId, async (tx) => {
+      const res = await tx.query('SELECT id FROM public.profiles WHERE id = $1', [f.studentAId]);
+      return res.rows;
+    });
+    expect(other).toHaveLength(0);
+
+    // The scoped directory still gives the rep exactly what marking needs.
+    const directory = await withActor(f.repId, async (tx) => {
+      const res = await tx.query<{ index_number: string }>(
+        'SELECT index_number FROM public.attendance_student_directory()',
+      );
+      return res.rows.map((row) => row.index_number);
+    });
+    expect(directory).toContain('STU/2021/001');
+    expect(directory).toContain('STU/2021/002');
+    expect(directory).not.toContain('ADMIN/ATTENDANCE');
+  });
+
+  it('refuses student and unrelated-representative calls to the seeding function', async () => {
+    const f = await fixture();
+
+    await signIn('ADMIN/ATTENDANCE', PASSWORD);
+    const createRes = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseB,
+        sessionDate: '2026-11-16',
+        startTime: '09:00',
+        topic: 'Course B session',
+      }),
+    );
+    const { session } = await createRes.json();
+
+    await expect(
+      withActor(f.studentAId, (tx) =>
+        tx.query('SELECT public.sync_attendance_session_students($1)', [session.id]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // The rep manages course A, not course B.
+    await expect(
+      withActor(f.repId, (tx) =>
+        tx.query('SELECT public.sync_attendance_session_students($1)', [session.id]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('hides a session from a student who has no record in it', async () => {
+    const f = await fixture();
+
+    await signIn('ADMIN/ATTENDANCE', PASSWORD);
+    const createRes = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseB,
+        sessionDate: '2026-11-17',
+        startTime: '11:00',
+        topic: 'Unseen session',
+      }),
+    );
+    const { session } = await createRes.json();
+
+    // Remove student A's seeded record. Both students remain on the roster,
+    // but student A is no longer part of this session.
+    await withActor(f.adminId, (tx) =>
+      tx.query(
+        'DELETE FROM public.attendance_records WHERE session_id = $1 AND student_id = $2',
+        [session.id, f.studentAId],
+      ),
+    );
+
+    await signIn('STU/2021/001', PASSWORD);
+    const listRes = await listSessionsRoute(
+      new Request('http://localhost/api/attendance/sessions'),
+    );
+    const listData = await listRes.json();
+    expect(listData.sessions.some((item: any) => item.id === session.id)).toBe(false);
+
+    const getRes = await getSessionRoute(
+      new Request(`http://localhost/api/attendance/sessions/${session.id}`),
+      sessionParams(session.id),
+    );
+    expect(getRes.status).toBe(404);
+
+    // A classmate who does have a record still sees it.
+    await signIn('STU/2021/002', PASSWORD);
+    const visibleRes = await getSessionRoute(
+      new Request(`http://localhost/api/attendance/sessions/${session.id}`),
+      sessionParams(session.id),
+    );
+    expect(visibleRes.status).toBe(200);
+  });
+
+  it('does not let a representative bypass the duplicate-session rule', async () => {
+    const f = await fixture();
+    await signIn('REP/2021/001', PASSWORD);
+
+    const first = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseA,
+        sessionDate: '2026-11-18',
+        startTime: '10:00',
+        topic: 'First',
+      }),
+    );
+    expect(first.status).toBe(201);
+
+    const second = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseA,
+        sessionDate: '2026-11-18',
+        startTime: '10:00',
+        topic: 'Second',
+        allowDuplicate: true,
+      }),
+    );
+    expect(second.status).toBe(409);
+
+    // The guard trigger enforces the same rule even if the service is bypassed.
+    await expect(
+      withActor(f.repId, (tx) =>
+        tx.query(
+          `INSERT INTO public.attendance_sessions
+             (course_id, created_by, session_date, start_time, topic)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [f.courseA, f.repId, '2026-11-18', '10:00:00', 'Trigger bypass'],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('refuses to finalize while any student is still pending', async () => {
+    const f = await fixture();
+    await signIn('REP/2021/001', PASSWORD);
+
+    const createRes = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseA,
+        sessionDate: '2026-11-19',
+        startTime: '09:00',
+        topic: 'Pending finalize',
+      }),
+    );
+    const { session } = await createRes.json();
+
+    const updateRes = await updateRecordsRoute(
+      jsonRequest(
+        `http://localhost/api/attendance/sessions/${session.id}/records`,
+        {
+          records: [{ studentId: f.studentAId, status: 'present' }],
+          finalize: true,
+        },
+      ),
+      sessionParams(session.id),
+    );
+    expect(updateRes.status).toBe(400);
+    const updateData = await updateRes.json();
+    expect(updateData.error).toMatch(/pending/i);
+
+    const getRes = await getSessionRoute(
+      new Request(`http://localhost/api/attendance/sessions/${session.id}`),
+      sessionParams(session.id),
+    );
+    const getData = await getRes.json();
+    expect(getData.session.status).toBe('draft');
+
+    const unmarked = getData.session.records.find(
+      (record: any) => record.studentId === f.studentBId,
+    );
+    expect(unmarked.status).toBe('pending');
+    expect(unmarked.markedBy).toBeNull();
+    expect(unmarked.markedAt).toBeNull();
+  });
+
+  it('excludes pending records from the percentage and clears their markers', async () => {
+    const f = await fixture();
+    await signIn('REP/2021/001', PASSWORD);
+
+    // First finalized session: A present.
+    const s1Res = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseA,
+        sessionDate: '2026-11-20',
+        startTime: '09:00',
+        topic: 'Session one',
+      }),
+    );
+    const s1 = (await s1Res.json()).session;
+    await updateRecordsRoute(
+      jsonRequest(
+        `http://localhost/api/attendance/sessions/${s1.id}/records`,
+        {
+          records: [
+            { studentId: f.studentAId, status: 'present' },
+            { studentId: f.studentBId, status: 'present' },
+          ],
+          finalize: true,
+        },
+      ),
+      sessionParams(s1.id),
+    );
+
+    // Second finalized session, then A's record is returned to pending.
+    const s2Res = await createSessionRoute(
+      jsonRequest('http://localhost/api/attendance/sessions', {
+        courseId: f.courseA,
+        sessionDate: '2026-11-21',
+        startTime: '09:00',
+        topic: 'Session two',
+      }),
+    );
+    const s2 = (await s2Res.json()).session;
+    await updateRecordsRoute(
+      jsonRequest(
+        `http://localhost/api/attendance/sessions/${s2.id}/records`,
+        {
+          records: [
+            { studentId: f.studentAId, status: 'present' },
+            { studentId: f.studentBId, status: 'present' },
+          ],
+          finalize: true,
+        },
+      ),
+      sessionParams(s2.id),
+    );
+
+    const pendingRes = await updateRecordsRoute(
+      jsonRequest(
+        `http://localhost/api/attendance/sessions/${s2.id}/records`,
+        { records: [{ studentId: f.studentAId, status: 'pending' }] },
+      ),
+      sessionParams(s2.id),
+    );
+    expect(pendingRes.status).toBe(200);
+
+    await signIn('STU/2021/001', PASSWORD);
+    const studentRes = await getStudentAttendanceRoute(
+      new Request('http://localhost/api/attendance/student'),
+    );
+    const studentData = await studentRes.json();
+
+    // The pending record is excluded, not treated as an absence:
+    // 1 present out of 1 marked finalized session = 100%.
+    expect(studentData.stats.totalFinalizedSessions).toBe(1);
+    expect(studentData.stats.presentCount).toBe(1);
+    expect(studentData.stats.absentCount).toBe(0);
+    expect(studentData.stats.attendancePercentage).toBe(100);
+
+    const pendingItem = studentData.history.find((item: any) => item.sessionId === s2.id);
+    expect(pendingItem.status).toBe('pending');
+    expect(pendingItem.markedAt).toBeNull();
+  });
+
+  it('lets an admin separate their sign-in index and frees the old index for a student account', async () => {
+    const admin = await createAccount({
+      indexNumber: 'ADMIN/REAL',
+      password: PASSWORD,
+      displayName: 'Dual Identity Admin',
+      role: 'admin',
+    });
+
+    // The admin's real index is on the approved list and currently claimed by
+    // the admin account, exactly as it would be after a normal registration.
+    const approvedId = await withOwner(async (tx) => {
+      const inserted = await tx.query<{ id: string }>(
+        `INSERT INTO public.approved_students (index_number, full_name, approved, claimed_at)
+         VALUES ('ADMIN/REAL', 'Dual Identity Admin', true, now())
+         RETURNING id`,
+      );
+      await tx.query('UPDATE public.profiles SET approved_student_id = $1 WHERE id = $2', [
+        inserted.rows[0].id,
+        admin.id,
+      ]);
+      return inserted.rows[0].id;
+    });
+
+    await signIn('ADMIN/REAL', PASSWORD);
+    const patchRes = await updateAccountRoute(
+      jsonRequest(
+        `http://localhost/api/admin/profiles/${admin.id}`,
+        { indexNumber: 'ADMIN/SIGNIN' },
+        'PATCH',
+      ),
+      sessionParams(admin.id),
+    );
+    expect(patchRes.status).toBe(200);
+
+    const released = await withOwner(async (tx) => {
+      const res = await tx.query<{ claimed_at: unknown; approved_student_id: string | null }>(
+        `SELECT a.claimed_at, p.approved_student_id
+           FROM public.approved_students a
+           LEFT JOIN public.profiles p ON p.id = $1
+          WHERE a.id = $2`,
+        [admin.id, approvedId],
+      );
+      return res.rows[0];
+    });
+    expect(released.claimed_at).toBeNull();
+    expect(released.approved_student_id).toBeNull();
+
+    // The real holder can now register a separate student account.
+    const student = await registerTestStudent({
+      indexNumber: 'ADMIN/REAL',
+      displayName: 'Student Identity',
+      email: 'student.identity@example.test',
+    });
+    expect(student.id).not.toBe(admin.id);
+
+    // Both identities work with their own passwords and roles.
+    const adminActor = await signIn('ADMIN/SIGNIN', PASSWORD);
+    expect(adminActor.role).toBe('admin');
+    const studentActor = await signIn('ADMIN/REAL', 'password123');
+    expect(studentActor.role).toBe('student');
+  });
+
+  it('does not let a non-admin change an index number', async () => {
+    const f = await fixture();
+    await signIn('STU/2021/001', PASSWORD);
+
+    const res = await updateAccountRoute(
+      jsonRequest(
+        `http://localhost/api/admin/profiles/${f.studentAId}`,
+        { indexNumber: 'HACKED/001' },
+        'PATCH',
+      ),
+      sessionParams(f.studentAId),
+    );
+    expect(res.status).toBe(403);
+
+    const unchanged = await withOwner(async (tx) => {
+      const result = await tx.query<{ index_number: string }>(
+        'SELECT index_number FROM public.profiles WHERE id = $1',
+        [f.studentAId],
+      );
+      return result.rows[0]?.index_number;
+    });
+    expect(unchanged).toBe('STU/2021/001');
   });
 });

@@ -2,7 +2,69 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiDelete } from '@/lib/client';
+import { apiDelete, apiPatch } from '@/lib/client';
+
+/**
+ * Rename an account's index number.
+ *
+ * An administrator can use this on their own row to move the admin sign-in to
+ * a dedicated index number, which frees their real student index for a
+ * separate student account.
+ */
+export function ChangeIndexNumberButton({
+  profileId,
+  indexNumber,
+  isSelf,
+}: {
+  profileId: string;
+  indexNumber: string;
+  isSelf?: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onClick() {
+    const next = window.prompt(
+      isSelf
+        ? `Change your admin sign-in index number?\n\nUse a dedicated index (for example ADMIN/001) so your real student index is free to register as a student.`
+        : `Change the index number for this account?\n\nThis releases any approved-list entry the old index was holding.`,
+      indexNumber,
+    );
+    if (next === null) return;
+
+    const trimmed = next.trim().toUpperCase();
+    if (!trimmed || trimmed === indexNumber) return;
+
+    setBusy(true);
+    setError(null);
+    const result = await apiPatch(`/api/admin/profiles/${profileId}`, {
+      indexNumber: trimmed,
+    });
+    setBusy(false);
+
+    if (!result.ok) {
+      setError(result.error ?? 'Could not change the index number.');
+      return;
+    }
+
+    router.refresh();
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        className="cv-btn cv-btn-secondary px-2 py-1 text-xs"
+        onClick={onClick}
+        disabled={busy}
+      >
+        {busy ? 'Changing…' : 'Change index'}
+      </button>
+      {error ? <span className="max-w-48 text-xs text-danger">{error}</span> : null}
+    </div>
+  );
+}
 
 export function DeleteProfileButton({
   profileId,

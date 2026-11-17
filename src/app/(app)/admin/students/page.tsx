@@ -3,7 +3,11 @@ import { requirePageAdmin } from '@/server/auth/guards';
 import { listApprovedStudents, listProfiles } from '@/server/services/admin';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { AddApprovedStudentForm, ImportApprovedStudentsForm } from '@/components/admin/students-actions';
-import { DeleteApprovedStudentButton, DeleteProfileButton } from '@/components/admin/profile-actions';
+import {
+  ChangeIndexNumberButton,
+  DeleteApprovedStudentButton,
+  DeleteProfileButton,
+} from '@/components/admin/profile-actions';
 import { formatDate, roleLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Manage students' };
@@ -96,6 +100,11 @@ export default async function AdminStudentsPage() {
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">Accounts ({profiles.total})</h2>
+        <p className="text-xs text-faint">
+          To keep an admin sign-in separate from your student identity, change your own
+          account to a dedicated index number. The old index is released, so you can then
+          register normally with your real student index and be marked for attendance.
+        </p>
         {profiles.items.length === 0 ? (
           <EmptyState title="No accounts yet" description="Registered students will appear here." />
         ) : (
@@ -134,14 +143,21 @@ export default async function AdminStudentsPage() {
                       {profile.lastActiveAt ? formatDate(profile.lastActiveAt) : '—'}
                     </td>
                     <td data-label="Actions">
-                      {profile.id === actor.id ? (
-                        <span className="text-xs text-faint">—</span>
-                      ) : (
-                        <DeleteProfileButton
+                      <div className="flex flex-col items-start gap-2">
+                        <ChangeIndexNumberButton
                           profileId={profile.id}
-                          label={profile.displayName ?? profile.indexNumber}
+                          indexNumber={profile.indexNumber}
+                          isSelf={profile.id === actor.id}
                         />
-                      )}
+                        {profile.id === actor.id ? (
+                          <span className="text-xs text-faint">This is you</span>
+                        ) : (
+                          <DeleteProfileButton
+                            profileId={profile.id}
+                            label={profile.displayName ?? profile.indexNumber}
+                          />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

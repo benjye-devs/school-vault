@@ -86,8 +86,8 @@ const SELECT_SESSION_BASE = `
          s.status,
          s.attendance_code_hash IS NOT NULL AS has_attendance_code,
          s.created_by,
-         p.display_name AS creator_name,
-         p.role AS creator_role,
+         pd.display_name AS creator_name,
+         pd.role AS creator_role,
          s.created_at,
          s.updated_at,
          COUNT(r.id)::int AS student_count,
@@ -97,9 +97,16 @@ const SELECT_SESSION_BASE = `
          COUNT(CASE WHEN r.status = 'pending' THEN 1 END)::int AS pending_count
     FROM public.attendance_sessions s
     JOIN public.courses c ON c.id = s.course_id
-    JOIN public.profiles p ON p.id = s.created_by
+    LEFT JOIN public.profile_directory pd ON pd.id = s.created_by
     LEFT JOIN public.attendance_records r ON r.session_id = s.id
 `;
+
+/**
+ * The directory view is not backed by a primary key, so PostgreSQL cannot
+ * infer functional dependency from `pd.id`. Every query that groups the
+ * session base must group the creator columns too.
+ */
+const SESSION_GROUP_BY = 'GROUP BY s.id, c.id, pd.id, pd.display_name, pd.role';
 
 function mapSession(row: AttendanceSessionRow): AttendanceSession {
   const dateStr =
@@ -161,6 +168,11 @@ export interface CreateSessionInput {
   sessionDate: string; // YYYY-MM-DD
   startTime: string;   // HH:mm or HH:mm:ss
   topic?: string | null;
+  /**
+   * Only honoured for administrators. A course representative can never
+   * create a second session for the same course, date and time; the database
+   * guard enforces this too.
+   */
   allowDuplicate?: boolean;
   codeCheckIn?: AttendanceCodeSettings;
 }
@@ -208,7 +220,7 @@ export async function createAttendanceSession(
     return res.rows.length > 0;
   });
 
-  if (isDuplicate && actor.role !== 'admin' && !input.allowDuplicate) {
+  if (isDuplicate && actor.role !== 'admin') {
     throw conflict(
       'An attendance session for this course, date, and time already exists.',
     );
@@ -287,7 +299,7 @@ export async function getAttendanceSession(
     const res = await tx.query<AttendanceSessionRow>(
       `${SELECT_SESSION_BASE}
         WHERE s.id = $1
-        GROUP BY s.id, c.id, p.id`,
+        ${SESSION_GROUP_BY}`,
       [sessionId],
     );
     return res.rows[0];
@@ -318,8 +330,8 @@ export async function getAttendanceSession(
               r.marked_at,
               r.updated_at
          FROM public.attendance_records r
-         JOIN public.profiles p ON p.id = r.student_id
-         LEFT JOIN public.profiles m ON m.id = r.marked_by
+         JOIN public.attendance_student_directory() p ON p.id = r.student_id
+         LEFT JOIN public.profile_directory m ON m.id = r.marked_by
         WHERE r.session_id = $1
         ORDER BY p.index_number ASC`,
       [sessionId],
@@ -365,7 +377,7 @@ export async function listAttendanceSessions(
     const res = await tx.query<AttendanceSessionRow>(
       `${SELECT_SESSION_BASE}
        ${where}
-       GROUP BY s.id, c.id, p.id
+       ${SESSION_GROUP_BY}
        ORDER BY s.session_date DESC, s.start_time DESC`,
       params,
     );
@@ -411,11 +423,20 @@ export async function updateAttendanceRecords(
 
   await assertAttendanceManager(actor, sessionRow.course_id);
 
+  const validRecords = records.filter((rec) =>
+    ['pending', 'present', 'absent', 'late'].includes(rec.status),
+  );
+
   let updatedCount = 0;
   const correctionReason = reason?.trim() || null;
   if (correctionReason && correctionReason.length > 500) {
     throw badRequest('The correction reason must be 500 characters or fewer.');
   }
+  const changes: Array<{
+    studentId: string;
+    from: AttendanceRecordStatus;
+    to: AttendanceRecordStatus;
+  }> = [];
 
   await withActor(actor.id, async (tx) => {
     const existing = await tx.query<{
@@ -427,34 +448,37 @@ export async function updateAttendanceRecords(
         WHERE session_id = $1`,
       [sessionId],
     );
-    const currentStatuses = new Map(
-      existing.rows.map((row) => [row.student_id, row.status]),
-    );
+    // The same snapshot drives the correction check and the old -> new audit.
+    const previous = new Map(existing.rows.map((row) => [row.student_id, row.status]));
     const corrections = records.filter((record) => {
-      const current = currentStatuses.get(record.studentId);
+      const current = previous.get(record.studentId);
       return current !== undefined && current !== 'pending' && current !== record.status;
     });
     if (actor.role === 'course_rep' && corrections.length > 0 && !correctionReason) {
       throw badRequest('Add a reason when correcting an attendance record.');
     }
 
-    for (const rec of records) {
-      if (!['pending', 'present', 'absent', 'late'].includes(rec.status)) {
-        continue;
-      }
+    for (const rec of validRecords) {
+      const from = previous.get(rec.studentId);
+      const isPending = rec.status === 'pending';
       const res = await tx.query(
         `UPDATE public.attendance_records
             SET status = $1,
                 marked_by = $2,
-                marked_at = now()
-          WHERE session_id = $3 AND student_id = $4`,
-        [rec.status, actor.id, sessionId, rec.studentId],
+                marked_at = CASE WHEN $3::boolean THEN NULL ELSE now() END
+          WHERE session_id = $4 AND student_id = $5`,
+        [rec.status, isPending ? null : actor.id, isPending, sessionId, rec.studentId],
       );
       updatedCount += res.rowCount;
+      if (from && from !== rec.status) {
+        changes.push({ studentId: rec.studentId, from, to: rec.status });
+      }
     }
 
     if (finalize) {
       if (sessionRow.has_attendance_code) {
+        // Code sessions leave unchecked-in students pending; finalising is the
+        // moment they become official absences.
         const absent = await tx.query(
           `UPDATE public.attendance_records
               SET status = 'absent',
@@ -464,6 +488,21 @@ export async function updateAttendanceRecords(
           [sessionId, actor.id],
         );
         updatedCount += absent.rowCount;
+      } else {
+        // Manually marked sessions may only be finalised once every record has
+        // a real status. Pending is never silently treated as an absence.
+        const pending = await tx.query<{ count: number | string }>(
+          `SELECT count(*)::int AS count
+             FROM public.attendance_records
+            WHERE session_id = $1 AND status = 'pending'`,
+          [sessionId],
+        );
+        const pendingCount = toNumber(pending.rows[0]?.count ?? 0);
+        if (pendingCount > 0) {
+          throw badRequest(
+            `Cannot finalize: ${pendingCount} ${pendingCount === 1 ? 'student is' : 'students are'} still pending. Mark every student first.`,
+          );
+        }
       }
       await tx.query(
         `UPDATE public.attendance_sessions
@@ -487,6 +526,7 @@ export async function updateAttendanceRecords(
           modifiedStudentIds: records.map((r) => r.studentId),
           correctedStudentIds: corrections.map((record) => record.studentId),
           correctionReason: correctionReason ?? undefined,
+          changes,
         }),
         actor.id,
       ],
@@ -589,12 +629,19 @@ export async function getStudentAttendance(
     markedAt: toIsoOrNull(r.marked_at),
   }));
 
+  // Calculations:
+  // Attendance Percentage = (Present + Late) / Marked Finalized Sessions * 100.
+  // Late is also reported separately. Neither draft sessions nor pending
+  // records count as absences, and a pending record inside a legacy finalized
+  // session is excluded from the denominator rather than counted against the
+  // student.
   const finalized = history.filter((h) => h.sessionStatus === 'finalized');
+  const markedFinalized = finalized.filter((h) => h.status !== 'pending');
   const totalFinalizedSessions = finalized.length;
-  const presentCount = finalized.filter((h) => h.status === 'present').length;
-  const absentCount = finalized.filter((h) => h.status === 'absent').length;
-  const lateCount = finalized.filter((h) => h.status === 'late').length;
-  const markedSessions = presentCount + absentCount + lateCount;
+  const presentCount = markedFinalized.filter((h) => h.status === 'present').length;
+  const absentCount = markedFinalized.filter((h) => h.status === 'absent').length;
+  const lateCount = markedFinalized.filter((h) => h.status === 'late').length;
+  const markedSessions = markedFinalized.length;
 
   const attendancePercentage =
     markedSessions > 0
@@ -625,10 +672,7 @@ export async function getCourseRepAttendanceSummary(
   const totalStudents = await withActor(actor.id, async (tx) => {
     const res = await tx.query<{ count: number | string }>(
       `SELECT count(*)::bigint AS count
-         FROM public.profiles
-        WHERE role = 'student'
-          AND account_status = 'active'
-          AND registration_status = 'approved'`,
+         FROM public.attendance_student_directory()`,
     );
     return toNumber(res.rows[0]?.count ?? 0);
   });
@@ -736,7 +780,7 @@ export async function getAdminAttendanceOverview(
 
     const recentSessionsRes = await tx.query<AttendanceSessionRow>(
       `${SELECT_SESSION_BASE}
-       GROUP BY s.id, c.id, p.id
+       ${SESSION_GROUP_BY}
        ORDER BY s.session_date DESC, s.start_time DESC
        LIMIT 10`,
     );
