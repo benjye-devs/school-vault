@@ -284,7 +284,7 @@ Notes:
 - The app is fully dynamic (it reads the session cookie), so there is nothing to
   pre-render beyond the marketing-free shell.
 - Set `APP_URL` to the production origin so generated reset links are correct, and set the
-  Resend variables above so self-service password-reset e-mails can be delivered.
+  Brevo variables above so self-service password-reset e-mails can be delivered.
 - Apply `supabase/migrations/0016_email_password_reset.sql` before deploying the code that
   calls it (`npm run db:migrate`).
 
