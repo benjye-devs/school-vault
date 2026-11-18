@@ -224,9 +224,18 @@ official `POST https://api.brevo.com/v3/smtp/email` REST endpoint. Create an API
 transactional e-mail permission, verify the sender address or authenticate its sending
 domain, and set `BREVO_API_KEY` plus `PASSWORD_RESET_FROM` in production. Configure
 `PASSWORD_RESET_FROM` as the bare verified address; the legacy `Name <address>` form is also
-accepted. `PASSWORD_RESET_REPLY_TO` is optional. The reset link is built from `APP_URL`, so
-it must be the public origin. No e-mail library is added — the provider is called with
-`fetch`. If the provider is not configured, requests still receive the identical generic
+accepted. `PASSWORD_RESET_REPLY_TO` is optional.
+
+Brevo cannot authenticate free sender domains such as `gmail.com`. A verified free address
+can still be configured, but Brevo treats this as a temporary fallback and rewrites the
+actual outbound From address to a managed transactional domain (for example,
+`benjaminsarpong444@5000001.t-sender-sib.com`). Recipients will see that managed address,
+not the configured Gmail address; preserving a branded From address requires a custom
+domain authenticated with DKIM and DMARC. Do not attempt to authenticate a free domain.
+
+The reset link is built from `APP_URL`, so it must be the public origin. No e-mail library is
+added — the provider is called with `fetch`. If the provider is not configured, requests
+still receive the identical generic
 success response, and no reset token is left active. The earlier administrator-assisted
 workflow is preserved: clients that post `mode: 'admin'` (and an optional `reason`) to
 `/api/auth/password/forgot` still create a pending request for the admin console instead of
