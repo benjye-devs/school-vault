@@ -5,13 +5,23 @@ import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
 import { apiPost } from '@/lib/client';
 import { PasswordInput } from '@/components/password-input';
+import {
+  ArrowRight,
+  AtSign,
+  GraduationCap,
+  Hash,
+  Layers3,
+  LockKeyhole,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
 
 function Message({ tone, children }: { tone: 'error' | 'success'; children: string }) {
   if (tone === 'error') {
     return (
       <p
         role="alert"
-        className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger"
+        className="cv-enter rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger"
       >
         {children}
       </p>
@@ -20,10 +30,75 @@ function Message({ tone, children }: { tone: 'error' | 'success'; children: stri
   return (
     <p
       role="status"
-      className="rounded-lg border border-ok/20 bg-ok-soft px-3 py-2 text-sm text-ok"
+      className="cv-enter rounded-lg border border-ok/20 bg-ok-soft px-3 py-2 text-sm text-ok"
     >
       {children}
     </p>
+  );
+}
+
+function AuthField({
+  id,
+  label,
+  icon,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="auth-field">
+      <label className="auth-label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="auth-input-wrap">
+        {icon ? (
+          <span className="auth-input-icon" aria-hidden="true">
+            {icon}
+          </span>
+        ) : null}
+        {children}
+      </div>
+      {hint ? <p className="auth-hint">{hint}</p> : null}
+    </div>
+  );
+}
+
+function passwordScore(value: string): number {
+  if (!value) return 0;
+  let score = 0;
+  if (value.length >= 6) score += 1;
+  if (/[A-Za-z]/.test(value) && /\d/.test(value)) score += 1;
+  if (value.length >= 10) score += 1;
+  if (/[^A-Za-z0-9]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value))) score += 1;
+  return Math.min(score, 4);
+}
+
+const STRENGTH_LABELS = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
+
+function PasswordStrength({ value }: { value: string }) {
+  const score = passwordScore(value);
+
+  return (
+    <div className="auth-strength" aria-live="polite">
+      <div className="auth-strength-bars">
+        {[1, 2, 3, 4].map((level) => (
+          <span
+            key={level}
+            data-filled={level <= score}
+            data-level={score}
+            aria-hidden="true"
+          />
+        ))}
+      </div>
+      <p className="auth-strength-label">
+        {value ? `Password strength: ${STRENGTH_LABELS[score]}` : 'Use at least 6 characters with a letter and a number.'}
+      </p>
+    </div>
   );
 }
 
@@ -63,15 +138,19 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-6">
-      <h1 className="text-xl">Sign in</h1>
-      <p className="mt-1 text-sm text-muted">
-        Use the index number and password you chose when creating your account. Accounts for index
-        numbers already on the class list are ready immediately; new index numbers wait for
-        administrator approval.
-      </p>
+    <form onSubmit={onSubmit} className="auth-card">
+      <div>
+        <span className="auth-eyebrow">
+          <Sparkles size={12} aria-hidden="true" /> Student access
+        </span>
+        <h1 className="auth-title">Sign in to ClassVault</h1>
+        <p className="auth-subtitle">
+          Use the index number and password you chose when registering. Approved class lists get
+          instant access; new accounts wait for administrator approval.
+        </p>
+      </div>
 
-      <div className="mt-5 space-y-4">
+      <div className="mt-6 space-y-4">
         {error ? (
           <Message
             tone={params.get('registered') || params.get('reset') === 'success' ? 'success' : 'error'}
@@ -80,43 +159,48 @@ export function LoginForm() {
           </Message>
         ) : null}
 
-        <div>
-          <label className="cv-label" htmlFor="indexNumber">
-            Index number
-          </label>
+        <AuthField id="indexNumber" label="Index number" icon={<Hash size={16} />}>
           <input
             id="indexNumber"
             name="indexNumber"
-            className="cv-input"
+            className="auth-input"
             placeholder="e.g. 12345678"
             autoComplete="username"
             required
             autoFocus
           />
-        </div>
+        </AuthField>
 
-        <div>
-          <label className="cv-label" htmlFor="password">
-            Password
-          </label>
+        <AuthField id="password" label="Password">
           <PasswordInput
             id="password"
             name="password"
+            className="auth-input auth-input-password"
+            icon={<LockKeyhole size={16} />}
             autoComplete="current-password"
           />
-        </div>
+        </AuthField>
 
-        <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+        <button type="submit" className="auth-btn" disabled={busy}>
+          {busy ? (
+            <>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              Signing in…
+            </>
+          ) : (
+            <>
+              Sign in <ArrowRight size={16} aria-hidden="true" />
+            </>
+          )}
         </button>
       </div>
 
-      <div className="mt-5 flex flex-col gap-1 border-t border-line pt-4 text-sm">
-        <a href="/forgot-password" className="text-accent hover:underline">
+      <div className="auth-foot">
+        <a href="/forgot-password" className="auth-link">
           Forgot password?
         </a>
-        <a href="/register" className="text-accent hover:underline">
-          Create an account
+        <a href="/register" className="auth-link">
+          Create an account <ArrowRight size={14} aria-hidden="true" />
         </a>
       </div>
     </form>
@@ -127,6 +211,8 @@ export function RegisterForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -156,123 +242,127 @@ export function RegisterForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-6">
-      <h1 className="text-xl">Create your account</h1>
-      <p className="mt-1 text-sm text-muted">
-        Anyone with a valid index number can register. If your index number is already on the class
-        list you can use the library immediately; otherwise an administrator must approve you first.
-      </p>
+    <form onSubmit={onSubmit} className="auth-card">
+      <div>
+        <span className="auth-eyebrow">
+          <Sparkles size={12} aria-hidden="true" /> Join your class
+        </span>
+        <h1 className="auth-title">Create your account</h1>
+        <p className="auth-subtitle">
+          Use a valid index number to register. Already on the class list? Your library opens right
+          away — otherwise an administrator approves you first.
+        </p>
+      </div>
 
       <div className="mt-5 space-y-4">
         {error ? <Message tone="error">{error}</Message> : null}
 
-        <div>
-          <label className="cv-label" htmlFor="indexNumber">
-            Index number
-          </label>
+        <AuthField id="indexNumber" label="Index number" icon={<Hash size={16} />}>
           <input
             id="indexNumber"
             name="indexNumber"
-            className="cv-input"
+            className="auth-input"
             placeholder="e.g. 12345678"
             autoComplete="username"
             required
             autoFocus
           />
-        </div>
+        </AuthField>
 
-        <div>
-          <label className="cv-label" htmlFor="displayName">
-            Full name
-          </label>
+        <AuthField id="displayName" label="Full name" icon={<UserRound size={16} />}>
           <input
             id="displayName"
             name="displayName"
-            className="cv-input"
+            className="auth-input"
             autoComplete="name"
+            placeholder="Your name as it appears on the class list"
             required
             minLength={2}
           />
-        </div>
+        </AuthField>
 
-        <div>
-          <label className="cv-label" htmlFor="email">
-            E-mail address
-          </label>
+        <AuthField id="email" label="E-mail address" icon={<AtSign size={16} />}>
           <input
             id="email"
             name="email"
             type="email"
-            className="cv-input"
+            className="auth-input"
+            placeholder="you@example.com"
             autoComplete="email"
             required
           />
-        </div>
+        </AuthField>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="cv-label" htmlFor="programme">
-              Programme
-            </label>
+          <AuthField id="programme" label="Programme" icon={<GraduationCap size={16} />}>
             <input
               id="programme"
               name="programme"
-              className="cv-input"
+              className="auth-input"
               placeholder="e.g. BSc Computer Science"
               required
             />
-          </div>
-          <div>
-            <label className="cv-label" htmlFor="level">
-              Level
-            </label>
+          </AuthField>
+          <AuthField id="level" label="Level" icon={<Layers3 size={16} />}>
             <input
               id="level"
               name="level"
-              className="cv-input"
+              className="auth-input"
               placeholder="e.g. 100"
               defaultValue="100"
               required
             />
-          </div>
+          </AuthField>
         </div>
 
         <div>
-          <label className="cv-label" htmlFor="password">
+          <label className="auth-label" htmlFor="password">
             Password
           </label>
           <PasswordInput
             id="password"
             name="password"
+            className="auth-input auth-input-password"
+            icon={<LockKeyhole size={16} />}
             autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
           />
-          <p className="mt-1 text-xs text-faint">
-            At least 6 characters, including a letter and a number.
-          </p>
+          <PasswordStrength value={password} />
         </div>
 
-        <div>
-          <label className="cv-label" htmlFor="confirmPassword">
-            Confirm password
-          </label>
+        <AuthField id="confirmPassword" label="Confirm password">
           <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
+            className="auth-input auth-input-password"
+            icon={<LockKeyhole size={16} />}
             autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
           />
-        </div>
+        </AuthField>
 
-        <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Creating your account…' : 'Create account'}
+        <button type="submit" className="auth-btn" disabled={busy}>
+          {busy ? (
+            <>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              Creating your account…
+            </>
+          ) : (
+            <>
+              Create account <ArrowRight size={16} aria-hidden="true" />
+            </>
+          )}
         </button>
       </div>
 
-      <p className="mt-5 border-t border-line pt-4 text-sm">
-        Already registered?{' '}
-        <a href="/login" className="text-accent hover:underline">
-          Sign in
+      <div className="auth-foot">
+        <span>Already registered?</span>
+        <a href="/login" className="auth-link">
+          Sign in <ArrowRight size={14} aria-hidden="true" />
         </a>
-      </p>
+      </div>
     </form>
   );
 }
@@ -341,63 +431,88 @@ export function ForgotPasswordForm() {
     status === 'sent' || status === 'admin_requested' ? 'success' : 'error';
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-6">
-      <h1 className="text-xl">Forgot your password?</h1>
-      <p className="mt-1 text-sm text-muted">
-        Enter your student index number. If an email is registered to it, we&apos;ll send a one-time
-        reset link. Otherwise you can ask an administrator to send you one.
-      </p>
+    <form onSubmit={onSubmit} className="auth-card">
+      <div>
+        <span className="auth-eyebrow">
+          <Sparkles size={12} aria-hidden="true" /> Account recovery
+        </span>
+        <h1 className="auth-title">Forgot your password?</h1>
+        <p className="auth-subtitle">
+          Enter your student index number. If an email is registered, we&apos;ll send a one-time
+          reset link. Otherwise you can ask an administrator to send you one.
+        </p>
+      </div>
 
       <div className="mt-5 space-y-4">
         {error ? <Message tone="error">{error}</Message> : null}
         {message ? <Message tone={messageTone}>{message}</Message> : null}
 
-        <div>
-          <label className="cv-label" htmlFor="indexNumber">
-            Index number
-          </label>
+        <AuthField
+          id="indexNumber"
+          label="Index number"
+          icon={<Hash size={16} />}
+          hint="No need to enter your email — we use the one on your account."
+        >
           <input
             id="indexNumber"
             name="indexNumber"
-            className="cv-input"
+            className="auth-input"
             placeholder="e.g. 12345678"
             autoComplete="username"
             maxLength={64}
             required
             autoFocus
           />
-          <p className="mt-1 text-xs text-faint">
-            You don&apos;t need to enter your email address — we use the one on your account.
-          </p>
-        </div>
+        </AuthField>
 
-        <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Checking…' : 'Continue'}
+        <button type="submit" className="auth-btn" disabled={busy}>
+          {busy ? (
+            <>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              Checking…
+            </>
+          ) : (
+            <>
+              Continue <ArrowRight size={16} aria-hidden="true" />
+            </>
+          )}
         </button>
 
         {canRequestAdmin ? (
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <p className="text-sm text-muted">
-              Once an administrator issues your link, sign in with it to add your email address to
-              your account from My account.
+          <div className="cv-enter auth-mini-note flex-col items-stretch">
+            <p className="flex items-start gap-0.5">
+              <Sparkles size={14} aria-hidden="true" />
+              <span>
+                Once an administrator issues your link, sign in with it to add your email address
+                from My account.
+              </span>
             </p>
             <button
               type="button"
-              className="cv-btn cv-btn-secondary mt-3 w-full"
+              className="auth-btn mt-2"
               onClick={requestAdminLink}
               disabled={adminBusy}
             >
-              {adminBusy ? 'Sending request…' : 'Request reset link from admin'}
+              {adminBusy ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  Sending request…
+                </>
+              ) : (
+                <>
+                  Request reset link from admin <ArrowRight size={16} aria-hidden="true" />
+                </>
+              )}
             </button>
           </div>
         ) : null}
       </div>
 
-      <p className="mt-5 border-t border-line pt-4 text-sm">
-        <a href="/login" className="text-accent hover:underline">
-          Back to sign in
+      <div className="auth-foot">
+        <a href="/login" className="auth-link">
+          <ArrowRight size={14} aria-hidden="true" className="rotate-180" /> Back to sign in
         </a>
-      </p>
+      </div>
     </form>
   );
 }
@@ -406,6 +521,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -430,47 +546,59 @@ export function ResetPasswordForm({ token }: { token: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-6">
-      <h1 className="text-xl">Choose a new password</h1>
-      <p className="mt-1 text-sm text-muted">
-        This link can be used once and expires after 30 minutes. All of your other sessions will be
-        signed out.
-      </p>
+    <form onSubmit={onSubmit} className="auth-card">
+      <div>
+        <span className="auth-eyebrow">
+          <Sparkles size={12} aria-hidden="true" /> One-time link
+        </span>
+        <h1 className="auth-title">Choose a new password</h1>
+        <p className="auth-subtitle">
+          This link can be used once and expires after 30 minutes. All other sessions will be signed
+          out when you save.
+        </p>
+      </div>
 
       <div className="mt-5 space-y-4">
         {error ? <Message tone="error">{error}</Message> : null}
 
         <div>
-          <label className="cv-label" htmlFor="newPassword">
+          <label className="auth-label" htmlFor="newPassword">
             New password
           </label>
           <PasswordInput
             id="newPassword"
             name="newPassword"
+            className="auth-input auth-input-password"
+            icon={<LockKeyhole size={16} />}
             autoComplete="new-password"
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
             autoFocus
           />
-          <ul className="mt-2 space-y-1 text-xs text-faint">
-            <li>• At least 6 characters</li>
-            <li>• At least one letter</li>
-            <li>• At least one number</li>
-            <li>• No more than 200 characters</li>
-          </ul>
+          <PasswordStrength value={newPassword} />
         </div>
 
-        <div>
-          <label className="cv-label" htmlFor="confirmPassword">
-            Confirm new password
-          </label>
+        <AuthField id="confirmPassword" label="Confirm new password">
           <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
+            className="auth-input auth-input-password"
+            icon={<LockKeyhole size={16} />}
             autoComplete="new-password"
           />
-        </div>
+        </AuthField>
 
-        <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Saving…' : 'Set new password'}
+        <button type="submit" className="auth-btn" disabled={busy}>
+          {busy ? (
+            <>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              Saving…
+            </>
+          ) : (
+            <>
+              Set new password <ArrowRight size={16} aria-hidden="true" />
+            </>
+          )}
         </button>
       </div>
     </form>

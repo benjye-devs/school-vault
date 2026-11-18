@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ChangeEvent, type ReactNode } from 'react';
 
 interface PasswordInputProps {
   id: string;
@@ -8,6 +8,10 @@ interface PasswordInputProps {
   autoComplete?: string;
   required?: boolean;
   autoFocus?: boolean;
+  className?: string;
+  icon?: ReactNode;
+  value?: string;
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
 }
 
 /**
@@ -20,25 +24,36 @@ export function PasswordInput({
   autoComplete,
   required = true,
   autoFocus = false,
+  className = 'cv-input',
+  icon,
+  value,
+  onChange,
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
+  const hasIcon = icon !== undefined;
 
   return (
     <div className="relative">
+      {hasIcon ? <span className="auth-input-icon">{icon}</span> : null}
       <input
         id={id}
         name={name}
         type={visible ? 'text' : 'password'}
-        className="cv-input"
-        style={{ paddingRight: '3.75rem' }}
+        className={className}
+        style={{
+          paddingRight: '4.1rem',
+          ...(hasIcon ? { paddingLeft: '2.65rem' } : {}),
+        }}
         autoComplete={autoComplete}
         required={required}
         autoFocus={autoFocus}
+        value={value}
+        onChange={onChange}
       />
       <button
         type="button"
-        onClick={() => setVisible((value) => !value)}
-        className="absolute inset-y-0 right-1 my-auto h-7 rounded px-2 text-xs font-medium text-muted hover:text-ink"
+        onClick={() => setVisible((current) => !current)}
+        className="absolute inset-y-0 right-1 my-auto h-7 rounded px-2 text-xs font-medium text-muted transition-colors hover:text-ink"
         aria-controls={id}
         aria-pressed={visible}
         aria-label={visible ? 'Hide password' : 'Show password'}
