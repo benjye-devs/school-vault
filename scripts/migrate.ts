@@ -52,7 +52,13 @@ async function main(): Promise<void> {
     console.log(`> applying ${file}`);
     await withOwner(async (tx) => {
       await tx.exec(sql);
-      await tx.query('INSERT INTO public.schema_migrations (name) VALUES ($1)', [file]);
+      // Some legacy migrations record themselves. This keeps the runner
+      // idempotent when that happens instead of failing on a duplicate key.
+      await tx.query(
+        `INSERT INTO public.schema_migrations (name) VALUES ($1)
+         ON CONFLICT (name) DO NOTHING`,
+        [file],
+      );
     });
   }
 
