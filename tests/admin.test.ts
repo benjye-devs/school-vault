@@ -200,7 +200,7 @@ describe('administrative flows', () => {
     expect(second.status).toBe(400);
   });
 
-  it('answers a reset request identically for an unknown index number', async () => {
+  it('reports a missing e-mail for an unknown index number', async () => {
     const response = await forgotRoute(
       jsonRequest('http://localhost/api/auth/password/forgot', {
         indexNumber: 'CSC/2021/999',
@@ -210,7 +210,8 @@ describe('administrative flows', () => {
     expect(response.status).toBe(200);
     const payload = await response.json();
     expect(payload.ok).toBe(true);
-    expect(payload.message).toMatch(/if that index number/i);
+    expect(payload.status).toBe('no_email');
+    expect(payload.message).toMatch(/email not found/i);
 
     // Nothing was recorded.
     const count = await withOwner(async (tx) => {

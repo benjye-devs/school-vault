@@ -234,16 +234,24 @@ export async function login(input: LoginInput): Promise<LoginResult> {
 /* Profile                                                                      */
 /* -------------------------------------------------------------------------- */
 
+function isDuplicateEmailError(error: unknown): boolean {
+  const dbError = error as { code?: unknown; constraint?: unknown; message?: unknown };
+  if (dbError?.code !== '23505') return false;
+  const constraint = typeof dbError.constraint === 'string' ? dbError.constraint : '';
+  const message = typeof dbError.message === 'string' ? dbError.message : '';
+  return constraint === 'profiles_email_lower_key' || message.includes('profiles_email_lower_key');
+}
+
 /**
  * Update the fields an account holder may change for themselves.
  *
- * Only the display name is self-service; the index number, role, registration
- * status and account status stay under administrator control.
+ * Display name and e-mail address are self-service; the index number, role,
+ * registration status and account status stay under administrator control.
  */
 export async function updateOwnProfile(
   actor: Actor,
-  input: { displayName: string },
-): Promise<{ displayName: string }> {
+  input: { displayName: string; email?: string | null },
+): Promise<{ displayName: string; email: string | null }> {
   const displayName = (input.displayName ?? '').trim().replace(/\s+/g, ' ');
   if (displayName.length < 2) {
     throw badRequest('Enter your full name.');
@@ -252,18 +260,62 @@ export async function updateOwnProfile(
     throw badRequest('Your name must be 120 characters or fewer.');
   }
 
-  await withActor(actor.id, async (tx) => {
-    await tx.query('UPDATE public.profiles SET display_name = $2 WHERE id = $1', [
-      actor.id,
-      displayName,
-    ]);
-    await tx.query(
-      `SELECT public.write_audit('profile.updated', 'profile', $1, $2, $3)`,
-      [actor.id, JSON.stringify({ from: actor.displayName, to: displayName }), actor.id],
-    );
-  });
+  let emailUpdate: string | undefined;
+  if (input.email !== undefined && input.email !== null && String(input.email).trim() !== '') {
+    const email = normaliseEmail(input.email);
+    if (!isValidEmail(email)) throw badRequest('Enter a valid e-mail address.');
+    emailUpdate = email;
+  }
 
-  return { displayName };
+  let savedEmail = emailUpdate ?? null;
+  try {
+    await withActor(actor.id, async (tx) => {
+      const current = await tx.query<{ email: string | null }>(
+        'SELECT email FROM public.profiles WHERE id = $1',
+        [actor.id],
+      );
+      const previousEmail = current.rows[0]?.email ?? null;
+      savedEmail = emailUpdate ?? previousEmail;
+
+      await tx.query('UPDATE public.profiles SET display_name = $2, email = $3 WHERE id = $1', [
+        actor.id,
+        displayName,
+        savedEmail,
+      ]);
+      await tx.query(
+        `SELECT public.write_audit('profile.updated', 'profile', $1, $2, $3)`,
+        [
+          actor.id,
+          JSON.stringify({
+            from: actor.displayName,
+            to: displayName,
+            emailFrom: previousEmail,
+            emailTo: savedEmail,
+          }),
+          actor.id,
+        ],
+      );
+    });
+  } catch (error) {
+    if (isDuplicateEmailError(error)) {
+      throw badRequest('That e-mail address is already registered to another account.');
+    }
+    throw error;
+  }
+
+  return { displayName, email: savedEmail };
+}
+
+/** Read the current account e-mail for the signed-in profile form. */
+export async function getOwnEmail(actor: Actor): Promise<string | null> {
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ email: string | null }>(
+      'SELECT email FROM public.profiles WHERE id = $1',
+      [actor.id],
+    );
+    return result.rows;
+  });
+  return rows[0]?.email ?? null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -398,25 +450,41 @@ export async function requestPasswordReset(
 export const ADMIN_PASSWORD_RESET_REQUEST_MESSAGE =
   'If that index number has an account, a password reset request has been sent to your administrator.';
 
-/** Identical answer for every index number, valid or not. */
-export const PASSWORD_RESET_REQUEST_MESSAGE =
-  `If that index number has an account, we've emailed a one-time reset link ` +
-  `to the address registered to it. It expires in ${PASSWORD_RESET_TTL_MINUTES} minutes.`;
+/** Shown when an address is registered and the provider accepted the message. */
+export const PASSWORD_RESET_EMAIL_SENT_MESSAGE =
+  `Email found — a one-time reset link has been sent to the address on your account. ` +
+  `It expires in ${PASSWORD_RESET_TTL_MINUTES} minutes.`;
+
+/** Shown when no address is registered for the supplied index number. */
+export const PASSWORD_RESET_EMAIL_MISSING_MESSAGE =
+  'Email not found — there is no e-mail address registered to this index number. ' +
+  'Request a reset link from your administrator below.';
+
+/** Shown when delivery fails. The token has already been revoked. */
+export const PASSWORD_RESET_DELIVERY_FAILED_MESSAGE =
+  'We found your email but could not send the link. Please try again, or request a ' +
+  'reset link from your administrator below.';
+
+export type EmailPasswordResetStatus = 'sent' | 'no_email' | 'delivery_failed';
+
+export interface EmailPasswordResetResult {
+  status: EmailPasswordResetStatus;
+}
 
 /**
  * Issue and e-mail a self-service reset link.
  *
  * The database function looks the account up by index number and returns the
- * registered address only when one exists. Nothing here distinguishes an
- * unknown index number from a failed delivery, so callers always answer with
- * the same generic success message.
+ * registered address only when one exists. The reported status lets the UI
+ * offer the administrator-assisted flow to students without an address, while
+ * failed deliveries remain distinguishable for retry guidance.
  */
 export async function requestEmailPasswordReset(
   indexNumber: string,
   ip?: string | null,
-): Promise<{ delivered: boolean }> {
+): Promise<EmailPasswordResetResult> {
   const normalised = normaliseIndexNumber(indexNumber ?? '');
-  if (!normalised) return { delivered: false };
+  if (!normalised) return { status: 'no_email' };
 
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60_000);
@@ -435,13 +503,12 @@ export async function requestEmailPasswordReset(
   );
 
   const target = rows[0];
-  if (!target?.email) return { delivered: false };
+  if (!target?.email) return { status: 'no_email' };
 
   try {
     await sendPasswordResetEmail({ to: target.email, token, expiresAt });
-    return { delivered: true };
+    return { status: 'sent' };
   } catch (error) {
-    // Never let a mail failure reveal that the index number was recognised.
     console.error('[classvault] password reset e-mail could not be sent:', error);
     try {
       await withActor(
@@ -454,7 +521,7 @@ export async function requestEmailPasswordReset(
     } catch (revokeError) {
       console.error('[classvault] could not revoke undelivered reset token:', revokeError);
     }
-    return { delivered: false };
+    return { status: 'delivery_failed' };
   }
 }
 

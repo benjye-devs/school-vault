@@ -17,7 +17,9 @@ import { withOwner } from '@/server/db/client';
 import { hashToken } from '@/server/auth/session';
 import {
   isPasswordResetTokenValid,
-  PASSWORD_RESET_REQUEST_MESSAGE,
+  PASSWORD_RESET_DELIVERY_FAILED_MESSAGE,
+  PASSWORD_RESET_EMAIL_MISSING_MESSAGE,
+  PASSWORD_RESET_EMAIL_SENT_MESSAGE,
 } from '@/server/services/auth';
 import { POST as forgotRoute } from '@/app/api/auth/password/forgot/route';
 import { POST as resetRoute } from '@/app/api/auth/password/reset/route';
@@ -140,7 +142,11 @@ describe('e-mailed password recovery', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, message: PASSWORD_RESET_REQUEST_MESSAGE });
+    expect(await response.json()).toEqual({
+      ok: true,
+      status: 'sent',
+      message: PASSWORD_RESET_EMAIL_SENT_MESSAGE,
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = fetchMock.mock.calls[0];
@@ -187,27 +193,19 @@ describe('e-mailed password recovery', () => {
     expect(await isPasswordResetTokenValid(token)).toBe(true);
   });
 
-  it('answers an unknown index number identically and sends no e-mail', async () => {
+  it('reports a missing e-mail without sending a message or creating a token', async () => {
     const unknown = await forgotRoute(
       jsonRequest('http://localhost/api/auth/password/forgot', { indexNumber: 'CSC/2021/999' }),
     );
-    const knownStudent = await registerTestStudent({
-      indexNumber: 'CSC/2021/031',
-      email: 'known@example.test',
-      password: OLD_PASSWORD,
+
+    expect(unknown.status).toBe(200);
+    expect(await unknown.json()).toEqual({
+      ok: true,
+      status: 'no_email',
+      message: PASSWORD_RESET_EMAIL_MISSING_MESSAGE,
     });
-    const known = await forgotRoute(
-      jsonRequest('http://localhost/api/auth/password/forgot', { indexNumber: 'CSC/2021/031' }),
-    );
-
-    expect(unknown.status).toBe(known.status);
-    expect(await unknown.json()).toEqual(await known.json());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(sentEmail(0).to).toEqual([{ email: 'known@example.test' }]);
-
-    const rows = await resetRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].profile_id).toBe(knownStudent.id);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await resetRows()).toHaveLength(0);
   });
 
   it('does not leave an active token behind when e-mail delivery fails', async () => {
@@ -222,7 +220,11 @@ describe('e-mailed password recovery', () => {
       jsonRequest('http://localhost/api/auth/password/forgot', { indexNumber: 'CSC/2021/032' }),
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, message: PASSWORD_RESET_REQUEST_MESSAGE });
+    expect(await response.json()).toEqual({
+      ok: true,
+      status: 'delivery_failed',
+      message: PASSWORD_RESET_DELIVERY_FAILED_MESSAGE,
+    });
 
     const rows = await resetRows();
     expect(rows).toHaveLength(1);

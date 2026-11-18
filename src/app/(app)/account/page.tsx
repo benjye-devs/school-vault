@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requirePageActor } from '@/server/auth/guards';
+import { getOwnEmail } from '@/server/services/auth';
 import { DetailRow, PageHeader } from '@/components/ui';
 import { ChangePasswordForm } from '@/components/change-password-form';
 import { EditProfileForm } from '@/components/edit-profile-form';
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: 'My account' };
 
 export default async function AccountPage() {
   const actor = await requirePageActor();
+  const email = await getOwnEmail(actor);
 
   return (
     <div className="space-y-6">
@@ -24,6 +26,7 @@ export default async function AccountPage() {
                 <span className="font-mono">{actor.indexNumber}</span>
               </DetailRow>
               <DetailRow label="Name">{actor.displayName ?? '—'}</DetailRow>
+              <DetailRow label="Email">{email ?? 'Not set'}</DetailRow>
               <DetailRow label="Role">{roleLabel(actor.role)}</DetailRow>
               <DetailRow label="Status">
                 {actor.accountStatus === 'active' ? 'Active' : actor.accountStatus}
@@ -37,7 +40,7 @@ export default async function AccountPage() {
             </p>
           </section>
 
-          <EditProfileForm initialName={actor.displayName ?? ''} />
+          <EditProfileForm initialName={actor.displayName ?? ''} initialEmail={email ?? ''} />
         </div>
 
         <ChangePasswordForm />

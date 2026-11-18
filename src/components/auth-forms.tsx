@@ -277,10 +277,15 @@ export function RegisterForm() {
   );
 }
 
+type EmailResetStatus = 'sent' | 'no_email' | 'delivery_failed' | 'admin_requested' | null;
+
 export function ForgotPasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [status, setStatus] = useState<EmailResetStatus>(null);
+  const [indexNumber, setIndexNumber] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -289,34 +294,63 @@ export function ForgotPasswordForm() {
     setMessage(null);
 
     const form = new FormData(event.currentTarget);
-    const result = await apiPost<{ message?: string }>('/api/auth/password/forgot', {
-      indexNumber: String(form.get('indexNumber') ?? ''),
-    });
+    const enteredIndex = String(form.get('indexNumber') ?? '');
+    setIndexNumber(enteredIndex);
+
+    const result = await apiPost<{ status?: EmailResetStatus; message?: string }>(
+      '/api/auth/password/forgot',
+      { indexNumber: enteredIndex },
+    );
 
     setBusy(false);
 
     if (!result.ok) {
+      setStatus(null);
       setError(result.error ?? 'Could not send your request.');
       return;
     }
 
-    setMessage(
-      result.data?.message ??
-        "If that index number has an account, we've emailed a one-time reset link.",
-    );
+    setStatus(result.data?.status ?? null);
+    setMessage(result.data?.message ?? 'Reset request received.');
   }
+
+  async function requestAdminLink() {
+    setAdminBusy(true);
+    setError(null);
+
+    const result = await apiPost<{ message?: string }>('/api/auth/password/forgot', {
+      indexNumber,
+      mode: 'admin',
+      reason:
+        'No e-mail address is registered to this index number; the student requested a reset link from an administrator.',
+    });
+
+    setAdminBusy(false);
+
+    if (!result.ok) {
+      setError(result.error ?? 'Could not send your request to an administrator.');
+      return;
+    }
+
+    setStatus('admin_requested');
+    setMessage(result.data?.message ?? 'Your request has been sent to your administrator.');
+  }
+
+  const canRequestAdmin = status === 'no_email' || status === 'delivery_failed';
+  const messageTone: 'error' | 'success' =
+    status === 'sent' || status === 'admin_requested' ? 'success' : 'error';
 
   return (
     <form onSubmit={onSubmit} className="cv-card p-6">
       <h1 className="text-xl">Forgot your password?</h1>
       <p className="mt-1 text-sm text-muted">
-        Enter your student index number. If it matches an account, we&apos;ll email a one-time
-        reset link to the address registered to it.
+        Enter your student index number. If an email is registered to it, we&apos;ll send a one-time
+        reset link. Otherwise you can ask an administrator to send you one.
       </p>
 
       <div className="mt-5 space-y-4">
         {error ? <Message tone="error">{error}</Message> : null}
-        {message ? <Message tone="success">{message}</Message> : null}
+        {message ? <Message tone={messageTone}>{message}</Message> : null}
 
         <div>
           <label className="cv-label" htmlFor="indexNumber">
@@ -338,8 +372,25 @@ export function ForgotPasswordForm() {
         </div>
 
         <button type="submit" className="cv-btn cv-btn-primary w-full" disabled={busy}>
-          {busy ? 'Sending…' : 'Email me a reset link'}
+          {busy ? 'Checking…' : 'Continue'}
         </button>
+
+        {canRequestAdmin ? (
+          <div className="rounded-lg border border-line bg-surface-2 p-3">
+            <p className="text-sm text-muted">
+              Once an administrator issues your link, sign in with it to add your email address to
+              your account from My account.
+            </p>
+            <button
+              type="button"
+              className="cv-btn cv-btn-secondary mt-3 w-full"
+              onClick={requestAdminLink}
+              disabled={adminBusy}
+            >
+              {adminBusy ? 'Sending request…' : 'Request reset link from admin'}
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <p className="mt-5 border-t border-line pt-4 text-sm">

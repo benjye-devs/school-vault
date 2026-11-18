@@ -2,11 +2,13 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   approveIndexNumber,
   clearDatabase,
+  createAccount,
   createTestDatabase,
   registerTestStudent,
   signIn,
   signOut,
 } from './helpers';
+import { withOwner } from '@/server/db/client';
 import { POST as registerRoute } from '@/app/api/auth/register/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
@@ -216,6 +218,75 @@ describe('authentication', () => {
     const me = await meRoute();
     const mePayload = await me.json();
     expect(mePayload.user.displayName).toBe('Ama Serwaa');
+  });
+
+  it('lets a signed-in account add and update its email address', async () => {
+    const student = await createAccount({
+      indexNumber: 'CSC/2021/050',
+      password: PASSWORD,
+      displayName: 'No Email',
+    });
+    signOut();
+    await signIn('CSC/2021/050', PASSWORD);
+
+    const added = await profileRoute(
+      jsonRequest(
+        'http://localhost/api/auth/profile',
+        { displayName: 'No Email', email: '  New.Email@Example.TEST ' },
+        'PATCH',
+      ),
+    );
+    expect(added.status).toBe(200);
+    expect((await added.json()).profile.email).toBe('new.email@example.test');
+
+    const stored = await withOwner(async (tx) => {
+      const result = await tx.query<{ email: string | null }>(
+        'SELECT email FROM public.profiles WHERE id = $1',
+        [student.id],
+      );
+      return result.rows[0]?.email;
+    });
+    expect(stored).toBe('new.email@example.test');
+
+    const updated = await profileRoute(
+      jsonRequest(
+        'http://localhost/api/auth/profile',
+        { displayName: 'No Email', email: 'second@example.test' },
+        'PATCH',
+      ),
+    );
+    expect(updated.status).toBe(200);
+    expect((await updated.json()).profile.email).toBe('second@example.test');
+  });
+
+  it('rejects an invalid or already registered email address', async () => {
+    await registerTestStudent({
+      indexNumber: 'CSC/2021/051',
+      password: PASSWORD,
+      email: 'taken@example.test',
+    });
+    await createAccount({ indexNumber: 'CSC/2021/052', password: PASSWORD });
+    signOut();
+    await signIn('CSC/2021/052', PASSWORD);
+
+    const invalid = await profileRoute(
+      jsonRequest(
+        'http://localhost/api/auth/profile',
+        { displayName: 'Email Tester', email: 'not-an-email' },
+        'PATCH',
+      ),
+    );
+    expect(invalid.status).toBe(400);
+
+    const duplicate = await profileRoute(
+      jsonRequest(
+        'http://localhost/api/auth/profile',
+        { displayName: 'Email Tester', email: 'TAKEN@example.test' },
+        'PATCH',
+      ),
+    );
+    expect(duplicate.status).toBe(400);
+    expect((await duplicate.json()).error).toMatch(/already registered/i);
   });
 
   it('refuses a profile update with an empty name or from a signed-out visitor', async () => {

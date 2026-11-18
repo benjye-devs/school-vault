@@ -4,10 +4,17 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiPatch } from '@/lib/client';
 
-/** Let an account holder change the name shown to their class. */
-export function EditProfileForm({ initialName }: { initialName: string }) {
+/** Let an account holder change their name and add or update their e-mail. */
+export function EditProfileForm({
+  initialName,
+  initialEmail,
+}: {
+  initialName: string;
+  initialEmail: string;
+}) {
   const router = useRouter();
   const [name, setName] = useState(initialName);
+  const [email, setEmail] = useState(initialEmail);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,20 +25,25 @@ export function EditProfileForm({ initialName }: { initialName: string }) {
     setError(null);
     setMessage(null);
 
-    const result = await apiPatch<{ profile?: { displayName?: string } }>('/api/auth/profile', {
+    const result = await apiPatch<{
+      profile?: { displayName?: string; email?: string | null };
+      message?: string;
+    }>('/api/auth/profile', {
       displayName: name,
+      email,
     });
 
     setBusy(false);
 
     if (!result.ok) {
-      setError(result.error ?? 'Could not update your name.');
+      setError(result.error ?? 'Could not update your profile.');
       return;
     }
 
-    const saved = result.data?.profile?.displayName;
-    if (saved) setName(saved);
-    setMessage('Your name has been updated.');
+    const saved = result.data?.profile;
+    if (saved?.displayName) setName(saved.displayName);
+    if (typeof saved?.email === 'string') setEmail(saved.email);
+    setMessage(result.data?.message ?? 'Your profile has been updated.');
     router.refresh();
   }
 
@@ -39,7 +51,8 @@ export function EditProfileForm({ initialName }: { initialName: string }) {
     <form onSubmit={onSubmit} className="cv-card p-5">
       <h2 className="text-sm font-semibold">Profile details</h2>
       <p className="mt-1 text-sm text-muted">
-        This is the name your course representatives and administrators see.
+        Your name is shown to course representatives and administrators. Your email is used only
+        for password reset links.
       </p>
 
       <div className="mt-4 space-y-4">
@@ -71,8 +84,28 @@ export function EditProfileForm({ initialName }: { initialName: string }) {
           />
         </div>
 
+        <div>
+          <label className="cv-label" htmlFor="email">
+            Email address
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            className="cv-input"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            maxLength={254}
+          />
+          <p className="mt-1 text-xs text-faint">
+            Add an address here if you don&apos;t have one, so you can reset your password yourself.
+          </p>
+        </div>
+
         <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Save name'}
+          {busy ? 'Saving…' : 'Save profile'}
         </button>
       </div>
     </form>

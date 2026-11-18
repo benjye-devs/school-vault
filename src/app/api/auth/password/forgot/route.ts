@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
   ADMIN_PASSWORD_RESET_REQUEST_MESSAGE,
-  PASSWORD_RESET_REQUEST_MESSAGE,
+  PASSWORD_RESET_DELIVERY_FAILED_MESSAGE,
+  PASSWORD_RESET_EMAIL_MISSING_MESSAGE,
+  PASSWORD_RESET_EMAIL_SENT_MESSAGE,
   requestEmailPasswordReset,
   requestPasswordReset,
 } from '@/server/services/auth';
@@ -36,19 +38,22 @@ export async function POST(request: Request): Promise<Response> {
     const body = await parseBody(request, schema);
     if (body.mode === 'admin') {
       await requestPasswordReset(body.indexNumber, body.reason ?? null, ip);
-    } else {
-      await requestEmailPasswordReset(body.indexNumber, ip);
+      return json({
+        ok: true,
+        status: 'admin_requested',
+        message: ADMIN_PASSWORD_RESET_REQUEST_MESSAGE,
+      });
     }
 
-    // The same answer is returned whether or not the account exists, and even
-    // if the mail provider is unavailable.
-    return json({
-      ok: true,
-      message:
-        body.mode === 'admin'
-          ? ADMIN_PASSWORD_RESET_REQUEST_MESSAGE
-          : PASSWORD_RESET_REQUEST_MESSAGE,
-    });
+    const result = await requestEmailPasswordReset(body.indexNumber, ip);
+    const message =
+      result.status === 'sent'
+        ? PASSWORD_RESET_EMAIL_SENT_MESSAGE
+        : result.status === 'no_email'
+          ? PASSWORD_RESET_EMAIL_MISSING_MESSAGE
+          : PASSWORD_RESET_DELIVERY_FAILED_MESSAGE;
+
+    return json({ ok: true, status: result.status, message });
   } catch (error) {
     return errorResponse(error);
   }
