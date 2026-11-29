@@ -18,6 +18,33 @@ export interface NavSection {
   items: NavItem[];
 }
 
+/**
+ * The five primary app tabs. These are shared by the desktop top navigation
+ * and the mobile bottom bar; role-specific links stay in the app menu.
+ */
+export type PrimaryNavIcon = 'home' | 'courses' | 'attendance' | 'saved' | 'profile';
+
+export interface PrimaryNavItem {
+  href: string;
+  label: string;
+  icon: PrimaryNavIcon;
+  description: string;
+}
+
+export const PRIMARY_NAV: PrimaryNavItem[] = [
+  { href: '/dashboard', label: 'Home', icon: 'home', description: 'Your ClassVault library' },
+  { href: '/courses', label: 'Courses', icon: 'courses', description: 'Browse the course catalogue' },
+  { href: '/attendance', label: 'Attendance', icon: 'attendance', description: 'Your attendance and sessions' },
+  { href: '/bookmarks', label: 'Saved', icon: 'saved', description: 'Material you saved for later' },
+  { href: '/account', label: 'Profile', icon: 'profile', description: 'Your account and settings' },
+];
+
+export const PRIMARY_NAV_HREFS = new Set(PRIMARY_NAV.map((item) => item.href));
+
+export function isPrimaryTabActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export const ROLE_NAV: Record<Role, NavSection[]> = {
   student: [
     {

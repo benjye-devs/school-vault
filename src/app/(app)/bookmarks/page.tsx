@@ -4,7 +4,7 @@ import { listBookmarks } from '@/server/services/materials';
 import { PageHeader } from '@/components/ui';
 import { BookmarkBrowser } from '@/components/bookmark-browser';
 
-export const metadata: Metadata = { title: 'Bookmarks' };
+export const metadata: Metadata = { title: 'Saved' };
 
 export default async function BookmarksPage() {
   const actor = await requirePageActor();
@@ -13,7 +13,7 @@ export default async function BookmarksPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Bookmarks"
+        title="Saved"
         description="Material you saved for later. Only you can see this list."
       />
 

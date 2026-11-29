@@ -1,9 +1,8 @@
 import Link from 'next/link';
-import { ChevronDown, Library, Search } from 'lucide-react';
+import { Library, Search } from 'lucide-react';
 import type { Actor } from '@/lib/types';
-import { roleLabel } from '@/lib/format';
-import { MobileNav } from '@/components/mobile-nav';
-import { SignOutButton } from '@/components/sign-out-button';
+import { AppMenu } from '@/components/app-menu';
+import { DesktopPrimaryTabs } from '@/components/primary-tabs';
 import { BackButton } from '@/components/back-button';
 import { NotificationBell } from '@/components/notification-bell';
 
@@ -68,33 +67,11 @@ export function SiteHeader({
 
             <NotificationBell initialUnread={unreadCount} />
 
-            <details className="relative hidden lg:block">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface [&::-webkit-details-marker]:hidden">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-hover">
-                  {(actor.displayName ?? actor.indexNumber).slice(0, 1).toUpperCase()}
-                </span>
-                <span className="max-w-36 text-left leading-tight">
-                  <span className="block truncate text-xs font-medium text-navy">
-                    {actor.displayName ?? actor.indexNumber}
-                  </span>
-                  <span className="block text-[11px] text-faint">{roleLabel(actor.role)}</span>
-                </span>
-                <ChevronDown size={14} className="text-faint" />
-              </summary>
-              <div className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-line bg-white p-2 shadow-lg">
-                <p className="px-3 py-2 text-xs text-faint">{roleLabel(actor.role)} account</p>
-                <Link href="/account" className="block rounded-lg px-3 py-2 text-sm text-navy hover:bg-surface">
-                  Profile and settings
-                </Link>
-                <div className="border-t border-line pt-2">
-                  <SignOutButton />
-                </div>
-              </div>
-            </details>
-            <MobileNav actor={actor} />
+            <AppMenu actor={actor} />
           </>
         ) : null}
       </div>
+      {actor ? <DesktopPrimaryTabs /> : null}
     </header>
   );
 }

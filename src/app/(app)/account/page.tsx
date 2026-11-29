@@ -7,7 +7,7 @@ import { ChangePasswordForm } from '@/components/change-password-form';
 import { EditProfileForm } from '@/components/edit-profile-form';
 import { formatDate, roleLabel } from '@/lib/format';
 
-export const metadata: Metadata = { title: 'My account' };
+export const metadata: Metadata = { title: 'Profile' };
 
 export default async function AccountPage() {
   const actor = await requirePageActor();
@@ -15,7 +15,7 @@ export default async function AccountPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My account" description="Your profile details and password." />
+      <PageHeader title="Profile" description="Your profile details and password." />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
@@ -43,7 +43,9 @@ export default async function AccountPage() {
           <EditProfileForm initialName={actor.displayName ?? ''} initialEmail={email ?? ''} />
         </div>
 
-        <ChangePasswordForm />
+        <div id="settings" className="scroll-mt-32">
+          <ChangePasswordForm />
+        </div>
       </div>
 
       {actor.role === 'student' ? (

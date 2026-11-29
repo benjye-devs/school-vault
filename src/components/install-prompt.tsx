@@ -76,7 +76,7 @@ export function InstallPrompt() {
     <div
       role="region"
       aria-label="Install ClassVault"
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center gap-3 rounded-[10px] border border-line bg-canvas p-3 shadow-lg sm:right-4 sm:left-auto"
+      className="fixed inset-x-3 bottom-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.25rem))] z-30 mx-auto flex max-w-md items-center gap-3 rounded-[10px] border border-line bg-canvas p-3 shadow-lg sm:right-4 sm:left-auto lg:bottom-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
         <Download size={18} aria-hidden="true" />
