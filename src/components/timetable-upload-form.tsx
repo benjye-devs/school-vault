@@ -294,7 +294,7 @@ export function TimetableUploadForm({
               <iframe
                 src={selected.url}
                 title="Timetable preview"
-                className="h-[55dvh] w-full rounded border border-line bg-white"
+                className="h-[55dvh] w-full rounded border border-line bg-surface"
               />
             ) : selected.kind === 'image' ? (
               <div className="flex justify-center">

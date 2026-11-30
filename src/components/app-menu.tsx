@@ -66,7 +66,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
       {open ? (
         <div
           id="app-menu"
-          className="fixed inset-x-0 top-16 z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/10 bg-[#14233f] px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white shadow-xl lg:top-28 lg:max-h-[calc(100dvh-7rem)]"
+          className="fixed inset-x-0 top-16 z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/10 bg-[var(--color-navy)] px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white shadow-xl lg:top-28 lg:max-h-[calc(100dvh-7rem)]"
         >
           <Link
             href="/account"
@@ -80,7 +80,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
               <span className="block truncate text-sm font-medium text-white">
                 {actor.displayName ?? actor.indexNumber}
               </span>
-              <span className="block text-xs text-slate-300">{roleLabel(actor.role)}</span>
+              <span className="block text-xs text-white/65">{roleLabel(actor.role)}</span>
             </span>
           </Link>
 
@@ -105,7 +105,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
 
           {sections.map((section) => (
             <div key={section.title} className="mb-5">
-              <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50">
                 {section.title}
               </p>
               <ul className="space-y-0.5">
@@ -119,7 +119,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
                       className={`block rounded-lg px-2 py-2.5 text-sm transition-colors ${
                         pathname === item.href
                           ? 'bg-white/10 font-medium text-white'
-                          : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                          : 'text-white/80 hover:bg-white/10 hover:text-white'
                       }`}
                     >
                       {item.label}
@@ -131,7 +131,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
           ))}
 
           <div className="mb-5">
-            <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50">
               Account
             </p>
             <ul className="space-y-0.5">
@@ -147,7 +147,7 @@ export function AppMenu({ actor }: { actor: Actor }) {
                       className={`flex items-center gap-2 rounded-lg px-2 py-2.5 text-sm transition-colors ${
                         active
                           ? 'bg-white/10 font-medium text-white'
-                          : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                          : 'text-white/80 hover:bg-white/10 hover:text-white'
                       }`}
                     >
                       <Icon size={16} aria-hidden="true" />

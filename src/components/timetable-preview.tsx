@@ -32,7 +32,7 @@ export function TimetablePreview({
         <iframe
           src={`${src}#view=FitH`}
           title={title}
-          className="h-[70dvh] w-full bg-white"
+          className="h-[70dvh] w-full bg-surface"
         />
       </div>
     );

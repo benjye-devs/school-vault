@@ -23,12 +23,12 @@ import type {
 import { formatDate } from '@/lib/format';
 
 const series = [
-  { key: 'materials', label: 'Materials', color: '#2563eb' },
-  { key: 'assignments', label: 'Assignments', color: '#7c3aed' },
-  { key: 'registrations', label: 'Registrations', color: '#0891b2' },
-  { key: 'present', label: 'Present records', color: '#059669' },
-  { key: 'late', label: 'Late records', color: '#d97706' },
-  { key: 'absent', label: 'Absent records', color: '#dc2626' },
+  { key: 'materials', label: 'Materials', color: '#168568' },
+  { key: 'assignments', label: 'Assignments', color: '#7A6B52' },
+  { key: 'registrations', label: 'Registrations', color: '#102B25' },
+  { key: 'present', label: 'Present records', color: '#168568' },
+  { key: 'late', label: 'Late records', color: '#A16207' },
+  { key: 'absent', label: 'Absent records', color: '#B42318' },
 ] as const;
 
 function bytesLabel(bytes: number): string {
@@ -78,14 +78,14 @@ export function DashboardMetric({
   tone?: 'blue' | 'violet' | 'cyan' | 'green' | 'amber';
 }) {
   const toneClass: Record<typeof tone, string> = {
-    blue: 'bg-blue-50 text-blue-700',
-    violet: 'bg-violet-50 text-violet-700',
-    cyan: 'bg-cyan-50 text-cyan-700',
-    green: 'bg-emerald-50 text-emerald-700',
-    amber: 'bg-amber-50 text-amber-700',
+    blue: 'bg-accent-soft text-accent-hover',
+    violet: 'bg-surface-2 text-navy',
+    cyan: 'bg-accent-soft text-accent-hover',
+    green: 'bg-accent-soft text-accent-hover',
+    amber: 'bg-warn-soft text-warn',
   };
   const content = (
-    <div className="h-full rounded-xl border border-line bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+    <div className="h-full rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">{label}</p>
@@ -117,16 +117,16 @@ export function QuickAction({
   return (
     <Link
       href={href}
-      className="group flex min-h-24 items-start gap-3 rounded-xl border border-line bg-white p-4 shadow-sm transition hover:border-blue-200 hover:bg-blue-50/40 hover:shadow-md"
+      className="group flex min-h-24 items-start gap-3 rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:border-accent/20 hover:bg-accent-soft/40 hover:shadow-md"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-hover">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold text-navy">{label}</span>
         <span className="mt-1 block text-xs text-muted">{description}</span>
       </span>
-      <ArrowUpRight size={16} className="mt-1 shrink-0 text-faint transition group-hover:text-blue-700" />
+      <ArrowUpRight size={16} className="mt-1 shrink-0 text-faint transition group-hover:text-accent-hover" />
     </Link>
   );
 }
@@ -154,7 +154,7 @@ export function DashboardTrendChart({
   const gridLines = [0, 0.5, 1];
 
   return (
-    <div className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-5">
+    <div className="rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-5">
       {points.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted">No course data is available for this period.</p>
       ) : (
@@ -178,8 +178,8 @@ export function DashboardTrendChart({
                 const lineY = padding.top + plotHeight * fraction;
                 return (
                   <g key={fraction}>
-                    <line x1={padding.left} x2={width - padding.right} y1={lineY} y2={lineY} stroke="#e8ebf1" />
-                    <text x={padding.left - 8} y={lineY + 4} textAnchor="end" fill="#6b7280" fontSize="10">
+                    <line x1={padding.left} x2={width - padding.right} y1={lineY} y2={lineY} stroke="#D9DDD3" />
+                    <text x={padding.left - 8} y={lineY + 4} textAnchor="end" fill="#64756B" fontSize="10">
                       {Math.round(maxValue * (1 - fraction))}
                     </text>
                   </g>
@@ -219,7 +219,7 @@ export function DashboardTrendChart({
                     x={x(index)}
                     y={height - 8}
                     textAnchor="middle"
-                    fill="#6b7280"
+                    fill="#64756B"
                     fontSize="10"
                   >
                     {point.week.slice(5)}
@@ -247,7 +247,7 @@ export function AttendanceOverview({
   const marked = attendance.present + attendance.absent + attendance.late;
   const courseRates = courses.filter((course) => course.attendanceRate !== null);
   return (
-    <div className="grid gap-5 rounded-xl border border-line bg-white p-5 shadow-sm sm:grid-cols-[auto_1fr] sm:items-center">
+    <div className="grid gap-5 rounded-xl border border-line bg-surface p-5 shadow-sm sm:grid-cols-[auto_1fr] sm:items-center">
       <DonutChart
         size={152}
         thickness={18}
@@ -255,9 +255,9 @@ export function AttendanceOverview({
         centerValue={attendance.rate === null ? '—' : `${attendance.rate}%`}
         centerLabel="attendance"
         slices={[
-          { label: 'Present', value: attendance.present, color: '#059669' },
-          { label: 'Late', value: attendance.late, color: '#d97706' },
-          { label: 'Absent', value: attendance.absent, color: '#dc2626' },
+          { label: 'Present', value: attendance.present, color: '#168568' },
+          { label: 'Late', value: attendance.late, color: '#A16207' },
+          { label: 'Absent', value: attendance.absent, color: '#B42318' },
         ]}
       />
       <div className="min-w-0">
@@ -268,17 +268,17 @@ export function AttendanceOverview({
         </p>
         <div className="mt-4 grid grid-cols-3 gap-3">
           {[
-            { label: 'Present', value: attendance.present, color: 'text-emerald-700' },
-            { label: 'Late', value: attendance.late, color: 'text-amber-700' },
-            { label: 'Absent', value: attendance.absent, color: 'text-red-700' },
+            { label: 'Present', value: attendance.present, color: 'text-accent-hover' },
+            { label: 'Late', value: attendance.late, color: 'text-warn' },
+            { label: 'Absent', value: attendance.absent, color: 'text-danger' },
           ].map((item) => (
-            <div key={item.label} className="rounded-lg bg-surface p-3">
+            <div key={item.label} className="rounded-lg bg-surface-2/40 p-3">
               <p className="text-xs text-muted">{item.label}</p>
               <p className={`mt-1 text-xl font-semibold tabular-nums ${item.color}`}>{item.value.toLocaleString()}</p>
             </div>
           ))}
         </div>
-        <Link href={href} className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline">
+        <Link href={href} className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent-hover hover:underline">
           Open attendance analytics <ArrowUpRight size={14} />
         </Link>
       </div>
@@ -298,7 +298,7 @@ export function AttendanceOverview({
                   aria-label={`${course.name}: ${course.attendanceRate}% attendance`}
                 >
                   <div
-                    className="h-full rounded-full bg-blue-600"
+                    className="h-full rounded-full bg-accent"
                     style={{ width: `${course.attendanceRate}%` }}
                   />
                 </div>
@@ -317,7 +317,7 @@ export function AttendanceOverview({
 export function DashboardStorageCard({ storage }: { storage: DashboardStorage }) {
   const available = storage.status === 'available' && storage.bytes !== null;
   return (
-    <div className="rounded-xl border border-line bg-white p-5 shadow-sm">
+    <div className="rounded-xl border border-line bg-surface p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-navy">Storage usage</h3>
@@ -329,7 +329,7 @@ export function DashboardStorageCard({ storage }: { storage: DashboardStorage })
                 : 'No assigned course storage'}
           </p>
         </div>
-        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent-hover">
           <HardDrive size={19} />
         </span>
       </div>
@@ -353,18 +353,18 @@ export function DashboardStorageCard({ storage }: { storage: DashboardStorage })
             ))}
           </div>
           {storage.missingMetadata > 0 ? (
-            <p className="mt-3 text-xs text-amber-700">
+            <p className="mt-3 text-xs text-warn">
               Size metadata is missing for {storage.missingMetadata} object(s); totals are not presented as complete.
             </p>
           ) : null}
           {storage.unresolvedReferences > 0 ? (
-            <p className="mt-2 text-xs text-amber-700">
+            <p className="mt-2 text-xs text-warn">
               {storage.unresolvedReferences} database file reference(s) could not be matched to a stored object.
             </p>
           ) : null}
         </>
       ) : (
-        <p className="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">
+        <p className="mt-5 rounded-lg bg-warn-soft p-3 text-sm text-warn" role="status">
           Storage information is currently unavailable. No usage total is assumed.
         </p>
       )}
@@ -391,7 +391,7 @@ export function DashboardStorageCard({ storage }: { storage: DashboardStorage })
 export function DashboardCourses({ courses }: { courses: DashboardCourse[] }) {
   if (courses.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-line-strong bg-white p-8 text-center">
+      <div className="rounded-xl border border-dashed border-line-strong bg-surface p-8 text-center">
         <GraduationCap className="mx-auto text-faint" size={24} />
         <p className="mt-2 font-medium text-navy">No courses in this view</p>
         <p className="mt-1 text-sm text-muted">Choose another academic period or check your course assignments.</p>
@@ -404,16 +404,16 @@ export function DashboardCourses({ courses }: { courses: DashboardCourse[] }) {
         <Link
           href={`/courses/${course.id}`}
           key={course.id}
-          className="group rounded-xl border border-line bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
+          className="group rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-accent/20 hover:shadow-md"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold uppercase tracking-wide text-blue-700">
+              <p className="truncate text-xs font-semibold uppercase tracking-wide text-accent-hover">
                 {course.code ?? 'Course'}
               </p>
-              <h3 className="mt-1 line-clamp-2 font-semibold text-navy group-hover:text-blue-700">{course.name}</h3>
+              <h3 className="mt-1 line-clamp-2 font-semibold text-navy group-hover:text-accent-hover">{course.name}</h3>
             </div>
-            <ArrowUpRight size={16} className="shrink-0 text-faint group-hover:text-blue-700" />
+            <ArrowUpRight size={16} className="shrink-0 text-faint group-hover:text-accent-hover" />
           </div>
           <p className="mt-2 text-xs text-muted">
             {course.academicYear} · Semester {course.semester}
@@ -445,7 +445,7 @@ export function DashboardCourses({ courses }: { courses: DashboardCourse[] }) {
 
 export function DashboardActivityList({ activity }: { activity: DashboardActivity[] }) {
   if (activity.length === 0) {
-    return <p className="rounded-xl border border-line bg-white p-5 text-sm text-muted">No recent course activity to show.</p>;
+    return <p className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No recent course activity to show.</p>;
   }
   const iconFor = {
     material: <BookOpen size={16} />,
@@ -462,16 +462,16 @@ export function DashboardActivityList({ activity }: { activity: DashboardActivit
     download: 'Downloaded',
   };
   return (
-    <ol className="divide-y divide-line rounded-xl border border-line bg-white shadow-sm">
+    <ol className="divide-y divide-line rounded-xl border border-line bg-surface shadow-sm">
       {activity.map((item) => (
         <li key={item.id}>
           <Link href={item.href} className="flex items-start gap-3 p-4 transition hover:bg-surface">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-hover">
               {iconFor[item.kind]}
             </span>
             <span className="min-w-0 flex-1">
               {actionLabel[item.kind] ? (
-                <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-wide text-accent-hover">
                   {actionLabel[item.kind]}
                 </span>
               ) : null}

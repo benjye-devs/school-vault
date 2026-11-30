@@ -140,20 +140,20 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-9 pb-10">
-      <section className="relative overflow-hidden rounded-2xl bg-[#14233f] px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9">
+      <section className="relative overflow-hidden rounded-2xl bg-navy px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9">
         <div className="relative z-10 max-w-3xl">
-          <p className="text-sm font-medium text-blue-200">{roleName} dashboard</p>
+          <p className="text-sm font-medium text-accent-soft/85">{roleName} dashboard</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
             Welcome back, {greetingName}
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-200 sm:text-base">
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-white/80 sm:text-base">
             {isAdmin
               ? 'A clear view of ClassVault activity, academic engagement and platform operations.'
               : isRep
                 ? 'Your courses, learning resources and attendance activity in one place.'
                 : 'Your courses, upcoming work and personal academic progress in one place.'}
           </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-slate-200">
+          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-white/75">
             <LiveRefresh
               intervalMs={60_000}
               eventNames={['classvault:notifications', 'classvault:attendance']}
@@ -173,7 +173,7 @@ export default async function DashboardPage({
           </div>
           <Link
             href={isAdmin || isRep ? '/upload' : '/assignments'}
-            className="mt-6 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#14233f] transition hover:bg-blue-50"
+            className="mt-6 inline-flex items-center gap-2 rounded-lg bg-surface px-4 py-2.5 text-sm font-semibold text-navy transition hover:bg-surface-2"
           >
             {isAdmin || isRep ? 'Upload course material' : 'View upcoming assignments'}
             <ArrowUpRight size={16} />
@@ -250,7 +250,7 @@ export default async function DashboardPage({
         title={isAdmin ? 'Platform attendance' : isRep ? 'Course attendance' : 'My attendance'}
         description="Present, late and absent records from finalized sessions only."
         action={
-          <Link href={actor.role === 'student' ? '/attendance' : '/attendance/analytics'} className="text-sm font-medium text-blue-700 hover:underline">
+          <Link href={actor.role === 'student' ? '/attendance' : '/attendance/analytics'} className="text-sm font-medium text-accent-hover hover:underline">
             View details <ArrowUpRight size={14} className="inline" />
           </Link>
         }
@@ -289,7 +289,7 @@ export default async function DashboardPage({
       <DashboardSection
         title={isAdmin ? 'Active courses' : isRep ? 'Your courses' : 'My courses'}
         description="Course information and activity are limited to the academic period selected above."
-        action={<Link href="/courses" className="text-sm font-medium text-blue-700 hover:underline">Browse courses</Link>}
+        action={<Link href="/courses" className="text-sm font-medium text-accent-hover hover:underline">Browse courses</Link>}
       >
         <DashboardCourses courses={dashboard.courses} />
       </DashboardSection>
@@ -299,7 +299,7 @@ export default async function DashboardPage({
           title="Recent activity"
           description={isAdmin ? 'Recent administrative events from the audit log.' : 'Recent materials, assignments and attendance in your course scope.'}
           action={isAdmin
-            ? <Link href="/admin/audit-logs" className="text-sm font-medium text-blue-700 hover:underline">Activity log</Link>
+            ? <Link href="/admin/audit-logs" className="text-sm font-medium text-accent-hover hover:underline">Activity log</Link>
             : undefined}
         >
           <DashboardActivityList activity={activity} />
@@ -308,24 +308,24 @@ export default async function DashboardPage({
         <DashboardSection
           title={isAdmin || isRep ? 'Recent uploads' : 'Recently shared'}
           description="Learning materials you can access."
-          action={<Link href="/materials" className="text-sm font-medium text-blue-700 hover:underline">Browse all</Link>}
+          action={<Link href="/materials" className="text-sm font-medium text-accent-hover hover:underline">Browse all</Link>}
         >
           {scopedMaterials.length > 0
             ? <MaterialList materials={scopedMaterials.slice(0, 5)} />
-            : <div className="rounded-xl border border-line bg-white p-5 text-sm text-muted">No materials are available in this course scope yet.</div>}
+            : <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No materials are available in this course scope yet.</div>}
         </DashboardSection>
       </div>
 
       <DashboardSection
         title={isAdmin || isRep ? 'Upcoming assignments' : 'Assignments due soon'}
         description="Published assignments with upcoming due dates."
-        action={<Link href="/assignments" className="text-sm font-medium text-blue-700 hover:underline">View assignments</Link>}
+        action={<Link href="/assignments" className="text-sm font-medium text-accent-hover hover:underline">View assignments</Link>}
       >
         {scopedAssignments.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {scopedAssignments.slice(0, 6).map((assignment) => (
-              <Link key={assignment.id} href={`/assignments/${assignment.id}`} className="rounded-xl border border-line bg-white p-4 shadow-sm transition hover:border-blue-200 hover:shadow-md">
-                <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{assignment.courseCode ?? assignment.courseName}</p>
+              <Link key={assignment.id} href={`/assignments/${assignment.id}`} className="rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:border-accent/20 hover:shadow-md">
+                <p className="text-xs font-semibold uppercase tracking-wide text-accent-hover">{assignment.courseCode ?? assignment.courseName}</p>
                 <p className="mt-2 font-semibold text-navy">{assignment.title}</p>
                 <p className="mt-2 text-xs text-muted">{assignment.courseName}</p>
                 <p className="mt-3 text-xs text-faint">Due {formatDate(assignment.dueOn)}</p>
@@ -333,7 +333,7 @@ export default async function DashboardPage({
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border border-line bg-white p-5 text-sm text-muted">No upcoming published assignments.</div>
+          <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No upcoming published assignments.</div>
         )}
       </DashboardSection>
     </div>

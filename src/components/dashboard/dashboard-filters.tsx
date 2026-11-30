@@ -67,7 +67,7 @@ export function DashboardFilters({
   return (
     <div
       aria-busy={isPending}
-      className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-white p-2 transition-opacity data-[busy=true]:opacity-70"
+      className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface p-2 transition-opacity data-[busy=true]:opacity-70"
       data-busy={isPending}
     >
       <label className="text-xs text-muted">
@@ -75,7 +75,7 @@ export function DashboardFilters({
         <select
           value={selected.days}
           onChange={(event) => update({ days: Number(event.target.value) })}
-          className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy"
+          className="ml-2 rounded-md border border-line-strong bg-surface px-2 py-1.5 text-xs text-navy"
         >
           <option value={30}>30 days</option>
           <option value={90}>90 days</option>
@@ -88,7 +88,7 @@ export function DashboardFilters({
         <select
           value={selected.academicYear}
           onChange={(event) => update({ academicYear: event.target.value })}
-          className="ml-2 max-w-36 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy"
+          className="ml-2 max-w-36 rounded-md border border-line-strong bg-surface px-2 py-1.5 text-xs text-navy"
         >
           <option value="">All years</option>
           {academicYears.map((year) => <option key={year} value={year}>{year}</option>)}
@@ -102,7 +102,7 @@ export function DashboardFilters({
           onChange={(event) => update({
             semester: event.target.value === '' ? '' : Number(event.target.value),
           })}
-          className="ml-2 rounded-md border border-line-strong bg-white px-2 py-1.5 text-xs text-navy"
+          className="ml-2 rounded-md border border-line-strong bg-surface px-2 py-1.5 text-xs text-navy"
         >
           <option value="">All</option>
           {semesters.map((item) => <option key={item} value={item}>{semesterLabel(item)}</option>)}

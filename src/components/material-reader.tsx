@@ -103,7 +103,7 @@ export function MaterialReader({
         <iframe
           src={`${fileUrl}#view=FitH`}
           title={title}
-          className="h-[78dvh] w-full bg-white"
+          className="h-[78dvh] w-full bg-surface"
         />
       ) : (
         <div className="flex justify-center bg-surface p-4">

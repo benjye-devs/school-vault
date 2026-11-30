@@ -57,7 +57,7 @@ function MonthlyLineChart({ analytics }: { analytics: AttendanceAnalytics }) {
         <text x="0" y="26" className="fill-current text-[10px] text-muted">100%</text>
         <text x="4" y="146" className="fill-current text-[10px] text-muted">0%</text>
         {points.length > 1 ? (
-          <polyline points={points.join(' ')} fill="none" stroke="#2563eb" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+          <polyline points={points.join(' ')} fill="none" stroke="#168568" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
         ) : null}
         {analytics.monthlyTrends.map((trend, index) => {
           if (trend.averageAttendancePercentage === null) return null;
@@ -65,7 +65,7 @@ function MonthlyLineChart({ analytics }: { analytics: AttendanceAnalytics }) {
             ? 360
             : 24 + index * (672 / (analytics.monthlyTrends.length - 1));
           const y = 142 - trend.averageAttendancePercentage * 1.2;
-          return <circle key={trend.month} cx={x} cy={y} r="4" fill="#2563eb" />;
+          return <circle key={trend.month} cx={x} cy={y} r="4" fill="#168568" />;
         })}
       </svg>
       <figcaption className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
@@ -107,9 +107,9 @@ function MonthlyBars({ analytics }: { analytics: AttendanceAnalytics }) {
           const x = 24 + index * groupWidth + groupWidth / 2;
           const barWidth = Math.min(12, Math.max(4, groupWidth / 5));
           const values = [
-            { value: trend.presentRecords, color: '#16a34a' },
-            { value: trend.absentRecords, color: '#dc2626' },
-            { value: trend.lateRecords, color: '#d97706' },
+            { value: trend.presentRecords, color: '#168568' },
+            { value: trend.absentRecords, color: '#c2413b' },
+            { value: trend.lateRecords, color: '#b7791f' },
           ];
           return (
             <g key={trend.month}>
