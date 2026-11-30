@@ -20,6 +20,13 @@ import type {
   StudentAttendanceHistoryItem,
   StudentAttendanceStat,
 } from '@/lib/types';
+import {
+  ATTENDANCE_RADIUS_METERS,
+  LOCATION_MESSAGES,
+  MAX_GPS_ACCURACY_METERS,
+  isValidAttendanceCoordinates,
+  type AttendanceLocation,
+} from '@/lib/attendance-location';
 import { withActor } from '@/server/db/client';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
@@ -48,6 +55,9 @@ interface AttendanceSessionRow {
   topic: string | null;
   status: AttendanceSessionStatus;
   has_attendance_code?: boolean;
+  location_latitude?: number | null;
+  location_longitude?: number | null;
+  permitted_radius_meters?: number | null;
   created_by: string;
   creator_name: string | null;
   creator_role: Role | null;
@@ -71,6 +81,10 @@ interface AttendanceRecordRow {
   marked_by_name: string | null;
   marked_at: unknown;
   updated_at: unknown;
+  distance_from_session_meters?: number | null;
+  reported_accuracy_meters?: number | null;
+  location_verified_at?: unknown;
+  verification_status?: 'not_required' | 'verified' | 'flagged';
 }
 
 const SELECT_SESSION_BASE = `
@@ -85,6 +99,9 @@ const SELECT_SESSION_BASE = `
          s.topic,
          s.status,
          s.attendance_code_hash IS NOT NULL AS has_attendance_code,
+          s.location_latitude,
+          s.location_longitude,
+          s.permitted_radius_meters,
          s.created_by,
          pd.display_name AS creator_name,
          pd.role AS creator_role,
@@ -131,6 +148,10 @@ function mapSession(row: AttendanceSessionRow): AttendanceSession {
     topic: row.topic,
     status: row.status,
     hasAttendanceCode: row.has_attendance_code ?? false,
+    locationEnabled: row.location_latitude != null && row.location_longitude != null,
+    permittedRadiusMeters: row.location_latitude != null
+      ? (row.permitted_radius_meters ?? ATTENDANCE_RADIUS_METERS)
+      : null,
     createdBy: row.created_by,
     creatorName: row.creator_name,
     creatorRole: row.creator_role,
@@ -156,6 +177,10 @@ function mapRecord(row: AttendanceRecordRow): AttendanceRecord {
     markedByName: row.marked_by_name,
     markedAt: toIsoOrNull(row.marked_at),
     updatedAt: toIso(row.updated_at),
+    verificationStatus: row.verification_status ?? 'not_required',
+    distanceFromSessionMeters: row.distance_from_session_meters ?? null,
+    reportedAccuracyMeters: row.reported_accuracy_meters ?? null,
+    locationVerifiedAt: toIsoOrNull(row.location_verified_at),
   };
 }
 
@@ -175,6 +200,8 @@ export interface CreateSessionInput {
    */
   allowDuplicate?: boolean;
   codeCheckIn?: AttendanceCodeSettings;
+  /** Confirmed classroom fix supplied by an authorized creator. */
+  location?: AttendanceLocation | null;
 }
 
 export async function createAttendanceSession(
@@ -208,6 +235,14 @@ export async function createAttendanceSession(
     throw badRequest('Session topic or description must not exceed 300 characters.');
   }
   if (input.codeCheckIn) validateAttendanceCodeSettings(input.codeCheckIn);
+  if (input.location) {
+    if (!isValidAttendanceCoordinates(input.location)) {
+      throw badRequest(LOCATION_MESSAGES.unavailable);
+    }
+    if (input.location.accuracyMeters > MAX_GPS_ACCURACY_METERS) {
+      throw badRequest(LOCATION_MESSAGES.poorAccuracy);
+    }
+  }
   const generatedCode = input.codeCheckIn ? prepareAttendanceCode() : null;
 
   // Prevent duplicate attendance sessions for the same course, date, and time
@@ -232,14 +267,17 @@ export async function createAttendanceSession(
          (course_id, created_by, session_date, start_time, topic, status,
           attendance_code_hash, attendance_code_salt, attendance_code_created_by,
           attendance_code_created_at,
-          attendance_code_expires_at, attendance_late_deadline)
+          attendance_code_expires_at, attendance_late_deadline,
+           location_latitude, location_longitude, location_accuracy_meters,
+           permitted_radius_meters)
        VALUES (
          $1, $2, $3, $4, $5, 'draft', $6, $7, $10,
          CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,
          CASE WHEN $6::text IS NULL THEN NULL
               ELSE clock_timestamp() + ($8::integer * interval '1 minute') END,
          CASE WHEN $6::text IS NULL OR $9::integer = 0 THEN NULL
-              ELSE clock_timestamp() + (($8::integer + $9::integer) * interval '1 minute') END
+              ELSE clock_timestamp() + (($8::integer + $9::integer) * interval '1 minute') END,
+          $11, $12, $13, $14
        )
        RETURNING id`,
       [
@@ -253,6 +291,10 @@ export async function createAttendanceSession(
         input.codeCheckIn?.durationMinutes ?? 0,
         input.codeCheckIn?.lateMinutes ?? 0,
         generatedCode ? actor.id : null,
+         input.location?.latitude ?? null,
+         input.location?.longitude ?? null,
+         input.location?.accuracyMeters ?? null,
+         input.location ? ATTENDANCE_RADIUS_METERS : null,
       ],
     );
     const sid = sessionRes.rows[0].id;
@@ -273,6 +315,9 @@ export async function createAttendanceSession(
           codeCheckInEnabled: Boolean(generatedCode),
           codeDurationMinutes: input.codeCheckIn?.durationMinutes ?? null,
           lateMinutes: input.codeCheckIn?.lateMinutes ?? 0,
+          locationEnabled: Boolean(input.location),
+          locationAccuracyMeters: input.location?.accuracyMeters ?? null,
+          permittedRadiusMeters: input.location ? ATTENDANCE_RADIUS_METERS : null,
         }),
         actor.id,
       ],
@@ -328,7 +373,11 @@ export async function getAttendanceSession(
               r.marked_by,
               m.display_name AS marked_by_name,
               r.marked_at,
-              r.updated_at
+              r.updated_at,
+               r.distance_from_session_meters,
+               r.reported_accuracy_meters,
+               r.location_verified_at,
+               r.verification_status
          FROM public.attendance_records r
          JOIN public.attendance_student_directory() p ON p.id = r.student_id
          LEFT JOIN public.profile_directory m ON m.id = r.marked_by

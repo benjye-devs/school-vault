@@ -53,8 +53,8 @@ describe('authentication', () => {
     expect(response.status).toBe(201);
     const payload = await response.json();
     expect(payload.ok).toBe(true);
-    expect(payload.registrationStatus).toBe('approved');
-    expect(payload.message).toMatch(/straight away/i);
+    expect(payload.registrationStatus).toBe('pending');
+    expect(payload.message).toMatch(/administrator/i);
   });
 
   it('accepts an all-numeric index number', async () => {
@@ -85,7 +85,7 @@ describe('authentication', () => {
     const payload = await response.json();
     expect(payload.user.indexNumber).toBe('20456789');
     expect(payload.user.role).toBe('student');
-    expect(payload.user.registrationStatus).toBe('approved');
+    expect(payload.user.registrationStatus).toBe('pending');
   });
 
   it('opens registration to an index number that was never pre-approved', async () => {

@@ -139,6 +139,22 @@ export async function registerTestStudent(options: {
     programme: options.programme ?? 'BSc Computer Science',
     level: options.level ?? '100',
   });
+
+  // Registration itself now always creates a pending account so an
+  // administrator can choose the student's initial courses. Most fixtures need
+  // a usable student immediately, so approve the account directly here; tests
+  // that cover the review flow pass `approve: false` and exercise it for real.
+  if (options.approve !== false) {
+    await withOwner(async (tx) => {
+      await tx.query(
+        `UPDATE public.profiles
+            SET registration_status = 'approved', registration_reviewed_at = now()
+          WHERE id = $1`,
+        [profileId],
+      );
+    });
+  }
+
   return { id: profileId, indexNumber: options.indexNumber.toUpperCase() };
 }
 

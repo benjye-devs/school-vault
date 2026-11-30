@@ -19,6 +19,7 @@ import { withActor } from '@/server/db/client';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { isValidIndexNumber } from '@/server/services/auth';
+import { enrollStudentInTransaction } from '@/server/services/course-enrollments';
 import { normaliseIndexNumber } from '@/server/auth/password';
 
 /* -------------------------------------------------------------------------- */
@@ -420,6 +421,7 @@ export async function reviewRegistration(
   profileId: string,
   decision: 'approved' | 'rejected',
   reason?: string | null,
+  courseIds?: string[],
 ): Promise<RegistrationSummary> {
   if (actor.role !== 'admin') {
     throw forbidden('Only an administrator can review registrations.');
@@ -444,6 +446,14 @@ export async function reviewRegistration(
       throw badRequest('Administrator accounts are not reviewed here.');
     }
 
+    // A student only gains library access through course_enrollments. The
+    // administrator chooses those courses explicitly at approval time; there
+    // is no reliable programme/level mapping to infer them from.
+    const initialCourseIds =
+      decision === 'approved' && profile.role === 'student'
+        ? parseInitialCourseIds(courseIds)
+        : [];
+
     const updated = await tx.query<RegistrationRow>(
       `UPDATE public.profiles
           SET registration_status = $2,
@@ -458,12 +468,26 @@ export async function reviewRegistration(
       [profileId, decision, actor.id, rejectionReason],
     );
 
+    for (const courseId of initialCourseIds) {
+      await enrollStudentInTransaction(
+        tx,
+        actor,
+        courseId,
+        profileId,
+        new Date().toISOString().slice(0, 10),
+      );
+    }
+
     await tx.query(
       `SELECT public.write_audit($1, 'profile', $2, $3, $4)`,
       [
         decision === 'approved' ? 'registration.approved' : 'registration.rejected',
         profileId,
-        JSON.stringify({ indexNumber: profile.index_number, reason: rejectionReason }),
+        JSON.stringify({
+          indexNumber: profile.index_number,
+          reason: rejectionReason,
+          courseIds: initialCourseIds,
+        }),
         actor.id,
       ],
     );
@@ -472,6 +496,18 @@ export async function reviewRegistration(
   });
 
   return mapRegistration({ ...row, reviewer_name: actor.displayName });
+}
+
+function parseInitialCourseIds(courseIds: string[] | undefined): string[] {
+  if (!courseIds || courseIds.length === 0) {
+    throw badRequest('Choose at least one course for this student.');
+  }
+
+  const ids = [...new Set(courseIds.map((id) => id.trim()))];
+  if (ids.length === 0 || ids.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+    throw badRequest('Choose valid courses for this student.');
+  }
+  return ids;
 }
 
 /* -------------------------------------------------------------------------- */

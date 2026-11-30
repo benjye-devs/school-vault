@@ -271,6 +271,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                   <th className="w-12 text-center">#</th>
                   <th>Student Name</th>
                   <th>Index Number</th>
+                  <th>GPS Check</th>
                   <th className="text-right">Attendance Status</th>
                 </tr>
               </thead>
@@ -285,10 +286,29 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                           {rec.studentName || 'Student'}
                         </span>
                       </td>
-                      <td className="font-mono text-xs text-muted">
+                      <td className="font-mono text-xs text-muted" data-label="Index Number">
                         {rec.indexNumber}
                       </td>
-                      <td className="text-right">
+                      <td data-label="GPS Check">
+                        {rec.verificationStatus === 'verified' ? (
+                          <span className="text-xs font-medium text-ok">
+                            Verified
+                            {rec.distanceFromSessionMeters !== null
+                              ? ` · ${rec.distanceFromSessionMeters.toFixed(0)}m`
+                              : ''}
+                          </span>
+                        ) : rec.verificationStatus === 'flagged' ? (
+                          <span className="text-xs font-medium text-warn">
+                            Review
+                            {rec.distanceFromSessionMeters !== null
+                              ? ` · ${rec.distanceFromSessionMeters.toFixed(0)}m`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-faint">Not GPS</span>
+                        )}
+                      </td>
+                      <td className="text-right" data-label="Attendance Status">
                         {canEdit ? (
                           <div className="inline-flex rounded-lg border border-line p-0.5 shadow-xs">
                             {/* Present button */}

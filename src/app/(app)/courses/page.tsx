@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
-import { listCatalogFilters, listCourses } from '@/server/services/catalog';
+import { listMyCourses } from '@/server/services/catalog';
 import { PageHeader } from '@/components/ui';
 import { CourseBrowser } from '@/components/course-browser';
 import { CreateCourseForm } from '@/components/admin/courses-actions';
 
-export const metadata: Metadata = { title: 'Courses' };
+export const metadata: Metadata = { title: 'My Courses' };
 
 export default async function CoursesPage({
   searchParams,
@@ -14,24 +16,39 @@ export default async function CoursesPage({
 }) {
   const actor = await requirePageActor();
   const params = await searchParams;
-  const [courses, filters] = await Promise.all([listCourses(actor), listCatalogFilters(actor)]);
+  const courses = await listMyCourses(actor);
+
+  // Derive filters from this caller's courses only, so the page never leaks
+  // terms from courses the account cannot open.
+  const academicYears = [...new Set(courses.map((course) => course.academicYear))].sort((a, b) =>
+    b.localeCompare(a),
+  );
+  const semesters = [...new Set(courses.map((course) => course.semester))].sort((a, b) => a - b);
 
   return (
     <div className="space-y-6">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-muted">
+        <Link href="/dashboard" className="hover:text-accent">
+          Home
+        </Link>
+        <ChevronRight size={14} className="text-faint" aria-hidden />
+        <span className="text-ink">My Courses</span>
+      </nav>
+
       <PageHeader
-        title="Courses"
-        description={`${courses.length} course${courses.length === 1 ? '' : 's'} in the catalogue.`}
+        title="My Courses"
+        description="Your courses, materials and class resources in one place. Search by title or code, then narrow by academic year and semester."
         actions={actor.role === 'admin' ? <CreateCourseForm /> : undefined}
       />
 
       <CourseBrowser
         courses={courses}
-        academicYears={filters.academicYears}
-        semesters={filters.semesters}
+        academicYears={academicYears}
+        semesters={semesters}
         initialYear={params.year ?? ''}
         initialSemester={params.semester ?? ''}
         initialQuery={params.q ?? ''}
-        canCreate={actor.role === 'admin'}
+        role={actor.role}
       />
     </div>
   );

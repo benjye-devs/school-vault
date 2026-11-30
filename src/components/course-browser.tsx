@@ -2,15 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, Filter, Folder, X } from 'lucide-react';
-import type { Course } from '@/lib/types';
+import { BookOpen, GraduationCap, Search, SlidersHorizontal, Users, X } from 'lucide-react';
+import type { CourseOverview, Role } from '@/lib/types';
 import { semesterLabel } from '@/lib/format';
 import { EmptyState } from '@/components/ui';
 
 /**
- * The catalogue is fetched once on the server with the caller's authorisation,
- * then filtered instantly in the browser. The URL is kept in sync with the
- * native History API so a filtered view can still be copied or refreshed.
+ * My Courses is fetched once on the server using the caller's enrolment or
+ * assignment scope. Search and filters then run instantly in the browser, and
+ * the URL is kept in sync so a filtered view can be copied or refreshed.
  */
 export function CourseBrowser({
   courses,
@@ -19,15 +19,15 @@ export function CourseBrowser({
   initialYear,
   initialSemester,
   initialQuery,
-  canCreate,
+  role,
 }: {
-  courses: Course[];
+  courses: CourseOverview[];
   academicYears: string[];
   semesters: number[];
   initialYear: string;
   initialSemester: string;
   initialQuery: string;
-  canCreate: boolean;
+  role: Role;
 }) {
   const [year, setYear] = useState(initialYear);
   const [semester, setSemester] = useState(initialSemester);
@@ -50,18 +50,17 @@ export function CourseBrowser({
       if (year && course.academicYear !== year) return false;
       if (semester && String(course.semester) !== semester) return false;
       if (!needle) return true;
-      const haystack = [
-        course.courseName,
-        course.courseCode ?? '',
-        course.lecturerName ?? '',
-        course.description ?? '',
-      ].join(' ').toLowerCase();
-      return haystack.includes(needle);
+      // Title and code are the required search fields; lecturer and summary
+      // remain searchable because they are already on the card.
+      return [course.courseName, course.courseCode ?? '', course.lecturerName ?? '']
+        .join(' ')
+        .toLowerCase()
+        .includes(needle);
     });
   }, [courses, year, semester, query]);
 
   const grouped = useMemo(() => {
-    const map = new Map<string, Course[]>();
+    const map = new Map<string, CourseOverview[]>();
     for (const course of visible) {
       const list = map.get(course.academicYear) ?? [];
       list.push(course);
@@ -90,107 +89,168 @@ export function CourseBrowser({
 
   return (
     <>
-      <div className="cv-card flex flex-wrap items-end gap-3 p-3">
-        <div className="flex min-w-48 flex-1 items-center gap-2 text-sm text-muted">
-          <Filter size={15} className="text-faint" />
-          <span>{isFiltered ? `${visible.length} of ${courses.length} courses` : `${courses.length} courses in the catalogue`}</span>
+      <section className="cv-card cv-enter p-3 sm:p-4" aria-label="Course filters">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <div className="min-w-0 flex-1">
+            <label className="cv-label text-xs" htmlFor="course-query">
+              Search courses
+            </label>
+            <div className="relative mt-1">
+              <Search
+                size={16}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint"
+              />
+              <input
+                id="course-query"
+                value={query}
+                onChange={(event) => update({ query: event.target.value })}
+                type="search"
+                placeholder="Search by course title or code"
+                className="cv-input py-2 pl-9 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+            <div className="min-w-36">
+              <label className="cv-label text-xs" htmlFor="course-year">
+                Academic year
+              </label>
+              <select
+                id="course-year"
+                value={year}
+                onChange={(event) => update({ year: event.target.value })}
+                className="cv-input mt-1 py-2 text-sm"
+              >
+                <option value="">All years</option>
+                {academicYears.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-36">
+              <label className="cv-label text-xs" htmlFor="course-semester">
+                Semester
+              </label>
+              <select
+                id="course-semester"
+                value={semester}
+                onChange={(event) => update({ semester: event.target.value })}
+                className="cv-input mt-1 py-2 text-sm"
+              >
+                <option value="">All semesters</option>
+                {semesters.map((value) => (
+                  <option key={value} value={value}>
+                    {semesterLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isFiltered ? (
+              <button
+                type="button"
+                onClick={() => update({ year: '', semester: '', query: '' })}
+                className="cv-btn cv-btn-ghost self-end"
+              >
+                <X size={16} />
+                Clear
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="w-40">
-          <label className="cv-label text-xs" htmlFor="course-year">Year</label>
-          <select
-            id="course-year"
-            value={year}
-            onChange={(event) => update({ year: event.target.value })}
-            className="cv-input py-1.5 text-sm"
-          >
-            <option value="">All years</option>
-            {academicYears.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </div>
-
-        <div className="w-36">
-          <label className="cv-label text-xs" htmlFor="course-semester">Semester</label>
-          <select
-            id="course-semester"
-            value={semester}
-            onChange={(event) => update({ semester: event.target.value })}
-            className="cv-input py-1.5 text-sm"
-          >
-            <option value="">All</option>
-            {semesters.map((value) => <option key={value} value={value}>Semester {value}</option>)}
-          </select>
-        </div>
-
-        <div className="w-56">
-          <label className="cv-label text-xs" htmlFor="course-query">Search</label>
-          <input
-            id="course-query"
-            value={query}
-            onChange={(event) => update({ query: event.target.value })}
-            type="search"
-            placeholder="Course name, code, lecturer"
-            className="cv-input py-1.5 text-sm"
-          />
-        </div>
-
-        {isFiltered ? (
-          <button
-            type="button"
-            onClick={() => update({ year: '', semester: '', query: '' })}
-            className="cv-btn cv-btn-ghost"
-          >
-            <X size={16} />
-            Clear
-          </button>
-        ) : null}
-      </div>
+        <p className="mt-3 flex items-center gap-2 text-xs text-muted" aria-live="polite">
+          <SlidersHorizontal size={14} aria-hidden />
+          {isFiltered
+            ? `Showing ${visible.length} of ${courses.length} courses`
+            : `${courses.length} course${courses.length === 1 ? '' : 's'}`}
+        </p>
+      </section>
 
       {visible.length === 0 ? (
         <EmptyState
           icon={<BookOpen size={28} />}
-          title={courses.length === 0 && canCreate ? 'No courses yet' : 'No courses match'}
+          title={courses.length === 0 ? 'No courses on your list yet' : 'No courses match'}
           description={
-            courses.length === 0 && canCreate
-              ? 'Use “Add a course” to create the first one, then assign a representative to upload material for it.'
-              : 'Try clearing the filters, or ask an administrator to add the course.'
+            courses.length === 0
+              ? role === 'admin'
+                ? 'Create a course to start building the catalogue, then assign a representative to manage its material.'
+                : role === 'course_rep'
+                  ? 'You will see courses here once an administrator assigns you as their representative.'
+                  : 'You will see courses here once an administrator enrols you. Check the dashboard if you expect a course to be available.'
+              : 'Try a different title or code, or clear the academic year and semester filters.'
           }
         />
       ) : (
         grouped.map(([groupYear, list]) => (
-          <section key={groupYear}>
-            <h2 className="mb-3 text-sm font-semibold tracking-wide text-muted">{groupYear}</h2>
+          <section key={groupYear} className="space-y-3">
+            <h2 className="text-sm font-semibold tracking-wide text-muted">{groupYear}</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {list.map((course) => (
                 <Link
                   key={course.id}
                   href={`/courses/${course.id}`}
-                  className="cv-card cv-enter flex flex-col gap-2 p-4 transition hover:border-line-strong hover:shadow-sm"
+                  className="cv-card cv-enter group flex min-w-0 flex-col gap-3 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-                        <Folder size={16} />
-                      </span>
-                      <span className="truncate text-[15px] font-medium text-navy">{course.courseName}</span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                      <GraduationCap size={18} aria-hidden />
                     </span>
-                    {course.courseCode ? (
-                      <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                    {course.status === 'archived' ? (
+                      <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
+                        Archived
+                      </span>
+                    ) : course.courseCode ? (
+                      <span className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-muted">
                         {course.courseCode}
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-sm text-muted">
-                    {semesterLabel(course.semester)}
-                    {course.lecturerName ? ` · ${course.lecturerName}` : ''}
-                  </p>
+
+                  <div className="min-w-0">
+                    <h3 className="truncate text-[15px] font-semibold text-navy group-hover:text-accent-hover">
+                      {course.courseName}
+                    </h3>
+                    {course.courseCode && course.status === 'archived' ? (
+                      <p className="mt-0.5 font-mono text-[11px] text-faint">{course.courseCode}</p>
+                    ) : null}
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="text-faint">Academic year</dt>
+                      <dd className="mt-0.5 font-medium text-ink">{course.academicYear}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-faint">Semester</dt>
+                      <dd className="mt-0.5 font-medium text-ink">{semesterLabel(course.semester)}</dd>
+                    </div>
+                  </dl>
+
                   {course.description ? (
                     <p className="line-clamp-2 text-sm text-muted">{course.description}</p>
                   ) : null}
-                  <p className="mt-auto pt-1 text-xs text-faint">
-                    {course.materialCount ?? 0} approved material
-                    {course.materialCount === 1 ? '' : 's'}
-                  </p>
+
+                  <div className="mt-auto space-y-1 border-t border-line pt-3 text-xs text-muted">
+                    {course.lecturerName ? (
+                      <p className="truncate">Lecturer: {course.lecturerName}</p>
+                    ) : null}
+                    {course.representativeNames.length > 0 ? (
+                      <p className="flex items-center gap-1.5 truncate">
+                        <Users size={13} aria-hidden />
+                        {course.representativeNames.join(', ')}
+                      </p>
+                    ) : null}
+                    <p>
+                      {course.materialCount ?? 0} approved material
+                      {course.materialCount === 1 ? '' : 's'}
+                    </p>
+                  </div>
                 </Link>
               ))}
             </div>

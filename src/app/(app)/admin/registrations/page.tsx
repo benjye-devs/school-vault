@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listRegistrations } from '@/server/services/admin';
+import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
 import { QueueFilters } from '@/components/queue-filters';
 import { RegistrationActions } from '@/components/admin/registration-actions';
@@ -34,12 +35,15 @@ export default async function AdminRegistrationsPage({
   const status = normaliseFilter(params.status);
   const page = Number.parseInt(params.page ?? '1', 10) || 1;
 
-  const result = await listRegistrations(actor, {
-    status: status === 'all' ? undefined : status,
-    q: params.q,
-    page,
-    pageSize: 30,
-  });
+  const [result, courses] = await Promise.all([
+    listRegistrations(actor, {
+      status: status === 'all' ? undefined : status,
+      q: params.q,
+      page,
+      pageSize: 30,
+    }),
+    listCourses(actor, { includeArchived: false }),
+  ]);
 
   const buildHref = (target: number) => {
     const query = new URLSearchParams();
@@ -53,7 +57,7 @@ export default async function AdminRegistrationsPage({
     <div className="space-y-6">
       <PageHeader
         title="Registrations"
-        description="New accounts for index numbers that are not already on the approved list wait here until you approve them. Approving gives the student access to the library and their course assignments."
+        description="New accounts wait here until you approve them and choose their initial courses. Only the courses you select become available to the student."
       />
 
       <QueueFilters
@@ -123,6 +127,16 @@ export default async function AdminRegistrationsPage({
                       <RegistrationActions
                         profileId={registration.id}
                         status={registration.registrationStatus}
+                        courses={courses.map((course) => ({
+                          id: course.id,
+                          courseName: course.courseName,
+                          courseCode: course.courseCode,
+                          academicYear: course.academicYear,
+                          semester: course.semester,
+                        }))}
+                        requireCourses={registration.role === 'student'}
+                        programme={registration.programme}
+                        level={registration.level}
                       />
                       {registration.reviewedAt ? (
                         <p className="mt-1 text-xs text-faint">
@@ -142,8 +156,8 @@ export default async function AdminRegistrationsPage({
       )}
 
       <p className="text-xs text-faint">
-        Index numbers on the approved list skip this queue. Pending and rejected accounts can sign
-        in, but cannot read the library or assignments.
+        Every new registration waits here, including index numbers already on the approved list.
+        Pending and rejected accounts can sign in, but cannot read the library or assignments.
       </p>
     </div>
   );

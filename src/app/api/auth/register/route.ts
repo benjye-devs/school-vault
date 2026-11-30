@@ -43,8 +43,8 @@ export async function POST(request: Request): Promise<Response> {
         ok: true,
         registrationStatus: account.registrationStatus,
         message: autoApproved
-          ? 'Your account is ready. Your index number was already on the class list, so you can sign in straight away.'
-          : 'Your account has been created. An administrator must approve it before you can use the library.',
+          ? 'Your account is ready.'
+          : 'Your account has been created. An administrator must approve it and assign your courses before you can use the library.',
       },
       { status: 201 },
     );

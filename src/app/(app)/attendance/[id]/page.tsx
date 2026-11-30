@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChevronLeft, Calendar, Clock, BookOpen } from 'lucide-react';
+import { ChevronLeft, Calendar, Clock, MapPin } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { getAttendanceSession } from '@/server/services/attendance';
 import { PageHeader, StatusBadge } from '@/components/ui';
@@ -79,6 +79,23 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
           <p className="text-navy text-sm">{session.topic}</p>
         </div>
       ) : null}
+
+      <div className="rounded-lg border border-line bg-surface p-4 text-xs">
+        <p className="flex items-center gap-2 font-semibold uppercase tracking-wider text-faint">
+          <MapPin size={13} />
+          Attendance verification
+        </p>
+        <p className="mt-1 text-navy">
+          {session.locationEnabled && session.permittedRadiusMeters
+            ? `GPS verified attendance · ${session.permittedRadiusMeters} metre radius from the registered classroom.`
+            : 'Legacy code-only session · no GPS geofence configured.'}
+        </p>
+        {canEdit && codeStatus && codeStatus.flaggedCount > 0 ? (
+          <p className="mt-1 text-warn">
+            {codeStatus.flaggedCount} check-in(s) flagged for review due to near-boundary or weaker GPS fixes.
+          </p>
+        ) : null}
+      </div>
 
       {canEdit && codeStatus ? (
         <AttendanceCodeManager

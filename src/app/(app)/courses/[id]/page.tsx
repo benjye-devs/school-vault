@@ -1,15 +1,17 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, Folder, Upload } from 'lucide-react';
+import { ChevronRight, Folder, Library, Upload } from 'lucide-react';
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
-import { getCourse } from '@/server/services/catalog';
+import { getMyCourse } from '@/server/services/catalog';
 import { listFolderTree } from '@/server/services/folders';
-import { UNFILED_TOPIC, listMaterials } from '@/server/services/materials';
+import { UNFILED_TOPIC, listCourseLibrary, listMaterials } from '@/server/services/materials';
 import { UNFILED_FOLDER, folderKey, normaliseFolderPath, splitPath } from '@/server/folders/path';
 import type { FolderNode } from '@/lib/types';
 import { DetailRow, EmptyState, PageHeader } from '@/components/ui';
 import { MaterialList } from '@/components/material-card';
+import { CourseLibrary } from '@/components/course-library';
+import { CoursePersonnel } from '@/components/course-personnel';
 import { FolderGrid, type FolderCard } from '@/components/folder-grid';
 import { FolderContents } from '@/components/folder-contents';
 import { semesterLabel } from '@/lib/format';
@@ -49,7 +51,7 @@ export default async function CoursePage({
 
   let course;
   try {
-    course = await getCourse(actor, id);
+    course = await getMyCourse(actor, id);
   } catch {
     notFound();
   }
@@ -74,6 +76,14 @@ export default async function CoursePage({
       view = node
         ? { kind: 'folder', node }
         : { kind: 'missing', path: normalised ?? topic };
+    }
+  }
+
+  const library = view.kind === 'root' ? await listCourseLibrary(actor, course.id) : [];
+  const libraryEditHrefs: Record<string, string> = {};
+  for (const material of library) {
+    if (actor.role === 'admin' || (actor.role === 'course_rep' && material.uploadedBy === actor.id)) {
+      libraryEditHrefs[material.id] = `/materials/${material.id}/edit`;
     }
   }
 
@@ -221,6 +231,34 @@ export default async function CoursePage({
         <p className="max-w-3xl text-sm leading-relaxed text-muted">{course.description}</p>
       ) : null}
 
+      {view.kind === 'root' ? (
+        <>
+          <CoursePersonnel
+            lecturerName={course.lecturerName}
+            representativeNames={course.representativeNames}
+          />
+
+          <section className="space-y-3" aria-labelledby="learning-materials-heading">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2
+                  id="learning-materials-heading"
+                  className="flex items-center gap-2 text-sm font-semibold text-navy"
+                >
+                  <Library size={16} className="text-accent" aria-hidden />
+                  Learning materials
+                </h2>
+                <p className="mt-0.5 text-xs text-faint">
+                  Grouped by the folder names this course uses. Unfiled resources appear under
+                  Other resources.
+                </p>
+              </div>
+            </div>
+            <CourseLibrary materials={library} editHrefs={libraryEditHrefs} />
+          </section>
+        </>
+      ) : null}
+
       {view.kind === 'missing' ? (
         <EmptyState
           title="That folder is no longer here"
@@ -240,13 +278,13 @@ export default async function CoursePage({
               <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-navy">
-                    {view.kind === 'root' ? 'Folders' : 'Subfolders'}{' '}
+                    {view.kind === 'root' ? 'Browse by folder' : 'Subfolders'}{' '}
                     <span className="font-normal text-faint">({cards.length})</span>
                   </h2>
                   <p className="mt-0.5 text-xs text-faint">
                     {isAdmin
                       ? 'Open a folder, or use the three-dot menu to rename, edit, move, copy or delete it.'
-                      : 'Open a folder to see the slides filed inside it.'}
+                      : 'Open a folder to see the resources filed inside it.'}
                   </p>
                 </div>
                 {view.kind !== 'root' ? (

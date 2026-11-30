@@ -49,6 +49,23 @@ export function formatDateTime(value: string | null | undefined): string {
   });
 }
 
+const UTC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Deterministic timestamp for server-rendered client components. Locale- and
+ * timezone-dependent formatting differs between the server and browsers and
+ * causes hydration mismatches, so deadlines are shown in UTC instead.
+ */
+export function formatUtcDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hour = String(date.getUTCHours()).padStart(2, '0');
+  const minute = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${UTC_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}, ${hour}:${minute} UTC`;
+}
+
 export function semesterLabel(semester: number | null | undefined): string {
   if (semester === null || semester === undefined) return '—';
   switch (semester) {

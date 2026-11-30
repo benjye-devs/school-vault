@@ -1,7 +1,7 @@
 /**
  * Course catalogue — browse, create, edit, archive and delete courses.
  */
-import type { Actor, Course } from '@/lib/types';
+import type { Actor, Course, CourseOverview } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toNumber } from '@/server/db/values';
 import { badRequest, forbidden, notFound } from '@/server/errors';
@@ -65,6 +65,119 @@ export async function getCourse(actor: Actor, courseId: string): Promise<Course>
   const row = rows[0];
   if (!row) throw notFound('That course could not be found.');
   return mapCourse(row);
+}
+
+/**
+ * The courses an account is actually entitled to open.
+ *
+ * Students are scoped to active enrolments, representatives to active course
+ * assignments, and administrators retain the whole catalogue. The predicates
+ * run inside `withActor`, so the existing row-level security policies still
+ * apply to every underlying table.
+ */
+function courseAccessScope(actor: Actor): { clause: string; params: unknown[] } {
+  if (actor.role === 'course_rep') {
+    return {
+      clause: `EXISTS (
+        SELECT 1 FROM public.course_representatives cr
+         WHERE cr.course_id = c.id
+           AND cr.profile_id = $1
+           AND cr.revoked_at IS NULL
+      )`,
+      params: [actor.id],
+    };
+  }
+  if (actor.role === 'student') {
+    return {
+      clause: `EXISTS (
+        SELECT 1 FROM public.course_enrollments e
+         WHERE e.course_id = c.id
+           AND e.student_id = $1
+           AND e.enrolled_on <= current_date
+           AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= current_date)
+      )`,
+      params: [actor.id],
+    };
+  }
+  return { clause: '', params: [] };
+}
+
+async function representativeNamesForCourses(
+  actor: Actor,
+  courseIds: string[],
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  if (courseIds.length === 0) return result;
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const query = await tx.query<{ course_id: string; display_name: string | null }>(
+      `SELECT cr.course_id, d.display_name
+         FROM public.course_representatives cr
+         JOIN public.profile_directory d ON d.id = cr.profile_id
+        WHERE cr.course_id = ANY($1::uuid[])
+          AND cr.revoked_at IS NULL
+          AND d.display_name IS NOT NULL
+        ORDER BY d.display_name ASC`,
+      [courseIds],
+    );
+    return query.rows;
+  });
+
+  for (const row of rows) {
+    const names = result.get(row.course_id) ?? [];
+    if (row.display_name && !names.includes(row.display_name)) names.push(row.display_name);
+    result.set(row.course_id, names);
+  }
+  return result;
+}
+
+export async function listMyCourses(actor: Actor): Promise<CourseOverview[]> {
+  const scope = courseAccessScope(actor);
+  const conditions = actor.role === 'admin' ? [] : ["c.status = 'active'"];
+  if (scope.clause) conditions.push(scope.clause);
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<CourseRow>(
+      `${SELECT_COURSE}
+        ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
+        ORDER BY c.academic_year DESC, c.semester ASC, c.course_name ASC`,
+      scope.params,
+    );
+    return result.rows;
+  });
+
+  const courses = rows.map(mapCourse);
+  const names = await representativeNamesForCourses(
+    actor,
+    courses.map((course) => course.id),
+  );
+  return courses.map((course) => ({
+    ...course,
+    representativeNames: names.get(course.id) ?? [],
+  }));
+}
+
+export async function getMyCourse(actor: Actor, courseId: string): Promise<CourseOverview> {
+  const scope = courseAccessScope(actor);
+  const params = [...scope.params];
+  const conditions: string[] = [];
+  if (actor.role !== 'admin') conditions.push("c.status = 'active'");
+  if (scope.clause) conditions.push(scope.clause);
+  params.push(courseId);
+  conditions.push(`c.id = $${params.length}`);
+
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<CourseRow>(
+      `${SELECT_COURSE} WHERE ${conditions.join(' AND ')}`,
+      params,
+    );
+    return result.rows;
+  });
+  const row = rows[0];
+  if (!row) throw notFound('That course is not available to your account.');
+  const course = mapCourse(row);
+  const names = await representativeNamesForCourses(actor, [course.id]);
+  return { ...course, representativeNames: names.get(course.id) ?? [] };
 }
 
 /** Courses a course representative may upload into. */

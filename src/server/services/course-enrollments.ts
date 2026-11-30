@@ -1,5 +1,5 @@
 import type { Actor } from '@/lib/types';
-import { withActor } from '@/server/db/client';
+import { withActor, type Db } from '@/server/db/client';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 
 export interface CourseEnrollment {
@@ -88,6 +88,70 @@ export async function listEnrollmentCandidates(
   });
 }
 
+/**
+ * Insert one administrator-approved enrollment inside an existing transaction.
+ *
+ * Both the roster API and registration approval use this so the same student,
+ * course, date and overlap checks apply to every path that creates an
+ * enrollment. The caller is responsible for authorising the administrator and
+ * for committing or rolling back the transaction.
+ */
+export async function enrollStudentInTransaction(
+  tx: Db,
+  actor: Actor,
+  courseId: string,
+  studentId: string,
+  enrolledOn: string,
+): Promise<void> {
+  const student = await tx.query<{ id: string }>(
+    `SELECT id
+       FROM public.profiles
+      WHERE id = $1
+        AND role = 'student'
+        AND account_status = 'active'
+        AND registration_status = 'approved'`,
+    [studentId],
+  );
+  if (!student.rows[0]) {
+    throw notFound('That active, approved student could not be found.');
+  }
+
+  const course = await tx.query<{ id: string }>(
+    `SELECT id FROM public.courses WHERE id = $1 AND status = 'active'`,
+    [courseId],
+  );
+  if (!course.rows[0]) throw notFound('That active course could not be found.');
+
+  const overlap = await tx.query<{ id: string }>(
+    `SELECT id
+       FROM public.course_enrollments
+      WHERE course_id = $1
+        AND student_id = $2
+        AND (withdrawn_on IS NULL OR withdrawn_on >= $3::date)
+      LIMIT 1`,
+    [courseId, studentId, enrolledOn],
+  );
+  if (overlap.rows[0]) {
+    throw conflict('This enrollment overlaps an existing or active enrollment.');
+  }
+
+  await tx.query(
+    `INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on, created_by)
+     VALUES ($1, $2, $3, $4)`,
+    [courseId, studentId, enrolledOn, actor.id],
+  );
+  await tx.query(
+    `SELECT public.write_audit(
+      'attendance.student_enrolled', 'course_enrollment', $1, $2, $3
+    )`,
+    [
+      studentId,
+      JSON.stringify({ courseId, studentId, enrolledOn }),
+      actor.id,
+    ],
+  );
+}
+
 export async function enrollStudent(
   actor: Actor,
   courseId: string,
@@ -110,53 +174,7 @@ export async function enrollStudent(
 
   try {
     await withActor(actor.id, async (tx) => {
-      const student = await tx.query<{ id: string }>(
-        `SELECT id
-           FROM public.profiles
-          WHERE id = $1
-            AND role = 'student'
-            AND account_status = 'active'
-            AND registration_status = 'approved'`,
-        [studentId],
-      );
-      if (!student.rows[0]) {
-        throw notFound('That active, approved student could not be found.');
-      }
-
-      const course = await tx.query<{ id: string }>(
-        `SELECT id FROM public.courses WHERE id = $1 AND status = 'active'`,
-        [courseId],
-      );
-      if (!course.rows[0]) throw notFound('That active course could not be found.');
-
-      const overlap = await tx.query<{ id: string }>(
-        `SELECT id
-           FROM public.course_enrollments
-          WHERE course_id = $1
-            AND student_id = $2
-            AND (withdrawn_on IS NULL OR withdrawn_on >= $3::date)
-          LIMIT 1`,
-        [courseId, studentId, enrolledOn],
-      );
-      if (overlap.rows[0]) {
-        throw conflict('This enrollment overlaps an existing or active enrollment.');
-      }
-
-      await tx.query(
-        `INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on, created_by)
-         VALUES ($1, $2, $3, $4)`,
-        [courseId, studentId, enrolledOn, actor.id],
-      );
-      await tx.query(
-        `SELECT public.write_audit(
-          'attendance.student_enrolled', 'course_enrollment', $1, $2, $3
-        )`,
-        [
-          studentId,
-          JSON.stringify({ courseId, studentId, enrolledOn }),
-          actor.id,
-        ],
-      );
+      await enrollStudentInTransaction(tx, actor, courseId, studentId, enrolledOn);
     });
   } catch (error) {
     if ((error as { code?: string } | null)?.code === '23505') {

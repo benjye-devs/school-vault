@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
+import { Check, Copy, Flag, KeyRound, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import type { AttendanceRecord, AttendanceSessionStatus } from '@/lib/types';
 import type { AttendanceCodeStatus } from '@/server/services/attendance-codes';
 import { announceAttendanceChange } from '@/lib/client';
+import { formatUtcDateTime } from '@/lib/format';
 import { Notice } from '@/components/ui';
 
 interface AttendanceCodeManagerProps {
@@ -131,9 +132,15 @@ export function AttendanceCodeManager({
             Student code check-in
           </h2>
           <p className="mt-1 text-xs text-muted">
-            Status: <span className="font-semibold capitalize">{status.status}</span>
-            {status.expiresAt ? ` · Code expires ${new Date(status.expiresAt).toLocaleString()}` : ''}
-            {status.lateDeadline ? ` · Late check-in ends ${new Date(status.lateDeadline).toLocaleString()}` : ''}
+            Attendance:{' '}
+            <span className="font-semibold capitalize">
+              {status.status === 'active' ? 'open' : status.status}
+            </span>
+            {status.locationEnabled && status.permittedRadiusMeters
+              ? ` · GPS geofence ${status.permittedRadiusMeters}m`
+              : ' · Legacy code-only session'}
+            {status.expiresAt ? ` · Closes ${formatUtcDateTime(status.expiresAt)}` : ''}
+            {status.lateDeadline ? ` · Late ends ${formatUtcDateTime(status.lateDeadline)}` : ''}
           </p>
           {status.status === 'active' ? (
             <p className="mt-1 font-mono text-xs font-semibold text-navy" aria-live="polite">
@@ -141,9 +148,19 @@ export function AttendanceCodeManager({
             </p>
           ) : null}
         </div>
-        <p className="text-xs text-muted">
-          {checkedIn.length} of {records.length} checked in ({present} present, {late} late)
-        </p>
+        <div className="text-xs text-muted" aria-live="polite">
+          <p>{checkedIn.length} of {records.length} checked in ({present} present, {late} late)</p>
+          {status.locationEnabled ? (
+            <p className="mt-1 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-1 text-ok">
+                <ShieldCheck size={13} /> {status.verifiedCount} verified
+              </span>
+              <span className="inline-flex items-center gap-1 text-warn">
+                <Flag size={13} /> {status.flaggedCount} for review
+              </span>
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -165,9 +182,22 @@ export function AttendanceCodeManager({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Checked-in students</p>
           <ul className="grid gap-1 text-xs sm:grid-cols-2">
             {checkedIn.map((record) => (
-              <li key={record.id} className="flex justify-between gap-2 rounded bg-surface-2 px-2 py-1.5">
-                <span className="truncate">{record.indexNumber} · {record.studentName ?? 'Unnamed student'}</span>
-                <span className="shrink-0 capitalize">{record.status}</span>
+              <li key={record.id} className="rounded bg-surface-2 px-2 py-1.5">
+                <div className="flex justify-between gap-2">
+                  <span className="truncate">{record.indexNumber} · {record.studentName ?? 'Unnamed student'}</span>
+                  <span className="shrink-0 capitalize">{record.status}</span>
+                </div>
+                {status.locationEnabled && record.verificationStatus !== 'not_required' ? (
+                  <p className={`mt-0.5 text-[11px] ${record.verificationStatus === 'flagged' ? 'text-warn' : 'text-ok'}`}>
+                    {record.verificationStatus === 'flagged' ? 'Review' : 'GPS verified'}
+                    {record.distanceFromSessionMeters !== null
+                      ? ` · ${record.distanceFromSessionMeters.toFixed(0)}m away`
+                      : ''}
+                    {record.reportedAccuracyMeters !== null
+                      ? ` · ±${Math.round(record.reportedAccuracyMeters)}m accuracy`
+                      : ''}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -214,7 +244,7 @@ export function AttendanceCodeManager({
               title="A replacement immediately invalidates the previous code."
             >
               <RefreshCw size={14} />
-              {busy ? 'Working...' : status.status === 'none' ? 'Generate code' : 'Replace code'}
+              {busy ? 'Working...' : status.status === 'none' ? 'Open attendance' : 'Reopen attendance'}
             </button>
             {status.status === 'active'
             || (status.status === 'expired' && status.lateDeadline && Date.parse(status.lateDeadline) > now) ? (
@@ -225,7 +255,7 @@ export function AttendanceCodeManager({
                 className="cv-btn cv-btn-secondary text-xs"
               >
                 <ShieldOff size={14} />
-                Revoke code
+                Close attendance
               </button>
             ) : null}
           </div>

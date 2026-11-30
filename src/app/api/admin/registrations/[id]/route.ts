@@ -6,6 +6,7 @@ import { requireActor } from '@/server/auth/guards';
 const schema = z.object({
   decision: z.enum(['approved', 'rejected']),
   reason: z.string().max(500).optional().nullable(),
+  courseIds: z.array(z.string().uuid()).optional(),
 });
 
 export async function PATCH(
@@ -16,7 +17,13 @@ export async function PATCH(
     const actor = await requireActor();
     const { id } = await context.params;
     const body = await parseBody(request, schema);
-    const registration = await reviewRegistration(actor, id, body.decision, body.reason ?? null);
+    const registration = await reviewRegistration(
+      actor,
+      id,
+      body.decision,
+      body.reason ?? null,
+      body.courseIds,
+    );
     return json({
       ok: true,
       message:

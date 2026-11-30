@@ -3,7 +3,14 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, Calendar, Check, Clock, Copy } from 'lucide-react';
+import { AlertCircle, Calendar, Check, Clock, Copy, Crosshair, MapPin } from 'lucide-react';
+import {
+  ATTENDANCE_RADIUS_METERS,
+  LOCATION_MESSAGES,
+  MAX_GPS_ACCURACY_METERS,
+  type AttendanceLocation,
+} from '@/lib/attendance-location';
+import { requestAttendanceLocation } from '@/lib/geolocation';
 import type { Course } from '@/lib/types';
 import { announceAttendanceChange } from '@/lib/client';
 import { Notice } from '@/components/ui';
@@ -25,9 +32,12 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
   const [startTime, setStartTime] = useState(timeStr);
   const [topic, setTopic] = useState('');
   const [allowDuplicate, setAllowDuplicate] = useState(false);
-  const [enableCodeCheckIn, setEnableCodeCheckIn] = useState(false);
+  const [enableCodeCheckIn, setEnableCodeCheckIn] = useState(true);
   const [codeDuration, setCodeDuration] = useState(10);
   const [lateDuration, setLateDuration] = useState(0);
+  const [location, setLocation] = useState<AttendanceLocation | null>(null);
+  const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [locating, setLocating] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +47,23 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
     expiresAt: string;
     copied: boolean;
   } | null>(null);
+
+  async function detectLocation() {
+    setError(null);
+    setLocating(true);
+    setLocation(null);
+    setLocationConfirmed(false);
+    try {
+      const fix = await requestAttendanceLocation();
+      setLocation(fix);
+    } catch (detectError) {
+      setError(detectError instanceof Error
+        ? detectError.message
+        : LOCATION_MESSAGES.unavailable);
+    } finally {
+      setLocating(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,6 +81,10 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
       setError('Please provide a start time.');
       return;
     }
+    if (!location || !locationConfirmed) {
+      setError('Detect and confirm the classroom location before creating a session.');
+      return;
+    }
 
     setIsSubmitting(true);
 
@@ -67,6 +98,7 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           startTime,
           topic: topic.trim() || undefined,
           allowDuplicate: isAdmin ? allowDuplicate : undefined,
+          location,
           codeCheckIn: enableCodeCheckIn
             ? { durationMinutes: codeDuration, lateMinutes: lateDuration }
             : undefined,
@@ -245,6 +277,57 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
         <p className="text-xs text-faint">Max 300 characters.</p>
       </div>
 
+      {/* Classroom location */}
+      <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
+        <div className="flex items-start gap-2">
+          <MapPin size={17} className="mt-0.5 shrink-0 text-accent" />
+          <div>
+            <p className="text-sm font-semibold text-navy">Classroom location</p>
+            <p className="mt-1 text-xs text-muted">
+              A single precise location fix is required. Students will only be allowed to check in
+              within {ATTENDANCE_RADIUS_METERS} metres of this point. GPS accuracy must be
+              {` ${MAX_GPS_ACCURACY_METERS} `}metres or better. We do not track anyone continuously.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <button
+            type="button"
+            className="cv-btn cv-btn-secondary"
+            onClick={() => void detectLocation()}
+            disabled={locating || isSubmitting}
+          >
+            <Crosshair size={16} />
+            {locating ? 'Detecting location…' : location ? 'Detect again' : 'Detect classroom location'}
+          </button>
+          <button
+            type="button"
+            className="cv-btn cv-btn-primary"
+            onClick={() => setLocationConfirmed(true)}
+            disabled={!location || locationConfirmed || isSubmitting}
+          >
+            {locationConfirmed ? <Check size={16} /> : null}
+            {locationConfirmed ? 'Location confirmed' : 'Confirm classroom location'}
+          </button>
+        </div>
+
+        {location ? (
+          <div className="rounded-lg bg-surface-2 p-3 text-xs">
+            <p className="font-mono text-navy">
+              {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
+            </p>
+            <p className="mt-1 text-muted">
+              GPS accuracy ±{Math.round(location.accuracyMeters)}m · permitted radius {ATTENDANCE_RADIUS_METERS}m
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-faint" aria-live="polite">
+            No location detected yet. Browser permission is requested only when you tap the button.
+          </p>
+        )}
+      </div>
+
       {/* Admin duplicate checkbox */}
       <div className="space-y-3 rounded-lg border border-line p-4">
         <label className="flex items-start gap-2 text-sm font-medium text-navy">
@@ -260,8 +343,9 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
         {enableCodeCheckIn ? (
           <>
             <p className="text-xs text-muted">
-              The code timer starts as soon as the session is created. Create the session when
-              students are ready to check in, or generate a fresh code from the session page later.
+              The code opens as soon as the session is created and closes when its validity plus
+              late grace period ends. You can close it early or open a fresh window from the
+              session page.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">

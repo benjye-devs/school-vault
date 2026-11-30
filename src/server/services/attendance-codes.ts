@@ -1,5 +1,12 @@
 import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import type { Actor, AttendanceRecordStatus } from '@/lib/types';
+import {
+  ATTENDANCE_RADIUS_METERS,
+  LOCATION_MESSAGES,
+  MAX_GPS_ACCURACY_METERS,
+  isValidAttendanceCoordinates,
+  type AttendanceLocation,
+} from '@/lib/attendance-location';
+import type { Actor, AttendanceRecordStatus, AttendanceVerificationStatus } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { assertAttendanceManager } from '@/server/auth/guards';
@@ -25,6 +32,10 @@ export interface AttendanceCodeStatus {
   expiresAt: string | null;
   lateDeadline: string | null;
   revokedAt: string | null;
+  locationEnabled: boolean;
+  permittedRadiusMeters: number | null;
+  verifiedCount: number;
+  flaggedCount: number;
 }
 
 export interface ActiveCheckInSession {
@@ -38,6 +49,8 @@ export interface ActiveCheckInSession {
   expiresAt: string;
   lateDeadline: string | null;
   myStatus: AttendanceRecordStatus;
+  requiresLocation: boolean;
+  permittedRadiusMeters: number | null;
 }
 
 interface CodeSessionRow {
@@ -48,6 +61,8 @@ interface CodeSessionRow {
   attendance_code_revoked_at: string | null;
   status: 'draft' | 'finalized';
   record_status: AttendanceRecordStatus | null;
+  location_required: boolean;
+  permitted_radius_meters: number | null;
 }
 
 function normaliseCode(code: string): string {
@@ -87,6 +102,15 @@ export function validateAttendanceCodeSettings(settings: AttendanceCodeSettings)
   }
 }
 
+function validateSubmittedLocation(location: AttendanceLocation): void {
+  if (!isValidAttendanceCoordinates(location)) {
+    throw badRequest(LOCATION_MESSAGES.unavailable);
+  }
+  if (location.accuracyMeters > MAX_GPS_ACCURACY_METERS) {
+    throw badRequest(LOCATION_MESSAGES.poorAccuracy);
+  }
+}
+
 export async function listActiveAttendanceCheckIns(
   actor: Actor,
 ): Promise<ActiveCheckInSession[]> {
@@ -106,11 +130,15 @@ export async function listActiveAttendanceCheckIns(
       attendance_code_expires_at: unknown;
       attendance_late_deadline: unknown;
       record_status: AttendanceRecordStatus;
+      location_required: boolean;
+      permitted_radius_meters: number | null;
     }>(
       `SELECT s.id, s.course_id, c.course_name, c.course_code,
               s.session_date, s.start_time, s.topic,
               s.attendance_code_expires_at, s.attendance_late_deadline,
-              r.status AS record_status
+              r.status AS record_status,
+              (s.location_latitude IS NOT NULL) AS location_required,
+              s.permitted_radius_meters
          FROM public.attendance_sessions s
          JOIN public.courses c ON c.id = s.course_id
          JOIN public.profiles p
@@ -124,6 +152,16 @@ export async function listActiveAttendanceCheckIns(
           AND s.attendance_code_hash IS NOT NULL
           AND s.attendance_code_revoked_at IS NULL
           AND now() <= COALESCE(s.attendance_late_deadline, s.attendance_code_expires_at)
+          AND (
+            s.location_latitude IS NULL
+            OR EXISTS (
+              SELECT 1 FROM public.course_enrollments e
+               WHERE e.course_id = s.course_id
+                 AND e.student_id = $1
+                 AND e.enrolled_on <= s.session_date
+                 AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= s.session_date)
+            )
+          )
         ORDER BY s.session_date DESC, s.start_time DESC`,
       [actor.id],
     );
@@ -142,6 +180,8 @@ export async function listActiveAttendanceCheckIns(
         ? new Date(String(row.attendance_late_deadline)).toISOString()
         : null,
       myStatus: row.record_status ?? 'pending',
+      requiresLocation: row.location_required,
+      permittedRadiusMeters: row.permitted_radius_meters,
     }));
   });
 }
@@ -150,7 +190,14 @@ export async function submitAttendanceCode(
   actor: Actor,
   sessionId: string,
   code: string,
-): Promise<{ status: AttendanceRecordStatus; markedAt: string }> {
+  location?: AttendanceLocation | null,
+): Promise<{
+  status: AttendanceRecordStatus;
+  markedAt: string;
+  distanceMeters: number | null;
+  verificationStatus: AttendanceVerificationStatus;
+  suspicious: boolean;
+}> {
   if (actor.role !== 'student') {
     throw forbidden('Only students can submit an attendance code.');
   }
@@ -158,6 +205,7 @@ export async function submitAttendanceCode(
   if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(normalised)) {
     throw badRequest('Enter the 12-character attendance code.');
   }
+  if (location) validateSubmittedLocation(location);
 
   return withActor(actor.id, async (tx) => {
     const lookup = await tx.query<CodeSessionRow>(
@@ -165,43 +213,74 @@ export async function submitAttendanceCode(
       [sessionId],
     );
     const session = lookup.rows[0];
-    if (!session) throw notFound('This attendance session is unavailable.');
+    if (!session) throw notFound(LOCATION_MESSAGES.sessionClosed);
+    if (session.location_required && !location) {
+      throw badRequest(LOCATION_MESSAGES.unavailable);
+    }
     if (!matchesCode(normalised, session.attendance_code_hash, session.attendance_code_salt)) {
       throw badRequest('The attendance code is incorrect.');
     }
     if (session.status === 'finalized') {
-      throw conflict('This attendance session has already been finalized.');
+      throw conflict(LOCATION_MESSAGES.sessionClosed);
     }
     if (session.attendance_code_revoked_at) {
-      throw badRequest('This attendance code has been revoked.');
+      throw badRequest(LOCATION_MESSAGES.sessionClosed);
     }
     try {
       const submitted = await tx.query<{ status: AttendanceRecordStatus }>(
-        `SELECT public.submit_attendance_code($1, $2) AS status`,
-        [sessionId, session.attendance_code_hash],
+        `SELECT public.submit_attendance_code($1, $2, $3, $4, $5) AS status`,
+        [
+          sessionId,
+          session.attendance_code_hash,
+          location?.latitude ?? null,
+          location?.longitude ?? null,
+          location?.accuracyMeters ?? null,
+        ],
       );
-      const marked = await tx.query<{ marked_at: unknown }>(
-        `SELECT marked_at FROM public.attendance_records
+      const marked = await tx.query<{
+        marked_at: unknown;
+        distance_from_session_meters: number | null;
+        verification_status: AttendanceVerificationStatus;
+      }>(
+        `SELECT marked_at, distance_from_session_meters, verification_status
+           FROM public.attendance_records
           WHERE session_id = $1 AND student_id = $2`,
         [sessionId, actor.id],
       );
+      const verificationStatus = marked.rows[0]?.verification_status ?? 'not_required';
       return {
         status: submitted.rows[0].status,
         markedAt: new Date(String(marked.rows[0].marked_at)).toISOString(),
+        distanceMeters: marked.rows[0]?.distance_from_session_meters ?? null,
+        verificationStatus,
+        suspicious: verificationStatus === 'flagged',
       };
     } catch (error) {
       const candidate = error as { code?: string; message?: string };
-      if (candidate.code === '23505' || candidate.message?.includes('attendance already submitted')) {
-        throw conflict('Your attendance has already been recorded.');
+      const message = candidate.message ?? '';
+      if (candidate.code === '23505' || message.includes('attendance already submitted')) {
+        throw conflict(LOCATION_MESSAGES.alreadyMarked);
       }
-      if (candidate.message?.includes('attendance code expired')) {
-        throw badRequest('This attendance code has expired.');
+      if (message.includes('attendance code expired') || message.includes('session no longer available')) {
+        throw badRequest(LOCATION_MESSAGES.sessionClosed);
       }
-      if (candidate.message?.includes('attendance code revoked')) {
-        throw badRequest('This attendance code has been revoked.');
+      if (message.includes('attendance code revoked')) {
+        throw badRequest(LOCATION_MESSAGES.sessionClosed);
       }
-      if (candidate.message?.includes('invalid attendance code or session')) {
-        throw badRequest('This attendance code is no longer valid.');
+      if (message.includes('invalid attendance code or session')) {
+        throw badRequest(LOCATION_MESSAGES.sessionClosed);
+      }
+      if (message.includes('outside attendance area')) {
+        throw forbidden(LOCATION_MESSAGES.outsideRange);
+      }
+      if (message.includes('location unavailable') || message.includes('invalid location coordinates')) {
+        throw badRequest(LOCATION_MESSAGES.unavailable);
+      }
+      if (message.includes('poor GPS accuracy')) {
+        throw badRequest(LOCATION_MESSAGES.poorAccuracy);
+      }
+      if (message.includes('student not enrolled')) {
+        throw forbidden(LOCATION_MESSAGES.notEnrolled);
       }
       throw error;
     }
@@ -222,16 +301,28 @@ export async function getAttendanceCodeStatus(
       expires_at: unknown;
       late_deadline: unknown;
       revoked_at: unknown;
+      location_enabled: boolean;
+      permitted_radius_meters: number | null;
+      verified_count: number | string;
+      flagged_count: number | string;
     }>(
-      `SELECT course_id, status,
-              attendance_code_hash IS NOT NULL AS has_code,
-              attendance_code_created_by AS created_by,
-              attendance_code_created_at AS created_at,
-              attendance_code_expires_at AS expires_at,
-              attendance_late_deadline AS late_deadline,
-              attendance_code_revoked_at AS revoked_at
-         FROM public.attendance_sessions
-        WHERE id = $1`,
+      `SELECT s.course_id, s.status,
+              s.attendance_code_hash IS NOT NULL AS has_code,
+              s.attendance_code_created_by AS created_by,
+              s.attendance_code_created_at AS created_at,
+              s.attendance_code_expires_at AS expires_at,
+              s.attendance_late_deadline AS late_deadline,
+              s.attendance_code_revoked_at AS revoked_at,
+              (s.location_latitude IS NOT NULL) AS location_enabled,
+              s.permitted_radius_meters,
+              (SELECT count(*)::int FROM public.attendance_records r
+                WHERE r.session_id = s.id
+                  AND r.verification_status = 'verified') AS verified_count,
+              (SELECT count(*)::int FROM public.attendance_records r
+                WHERE r.session_id = s.id
+                  AND r.verification_status = 'flagged') AS flagged_count
+         FROM public.attendance_sessions s
+        WHERE s.id = $1`,
       [sessionId],
     );
     return result.rows[0];
@@ -255,6 +346,12 @@ export async function getAttendanceCodeStatus(
     expiresAt: row.expires_at ? new Date(String(row.expires_at)).toISOString() : null,
     lateDeadline: row.late_deadline ? new Date(String(row.late_deadline)).toISOString() : null,
     revokedAt: row.revoked_at ? new Date(String(row.revoked_at)).toISOString() : null,
+    locationEnabled: row.location_enabled,
+    permittedRadiusMeters: row.location_enabled
+      ? (row.permitted_radius_meters ?? ATTENDANCE_RADIUS_METERS)
+      : null,
+    verifiedCount: Number(row.verified_count ?? 0),
+    flaggedCount: Number(row.flagged_count ?? 0),
   };
 }
 

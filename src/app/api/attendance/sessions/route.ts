@@ -38,6 +38,13 @@ const createSchema = z.object({
     .regex(/^\d{1,2}:\d{2}(:\d{2})?$/, 'Time must be HH:mm.'),
   topic: z.string().max(300, 'Topic must be 300 characters or fewer.').optional().nullable(),
   allowDuplicate: z.boolean().optional(),
+  // A confirmed classroom fix from the representative. The permitted radius
+  // is always set server-side to the fixed 50m default.
+  location: z.object({
+    latitude: z.number().finite(),
+    longitude: z.number().finite(),
+    accuracyMeters: z.number().finite(),
+  }).optional().nullable(),
   codeCheckIn: z.object({
     durationMinutes: z.union([
       z.literal(5),

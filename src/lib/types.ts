@@ -43,6 +43,17 @@ export interface Course {
   materialCount?: number;
 }
 
+/**
+ * A course as it appears in the signed-in learner's "My Courses" view.
+ *
+ * Representative names are populated only when the existing RLS policies let
+ * the caller read the assignment rows. Students intentionally receive an empty
+ * list rather than a name inferred from another table.
+ */
+export interface CourseOverview extends Course {
+  representativeNames: string[];
+}
+
 export interface Material {
   id: string;
   title: string;
@@ -300,6 +311,7 @@ export interface FolderTree {
 
 export type AttendanceSessionStatus = 'draft' | 'finalized';
 export type AttendanceRecordStatus = 'pending' | 'present' | 'absent' | 'late';
+export type AttendanceVerificationStatus = 'not_required' | 'verified' | 'flagged';
 
 export interface AttendanceSession {
   id: string;
@@ -313,6 +325,10 @@ export interface AttendanceSession {
   topic: string | null;
   status: AttendanceSessionStatus;
   hasAttendanceCode: boolean;
+  /** True when the session has an official classroom location and geofence. */
+  locationEnabled: boolean;
+  /** Fixed at 50 metres for geofenced sessions; null for legacy sessions. */
+  permittedRadiusMeters: number | null;
   createdBy: string;
   creatorName: string | null;
   creatorRole: Role | null;
@@ -336,6 +352,11 @@ export interface AttendanceRecord {
   markedByName: string | null;
   markedAt: string | null;
   updatedAt: string;
+  /** Server-computed geofence verification metadata. Never includes coordinates. */
+  verificationStatus: AttendanceVerificationStatus;
+  distanceFromSessionMeters: number | null;
+  reportedAccuracyMeters: number | null;
+  locationVerifiedAt: string | null;
 }
 
 export interface AttendanceSessionWithRecords extends AttendanceSession {

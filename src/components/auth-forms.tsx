@@ -249,8 +249,8 @@ export function RegisterForm() {
         </span>
         <h1 className="auth-title">Create your account</h1>
         <p className="auth-subtitle">
-          Use a valid index number to register. Already on the class list? Your library opens right
-          away — otherwise an administrator approves you first.
+          Use a valid index number to register. An administrator will approve the account and assign
+          the courses for your programme before your library opens.
         </p>
       </div>
 

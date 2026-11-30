@@ -197,6 +197,23 @@ export async function listMaterials(
   };
 }
 
+/**
+ * Every material the caller can see in one course, without the browse-page
+ * pagination limit. Visibility still comes from the materials RLS policy.
+ */
+export async function listCourseLibrary(actor: Actor, courseId: string): Promise<Material[]> {
+  const rows = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<MaterialRow>(
+      `${SELECT_MATERIAL}
+        WHERE m.course_id = $2
+        ORDER BY m.created_at DESC, m.id DESC`,
+      [actor.id, courseId],
+    );
+    return result.rows;
+  });
+  return rows.map(mapMaterial);
+}
+
 export interface TopicFolder {
   /** The stored topic text, or null for material that was never filed. */
   topic: string | null;
