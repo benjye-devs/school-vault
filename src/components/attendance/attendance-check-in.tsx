@@ -289,7 +289,7 @@ export function AttendanceCheckIn() {
               </p>
             ) : null}
             {progress === 'locating' ? (
-              <p className="mt-2 text-xs text-muted">Requesting a precise GPS fix…</p>
+              <p className="mt-2 text-xs text-muted">Waiting up to 15 seconds for a precise GPS fix…</p>
             ) : null}
             {progress === 'submitting' ? (
               <p className="mt-2 text-xs text-muted">Checking distance on the server…</p>
