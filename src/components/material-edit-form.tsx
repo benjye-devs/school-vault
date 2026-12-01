@@ -99,7 +99,7 @@ export function MaterialEditForm({
   return (
     <form onSubmit={onSubmit} className="cv-card overflow-hidden">
       <div className="border-b border-line bg-surface-2/20 px-5 py-5 sm:px-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent">Edit details</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-hover">Edit details</p>
         <h2 className="mt-2 text-lg font-semibold text-navy">Update material information</h2>
         <p className="mt-1 text-sm leading-6 text-muted">Make changes carefully. Existing review and permission rules still apply.</p>
       </div>

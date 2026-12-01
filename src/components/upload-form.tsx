@@ -160,7 +160,7 @@ export function UploadForm({
   return (
     <form onSubmit={onSubmit} className="cv-card overflow-hidden">
       <div className="border-b border-line bg-surface-2/20 px-5 py-5 sm:px-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent">Upload workflow</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-hover">Upload workflow</p>
         <h2 className="mt-2 text-lg font-semibold text-navy">Share a course resource</h2>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
           Add clear details so students can find the material quickly. Submissions remain subject to your existing permissions and review rules.
