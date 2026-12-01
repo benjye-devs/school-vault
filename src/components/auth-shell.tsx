@@ -49,34 +49,7 @@ export function AuthShell({ variant, children }: { variant: AuthVariant; childre
   const copy = COPY[variant];
 
   return (
-    <div className="auth-shell">
-      <section className="auth-showcase" aria-label="About ClassVault">
-        <div className="auth-showcase-inner pb-48 lg:pb-44">
-          <span className="auth-badge">
-            <Sparkles size={13} aria-hidden="true" />
-            ClassVault · Virtual library
-          </span>
-
-          <h2>{copy.headline}</h2>
-          <p className="auth-showcase-copy">{copy.body}</p>
-
-          <div className="auth-feature-list">
-            {FEATURES.map(({ icon: Icon, title, description }) => (
-              <div className="auth-feature" key={title}>
-                <span className="auth-feature-icon">
-                  <Icon size={17} aria-hidden="true" />
-                </span>
-                <div>
-                  <strong>{title}</strong>
-                  <span>{description}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-      </section>
-
+    <div className="auth-shell auth-shell--form-only">
       <section className="auth-form-panel">{children}</section>
     </div>
   );

@@ -5,6 +5,7 @@ import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { AddApprovedStudentForm, ImportApprovedStudentsForm } from '@/components/admin/students-actions';
 import { UnenrolledStudentsQueue } from '@/components/admin/unenrolled-students-queue';
+import { BulkEnrollAllStudentsButton } from '@/components/admin/bulk-enroll-all-students';
 import {
   ChangeIndexNumberButton,
   DeleteApprovedStudentButton,
@@ -42,6 +43,13 @@ export default async function AdminStudentsPage() {
             programme: student.programme,
             level: student.level,
           }))}
+          courses={courses.map((course) => ({
+            id: course.id,
+            courseName: course.courseName,
+            courseCode: course.courseCode,
+          }))}
+        />
+        <BulkEnrollAllStudentsButton
           courses={courses.map((course) => ({
             id: course.id,
             courseName: course.courseName,

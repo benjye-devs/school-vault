@@ -363,9 +363,9 @@
 
 @media (min-width: 1024px) {
   .auth-shell {
-    grid-template-columns: 1.04fr 0.96fr;
+    grid-template-columns: 1fr;
     align-items: center;
-    gap: 3.5rem;
+    gap: 2rem;
     min-height: 100dvh;
     padding-block: 2.5rem;
   }

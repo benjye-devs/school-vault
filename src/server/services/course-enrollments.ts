@@ -184,6 +184,69 @@ export async function enrollStudent(
   }
 }
 
+export interface BulkEnrollmentResult {
+  enrolled: number;
+  skipped: number;
+  failed: number;
+  errors: string[];
+}
+
+export async function bulkEnrollAllStudents(
+  actor: Actor,
+  courseIds: string[],
+  enrolledOn: string,
+): Promise<BulkEnrollmentResult> {
+  assertAdmin(actor);
+
+  const ids = [...new Set(courseIds.map((id) => id.trim()))];
+  if (ids.length === 0) throw badRequest('Choose at least one course.');
+  if (ids.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+    throw badRequest('Choose valid courses.');
+  }
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(enrolledOn)
+    ? new Date(`${enrolledOn}T00:00:00.000Z`)
+    : null;
+  if (!parsedDate || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== enrolledOn) {
+    throw badRequest('Enrollment date must be YYYY-MM-DD.');
+  }
+
+  const students = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ id: string }>(
+      `SELECT id
+         FROM public.profiles
+        WHERE role = 'student'
+          AND account_status = 'active'
+          AND registration_status = 'approved'
+        ORDER BY index_number ASC`,
+    );
+    return result.rows.map((row) => row.id);
+  });
+
+  let enrolled = 0;
+  let skipped = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  for (const studentId of students) {
+    for (const courseId of ids) {
+      try {
+        await enrollStudent(actor, courseId, studentId, enrolledOn);
+        enrolled += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.toLowerCase().includes('already enrolled') || message.toLowerCase().includes('overlap')) {
+          skipped += 1;
+        } else {
+          failed += 1;
+          if (errors.length < 10) errors.push(message);
+        }
+      }
+    }
+  }
+
+  return { enrolled, skipped, failed, errors };
+}
+
 export async function withdrawStudentEnrollment(
   actor: Actor,
   enrollmentId: string,

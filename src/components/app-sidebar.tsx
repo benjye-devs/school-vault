@@ -65,8 +65,8 @@ function buildGroups(role: Role): NavGroup[] {
       title: 'Classroom',
       items: [
         { href: '/attendance', label: 'Attendance', icon: CalendarCheck, description: 'Sessions and records' },
-        { href: '/timetable', label: 'Class Sessions / Timetable', icon: CalendarDays, description: 'Published class schedule' },
-        { href: '/my-timetable', label: 'My Timetable', icon: CalendarDays, description: 'Your weekly schedule' },
+        { href: '/timetable', label: 'My Timetable', icon: CalendarDays, description: 'Your weekly schedule' },
+        { href: '/timetable/published', label: 'Published Timetable', icon: CalendarDays, description: 'Official class schedule' },
       ],
     },
     {
