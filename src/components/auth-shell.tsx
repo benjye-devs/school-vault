@@ -75,30 +75,6 @@ export function AuthShell({ variant, children }: { variant: AuthVariant; childre
           </div>
         </div>
 
-        <div className="auth-preview" aria-hidden="true">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-xs font-semibold text-white">
-              <Layers3 size={14} /> Live library
-            </span>
-            <span className="flex items-center gap-1 text-[0.65rem] text-emerald-300">
-              <CheckCircle2 size={12} /> Synced
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="auth-preview-row">
-              <span className="auth-preview-dot" />
-              <span className="truncate">Database systems · Lecture 04</span>
-            </div>
-            <div className="auth-preview-row">
-              <span className="auth-preview-dot" />
-              <span className="truncate">Algorithms · Week 06</span>
-            </div>
-            <div className="auth-preview-row">
-              <span className="auth-preview-dot" />
-              <span className="truncate">Operating systems · Notes</span>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section className="auth-form-panel">{children}</section>
