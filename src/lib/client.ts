@@ -48,6 +48,7 @@ export async function apiPost<T = unknown>(
 ): Promise<{ ok: boolean; error?: string; data?: T }> {
   const response = await fetch(url, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -77,6 +78,7 @@ export async function apiPatch<T = unknown>(
 ): Promise<{ ok: boolean; error?: string; data?: T }> {
   const response = await fetch(url, {
     method: 'PATCH',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -106,6 +108,7 @@ export async function apiDelete<T = unknown>(
 ): Promise<{ ok: boolean; error?: string; data?: T }> {
   const response = await fetch(url, {
     method: 'DELETE',
+    credentials: 'include',
     ...(body === undefined
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
