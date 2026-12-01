@@ -227,22 +227,53 @@ export async function bulkEnrollAllStudents(
   let failed = 0;
   const errors: string[] = [];
 
-  for (const studentId of students) {
+  await withActor(actor.id, async (tx) => {
     for (const courseId of ids) {
-      try {
-        await enrollStudent(actor, courseId, studentId, enrolledOn);
-        enrolled += 1;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message.toLowerCase().includes('already enrolled') || message.toLowerCase().includes('overlap')) {
-          skipped += 1;
-        } else {
-          failed += 1;
-          if (errors.length < 10) errors.push(message);
-        }
-      }
+      const result = await tx.query<{ count: string }>(
+        `WITH inserted AS (
+           INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on, created_by)
+           SELECT $1::uuid, p.id, $2::date, $3::uuid
+             FROM public.profiles p
+            WHERE p.role = 'student'
+              AND p.account_status = 'active'
+              AND p.registration_status = 'approved'
+              AND NOT EXISTS (
+                    SELECT 1
+                      FROM public.course_enrollments e
+                     WHERE e.course_id = $1::uuid
+                       AND e.student_id = p.id
+                       AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= $2::date)
+              )
+           RETURNING 1
+         )
+         SELECT count(*)::text AS count FROM inserted`,
+        [courseId, enrolledOn, actor.id],
+      );
+      enrolled += Number(result.rows[0]?.count ?? 0);
+
+      const existing = await tx.query<{ count: string }>(
+        `SELECT count(*)::text AS count
+           FROM public.profiles p
+          WHERE p.role = 'student'
+            AND p.account_status = 'active'
+            AND p.registration_status = 'approved'
+            AND EXISTS (
+                  SELECT 1
+                    FROM public.course_enrollments e
+                   WHERE e.course_id = $1::uuid
+                     AND e.student_id = p.id
+                     AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= $2::date)
+            )`,
+        [courseId, enrolledOn],
+      );
+      skipped += Number(existing.rows[0]?.count ?? 0);
+
+      await tx.query(
+        `SELECT public.write_audit('attendance.students_bulk_enrolled', 'course', $1, $2, $3)`,
+        [courseId, JSON.stringify({ courseId, enrolledOn, enrolled: Number(result.rows[0]?.count ?? 0) }), actor.id],
+      );
     }
-  }
+  });
 
   return { enrolled, skipped, failed, errors };
 }

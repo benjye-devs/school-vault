@@ -47,7 +47,18 @@ export function PersonalTimetableManager({ initialEntries, initialUpload, lastUp
     setError(null);
     const body = new FormData();
     body.set('file', file);
-    const response = await fetch('/api/my-timetable/extract', { method: 'POST', body });
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 60000);
+    let response: Response;
+    try {
+      response = await fetch('/api/my-timetable/extract', { method: 'POST', body, signal: controller.signal });
+    } catch {
+      window.clearTimeout(timeout);
+      setPhase('failed');
+      setError('Timetable processing took too long. Please try a smaller or clearer file.');
+      return;
+    }
+    window.clearTimeout(timeout);
     const data = await response.json();
     if (!response.ok) {
       setPhase('failed');
@@ -457,7 +468,18 @@ export function PersonalTimetableManager({ initialEntries, initialUpload, lastUp
   async function submitFile(form: FormData) {
     setPhase('uploading');
     setError(null);
-    const response = await fetch('/api/my-timetable/extract', { method: 'POST', body: form });
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 60000);
+    let response: Response;
+    try {
+      response = await fetch('/api/my-timetable/extract', { method: 'POST', body: form, signal: controller.signal });
+    } catch {
+      window.clearTimeout(timeout);
+      setPhase('failed');
+      setError('Timetable processing took too long. Please try a smaller or clearer file.');
+      return;
+    }
+    window.clearTimeout(timeout);
     const data = await response.json();
     if (!response.ok) {
       setPhase('failed');

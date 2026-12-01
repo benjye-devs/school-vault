@@ -302,25 +302,35 @@ async function extractText(file: File, buffer: Buffer): Promise<string> {
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (extension === 'pdf') {
     const pdfParseModule = await import('pdf-parse');
-    const pdfParse = (pdfParseModule as any).default ?? pdfParseModule;
-    const result = await pdfParse(buffer);
-    const text = String(result?.text ?? '').trim();
-    if (!text) {
-      throw badRequest('This PDF does not contain extractable text. Please upload a clearer PDF or an image of the timetable.');
+    const PDFParse = (pdfParseModule as any).PDFParse;
+    const parser = new PDFParse({ data: buffer });
+    try {
+      const result = await parser.getText();
+      const text = String(result?.text ?? '').trim();
+      if (!text) {
+        throw badRequest('This PDF does not contain extractable text. Please upload a clearer PDF or an image of the timetable.');
+      }
+      return text;
+    } finally {
+      await parser.destroy().catch(() => undefined);
     }
-    return text;
   }
   if (['png', 'jpg', 'jpeg'].includes(extension)) {
     const tesseract = await import('tesseract.js');
     const createWorker = (tesseract as any).createWorker;
     const worker = await createWorker('eng');
     try {
-      const result = await worker.recognize(buffer);
+      const result = await Promise.race([
+        worker.recognize(buffer),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('OCR timed out. Please try a smaller or clearer image.')), 30000);
+        }),
+      ]);
       const text = String(result?.data?.text ?? '').trim();
       if (!text) throw badRequest('No readable text was found in this image.');
       return text;
     } finally {
-      await worker.terminate();
+      await worker.terminate().catch(() => undefined);
     }
   }
   throw badRequest('Unsupported file type. Upload a JPG, JPEG, PNG, or PDF timetable.');
