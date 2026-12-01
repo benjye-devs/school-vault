@@ -104,6 +104,56 @@ export interface Timetable {
   updatedAt: string;
 }
 
+export type PersonalTimetableUploadStatus =
+  | 'uploaded'
+  | 'processing'
+  | 'review_required'
+  | 'saved'
+  | 'failed';
+
+export interface PersonalTimetableEntry {
+  id: string;
+  profileId: string;
+  uploadId: string | null;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  courseCode: string | null;
+  courseTitle: string;
+  venue: string | null;
+  lecturer: string | null;
+  uncertain: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExtractedTimetableEntry {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  courseCode: string | null;
+  courseTitle: string;
+  venue: string | null;
+  lecturer: string | null;
+  uncertain: boolean;
+  confidence: number;
+}
+
+export interface PersonalTimetableUpload {
+  id: string;
+  profileId: string;
+  storagePath: string;
+  originalFilename: string;
+  fileType: string;
+  fileSize: number;
+  status: PersonalTimetableUploadStatus;
+  extractedEntries: ExtractedTimetableEntry[];
+  warnings: string[];
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MaterialAnswer {
   id: string;
   questionId: string;
