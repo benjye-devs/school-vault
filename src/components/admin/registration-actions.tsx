@@ -96,7 +96,7 @@ export function RegistrationActions({
         <div className="flex flex-col gap-1">
           <button
             type="button"
-            className="cv-btn cv-btn-secondary self-start px-2.5 py-1 text-xs"
+            className="cv-btn cv-btn-secondary self-start"
             disabled={busy}
             onClick={() => setChoosingCourses((value) => !value)}
           >
@@ -107,7 +107,7 @@ export function RegistrationActions({
             {programme ?? 'Programme not provided'} · {level ? `Level ${level}` : 'Level not provided'}
           </p>
           {choosingCourses ? (
-            <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
+            <div className="max-h-56 space-y-3 overflow-y-auto rounded-xl border border-line bg-surface p-3">
               {groupedCourses.length === 0 ? (
                 <p className="text-xs text-muted">No active courses are available to assign.</p>
               ) : (
@@ -149,7 +149,7 @@ export function RegistrationActions({
         {status !== 'approved' ? (
           <button
             type="button"
-            className="cv-btn cv-btn-primary px-2.5 py-1 text-xs"
+            className="cv-btn cv-btn-primary"
             disabled={busy || (requireCourses && selectedCourseIds.length === 0)}
             onClick={() => decide('approved')}
           >
@@ -159,7 +159,7 @@ export function RegistrationActions({
         {status !== 'rejected' ? (
           <button
             type="button"
-            className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
+            className="cv-btn cv-btn-secondary"
             disabled={busy}
             onClick={() => setRejecting((value) => !value)}
           >

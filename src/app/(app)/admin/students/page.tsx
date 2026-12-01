@@ -22,10 +22,11 @@ export default async function AdminStudentsPage() {
   const registered = approved.filter((student) => student.registeredProfileId !== null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Manage students"
-        description="Review accounts and their registration status. Index numbers on the approved list can register and start using the library immediately; anyone else may register and wait for approval."
+        eyebrow="Administration"
+        title="Students"
+        description="Manage approved index numbers, review registered accounts, and keep student access clean and auditable."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -41,128 +42,73 @@ export default async function AdminStudentsPage() {
             description="Approve an index number above so that its holder can register an account."
           />
         ) : (
-          <div className="cv-card overflow-x-auto">
-            <table className="cv-table">
-              <thead>
-                <tr>
-                  <th>Index number</th>
-                  <th>Name</th>
-                  <th>Status</th>
-                  <th>Registered</th>
-                  <th>Approved on</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {approved.map((student) => (
-                  <tr key={student.id}>
-                    <td data-label="Index number" className="font-mono text-xs">
-                      {student.indexNumber}
-                    </td>
-                    <td data-label="Name" className="text-muted">
-                      {student.fullName ?? '—'}
-                    </td>
-                    <td data-label="Status">
+          <div className="grid gap-4">
+            {approved.map((student) => (
+              <article key={student.id} className="cv-card p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-mono text-sm font-medium text-navy">{student.indexNumber}</p>
                       <StatusBadge status={student.approved ? 'active' : 'disabled'} />
-                    </td>
-                    <td data-label="Registered" className="text-muted">
-                      {student.registeredProfileId ? (
-                        <>
-                          {student.registeredName ?? 'Registered'}
-                          <span className="block text-xs text-faint">
-                            {formatDate(student.claimedAt)}
-                          </span>
-                        </>
-                      ) : (
-                        'Not yet'
-                      )}
-                    </td>
-                    <td data-label="Approved on" className="whitespace-nowrap text-muted">
-                      {formatDate(student.createdAt)}
-                    </td>
-                    <td data-label="Actions">
-                      {student.registeredProfileId ? (
-                        <span className="text-xs text-faint">Registered</span>
-                      ) : (
-                        <DeleteApprovedStudentButton
-                          approvedStudentId={student.id}
-                          indexNumber={student.indexNumber}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                    <p className="text-sm text-muted">{student.fullName ?? 'No name on record'}</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
+                      <span>Approved {formatDate(student.createdAt)}</span>
+                      <span>{student.registeredProfileId ? `Registered ${formatDate(student.claimedAt)}` : 'Not registered yet'}</span>
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    {student.registeredProfileId ? (
+                      <span className="inline-flex rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-muted">Account linked</span>
+                    ) : (
+                      <DeleteApprovedStudentButton approvedStudentId={student.id} indexNumber={student.indexNumber} />
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold">Accounts ({profiles.total})</h2>
-        <p className="text-xs text-faint">
-          To keep an admin sign-in separate from your student identity, change your own
-          account to a dedicated index number. The old index is released, so you can then
-          register normally with your real student index and be marked for attendance.
-        </p>
+      <section className="space-y-4">
+        <div className="max-w-3xl">
+          <h2 className="text-base font-semibold text-navy">Accounts ({profiles.total})</h2>
+          <p className="mt-1 text-sm leading-6 text-muted">
+            Manage registered accounts, review access status, and keep admin/student identities separate when needed.
+          </p>
+        </div>
         {profiles.items.length === 0 ? (
           <EmptyState title="No accounts yet" description="Registered students will appear here." />
         ) : (
-          <div className="cv-card overflow-x-auto">
-            <table className="cv-table">
-              <thead>
-                <tr>
-                  <th>Index number</th>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Registration</th>
-                  <th>Last seen</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {profiles.items.map((profile) => (
-                  <tr key={profile.id}>
-                    <td data-label="Index number" className="font-mono text-xs">
-                      {profile.indexNumber}
-                    </td>
-                    <td data-label="Name" className="text-muted">
-                      {profile.displayName ?? '—'}
-                    </td>
-                    <td data-label="Role" className="text-muted">
-                      {roleLabel(profile.role)}
-                    </td>
-                    <td data-label="Status">
+          <div className="grid gap-4">
+            {profiles.items.map((profile) => (
+              <article key={profile.id} className="cv-card p-5 sm:p-6">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-semibold text-navy">{profile.displayName ?? 'Unnamed account'}</p>
                       <StatusBadge status={profile.accountStatus} />
-                    </td>
-                    <td data-label="Registration">
                       <StatusBadge status={profile.registrationStatus} />
-                    </td>
-                    <td data-label="Last seen" className="whitespace-nowrap text-muted">
-                      {profile.lastActiveAt ? formatDate(profile.lastActiveAt) : '—'}
-                    </td>
-                    <td data-label="Actions">
-                      <div className="flex flex-col items-start gap-2">
-                        <ChangeIndexNumberButton
-                          profileId={profile.id}
-                          indexNumber={profile.indexNumber}
-                          isSelf={profile.id === actor.id}
-                        />
-                        {profile.id === actor.id ? (
-                          <span className="text-xs text-faint">This is you</span>
-                        ) : (
-                          <DeleteProfileButton
-                            profileId={profile.id}
-                            label={profile.displayName ?? profile.indexNumber}
-                          />
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                    <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                      <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Index number</p><p className="mt-1 font-mono text-xs text-navy">{profile.indexNumber}</p></div>
+                      <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Role</p><p className="mt-1 text-muted">{roleLabel(profile.role)}</p></div>
+                      <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Last seen</p><p className="mt-1 text-muted">{profile.lastActiveAt ? formatDate(profile.lastActiveAt) : '—'}</p></div>
+                      <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Account</p><p className="mt-1 text-muted">{profile.id === actor.id ? 'Current administrator' : 'Managed account'}</p></div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <ChangeIndexNumberButton profileId={profile.id} indexNumber={profile.indexNumber} isSelf={profile.id === actor.id} />
+                    {profile.id === actor.id ? (
+                      <span className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-medium text-muted">This is you</span>
+                    ) : (
+                      <DeleteProfileButton profileId={profile.id} label={profile.displayName ?? profile.indexNumber} />
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>

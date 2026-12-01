@@ -49,8 +49,12 @@ export function ResetRequestActions({
   async function revoke() {
     setBusy(true);
     setError(null);
-    await apiPost(`/api/admin/password-resets/${requestId}`, { action: 'revoke' });
+    const result = await apiPost(`/api/admin/password-resets/${requestId}`, { action: 'revoke' });
     setBusy(false);
+    if (!result.ok) {
+      setError(result.error ?? 'Could not revoke the reset link.');
+      return;
+    }
     setToken(null);
     router.refresh();
   }
@@ -101,28 +105,20 @@ export function ResetRequestActions({
   return (
     <div className="flex flex-col items-end gap-1">
       {status === 'pending' ? (
-        <button
-          type="button"
-          className="cv-btn cv-btn-primary px-2 py-1 text-xs"
-          disabled={busy}
-          onClick={issue}
-        >
+        <button type="button" className="cv-btn cv-btn-primary" disabled={busy} onClick={issue}>
           {busy ? 'Issuing…' : 'Issue reset link'}
         </button>
       ) : status === 'issued' ? (
         <>
-          <button
-            type="button"
-            className="cv-btn cv-btn-secondary px-2 py-1 text-xs"
-            disabled={busy}
-            onClick={revoke}
-          >
-            {busy ? 'Revoking…' : 'Revoke'}
+          <button type="button" className="cv-btn cv-btn-secondary" disabled={busy} onClick={revoke}>
+            {busy ? 'Revoking…' : 'Revoke link'}
           </button>
-          <p className="max-w-48 text-right text-xs text-faint">
+          <p className="max-w-56 text-right text-xs text-faint">
             Link issued. It is only shown once, at the moment it is created.
           </p>
         </>
+      ) : status === 'used' ? (
+        <p className="text-xs text-faint">This link has already been used.</p>
       ) : null}
       {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
     </div>

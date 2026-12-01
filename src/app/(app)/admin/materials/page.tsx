@@ -39,10 +39,11 @@ export default async function AdminMaterialsPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Manage materials"
-        description="Every material in the library, whatever its status."
+        eyebrow="Administration"
+        title="Materials"
+        description="Browse, filter, and moderate every material in the ClassVault library."
       />
 
       <QueueFilters
@@ -62,46 +63,36 @@ export default async function AdminMaterialsPage({
         <EmptyState title="No material matches" description="Try a different filter." />
       ) : (
         <>
-          <ul className="space-y-3">
+          <ul className="grid gap-4">
             {result.items.map((material) => (
-              <li key={material.id} className="cv-card p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
+              <li key={material.id} className="cv-card p-5 sm:p-6">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={`/materials/${material.id}`}
-                        className="text-[15px] font-medium text-navy hover:text-accent hover:underline"
-                      >
+                      <Link href={`/materials/${material.id}`} className="text-base font-semibold text-navy transition hover:text-accent">
                         {material.title}
                       </Link>
                       <StatusBadge status={material.status} />
                     </div>
-                    <p className="mt-0.5 text-sm text-muted">
+                    <p className="text-sm text-muted">
                       {material.courseName}
-                      {material.courseCode ? ` (${material.courseCode})` : ''} ·{' '}
-                      {semesterLabel(material.semester)} · {material.academicYear}
+                      {material.courseCode ? ` (${material.courseCode})` : ''} · {semesterLabel(material.semester)} · {material.academicYear}
                     </p>
-                    <p className="mt-1 text-xs text-faint">
-                      {material.uploaderName ?? 'Unknown'} · {formatDateTime(material.createdAt)} ·{' '}
-                      {formatBytes(material.fileSize)}
-                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
+                      <span>{material.uploaderName ?? 'Unknown uploader'}</span>
+                      <span>{formatDateTime(material.createdAt)}</span>
+                      <span>{formatBytes(material.fileSize)}</span>
+                    </div>
                     {material.status === 'rejected' && material.moderationFeedback ? (
-                      <p className="mt-1 text-xs text-danger">{material.moderationFeedback}</p>
+                      <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{material.moderationFeedback}</p>
                     ) : null}
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <Link
-                      href={`/materials/${material.id}/edit`}
-                      className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-                    >
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 lg:max-w-xs lg:justify-end">
+                    <Link href={`/materials/${material.id}/edit`} className="cv-btn cv-btn-secondary">
                       Edit
                     </Link>
-                    <ModerationActions
-                      materialId={material.id}
-                      canApprove={material.status !== 'approved'}
-                      canDelete
-                    />
+                    <ModerationActions materialId={material.id} canApprove={material.status !== 'approved'} canDelete />
                   </div>
                 </div>
               </li>

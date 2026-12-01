@@ -97,167 +97,103 @@ export function MaterialEditForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-5">
-      <div className="space-y-4">
+    <form onSubmit={onSubmit} className="cv-card overflow-hidden">
+      <div className="border-b border-line bg-surface-2/20 px-5 py-5 sm:px-6">
+        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent">Edit details</p>
+        <h2 className="mt-2 text-lg font-semibold text-navy">Update material information</h2>
+        <p className="mt-1 text-sm leading-6 text-muted">Make changes carefully. Existing review and permission rules still apply.</p>
+      </div>
+      <div className="space-y-6 p-5 sm:p-6">
         {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger"
-          >
+          <p role="alert" className="rounded-xl border border-danger/15 bg-danger-soft px-4 py-3 text-sm text-danger">
             {error}
           </p>
         ) : null}
 
         {!canMoveCourse ? (
-          <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
-            Moving this file to another folder keeps it approved. Changing its title, description or
-            lecturer sends it back to an administrator for review.
+          <p className="rounded-xl border border-line bg-surface-2/30 px-4 py-3 text-sm text-muted">
+            Moving this file to another folder keeps it approved. Changing its title, description, or lecturer sends it back for administrator review.
           </p>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="cv-label" htmlFor="title">
-              Title
-            </label>
-            <input
-              id="title"
-              name="title"
-              className="cv-input"
-              defaultValue={material.title}
-              maxLength={300}
-              required
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="cv-label" htmlFor="courseId">
-              Course folder
-            </label>
-            {canMoveCourse ? (
-              <select
-                id="courseId"
-                name="courseId"
-                className="cv-input"
-                value={courseId}
-                onChange={(event) => {
-                  setCourseId(event.target.value);
-                  setTopic('');
-                }}
-              >
-                {courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.courseCode ? `${course.courseCode} — ` : ''}
-                    {course.courseName} ({course.academicYear}, semester {course.semester})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="cv-input flex items-center bg-surface-2 text-muted">
-                {selectedCourse
-                  ? `${selectedCourse.courseCode ? `${selectedCourse.courseCode} — ` : ''}${selectedCourse.courseName}`
-                  : 'Current course'}
-              </p>
-            )}
-            {canMoveCourse && selectedCourse ? (
-              <p className="mt-1 text-xs text-faint">
-                Moving to another course also updates the term to {academicYear}, semester {semester}.
-              </p>
-            ) : null}
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="cv-label" htmlFor="topic">
-              Topic folder
-            </label>
-            <input
-              id="topic"
-              name="topic"
-              className="cv-input"
-              value={topic}
-              onChange={(event) => setTopic(event.target.value)}
-              placeholder="e.g. Week 1 — leave empty to unfiled"
-              maxLength={300}
-              list={suggestions.length > 0 ? listId : undefined}
-              autoComplete="off"
-            />
-            {suggestions.length > 0 ? (
-              <>
-                <datalist id={listId}>
-                  {suggestions.map((entry) => (
-                    <option key={entry} value={entry} />
-                  ))}
-                </datalist>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {suggestions.map((entry) => (
-                    <button
-                      key={entry}
-                      type="button"
-                      className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-navy transition-colors hover:border-line-strong hover:text-accent"
-                      onClick={() => setTopic(entry)}
-                    >
-                      {entry}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : null}
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-faint">
-              <FolderInput size={13} />
-              {topic.trim().length === 0
-                ? 'Empty moves this file to the course’s Unfiled folder.'
-                : 'Saving moves this file into the folder above.'}
-            </p>
-          </div>
-
+        <section className="space-y-4">
           <div>
-            <span className="cv-label">Academic year</span>
-            <p className="cv-input flex items-center bg-surface-2 text-muted">{academicYear}</p>
-            <input type="hidden" name="academicYear" value={academicYear} />
+            <p className="text-sm font-semibold text-navy">Material details</p>
+            <p className="text-sm text-muted">Keep the title and metadata clear for students.</p>
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="cv-label" htmlFor="title">Title</label>
+              <input id="title" name="title" className="cv-input" defaultValue={material.title} maxLength={300} required />
+            </div>
 
-          <div>
-            <span className="cv-label">Semester</span>
-            <p className="cv-input flex items-center bg-surface-2 text-muted">{semester}</p>
-            <input type="hidden" name="semester" value={String(semester)} />
+            <div className="sm:col-span-2">
+              <label className="cv-label" htmlFor="courseId">Course folder</label>
+              {canMoveCourse ? (
+                <select id="courseId" name="courseId" className="cv-input" value={courseId} onChange={(event) => { setCourseId(event.target.value); setTopic(''); }}>
+                  {courses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.courseCode ? `${course.courseCode} — ` : ''}{course.courseName} ({course.academicYear}, semester {course.semester})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="cv-input flex min-h-11 items-center bg-surface-2/40 text-muted">
+                  {selectedCourse ? `${selectedCourse.courseCode ? `${selectedCourse.courseCode} — ` : ''}${selectedCourse.courseName}` : 'Current course'}
+                </p>
+              )}
+              {canMoveCourse && selectedCourse ? <p className="mt-2 text-xs text-faint">Moving to another course also updates the term to {academicYear}, semester {semester}.</p> : null}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="cv-label" htmlFor="topic">Topic folder</label>
+              <input id="topic" name="topic" className="cv-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Week 1 — leave empty for Unfiled" maxLength={300} list={suggestions.length > 0 ? listId : undefined} autoComplete="off" />
+              {suggestions.length > 0 ? (
+                <>
+                  <datalist id={listId}>{suggestions.map((entry) => <option key={entry} value={entry} />)}</datalist>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {suggestions.map((entry) => (
+                      <button key={entry} type="button" className="rounded-full border border-line bg-surface-2 px-3 py-1 text-xs text-navy transition hover:border-line-strong hover:text-accent" onClick={() => setTopic(entry)}>
+                        {entry}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-faint">
+                <FolderInput size={13} />
+                {topic.trim().length === 0 ? 'Empty moves this file to the course’s Unfiled folder.' : 'Saving moves this file into the folder above.'}
+              </p>
+            </div>
+
+            <div>
+              <span className="cv-label">Academic year</span>
+              <p className="cv-input flex min-h-11 items-center bg-surface-2/40 text-muted">{academicYear}</p>
+              <input type="hidden" name="academicYear" value={academicYear} />
+            </div>
+            <div>
+              <span className="cv-label">Semester</span>
+              <p className="cv-input flex min-h-11 items-center bg-surface-2/40 text-muted">{semester}</p>
+              <input type="hidden" name="semester" value={String(semester)} />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="cv-label" htmlFor="description">Description <span className="font-normal text-faint">(optional)</span></label>
+              <textarea id="description" name="description" className="cv-input min-h-28 resize-y" defaultValue={material.description ?? ''} maxLength={5000} placeholder="What does this file cover?" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="cv-label" htmlFor="lecturerName">Lecturer <span className="font-normal text-faint">(optional)</span></label>
+              <input id="lecturerName" name="lecturerName" className="cv-input" defaultValue={material.lecturerName ?? ''} maxLength={200} />
+            </div>
           </div>
+        </section>
 
-          <div className="sm:col-span-2">
-            <label className="cv-label" htmlFor="description">
-              Description <span className="font-normal text-faint">(optional)</span>
-            </label>
-            <textarea
-              id="description"
-              name="description"
-              className="cv-input min-h-24"
-              defaultValue={material.description ?? ''}
-              maxLength={5000}
-              placeholder="What does this file cover?"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="cv-label" htmlFor="lecturerName">
-              Lecturer <span className="font-normal text-faint">(optional)</span>
-            </label>
-            <input
-              id="lecturerName"
-              name="lecturerName"
-              className="cv-input"
-              defaultValue={material.lecturerName ?? ''}
-              maxLength={200}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-          <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
+        <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:justify-end">
+          <Link href={`/materials/${material.id}`} className="cv-btn cv-btn-ghost">Cancel</Link>
+          <button type="submit" className="cv-btn cv-btn-primary sm:min-w-40" disabled={busy}>
             <Save size={16} />
             {busy ? 'Saving…' : 'Save changes'}
           </button>
-          <Link href={`/materials/${material.id}`} className="cv-btn cv-btn-ghost">
-            Cancel
-          </Link>
         </div>
       </div>
     </form>

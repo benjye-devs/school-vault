@@ -23,10 +23,11 @@ export default async function AdminRepresentativesPage() {
   const revoked = assignments.filter((assignment) => assignment.revokedAt !== null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Manage representatives"
-        description="Appoint course representatives and give them the courses they may upload for."
+        eyebrow="Administration"
+        title="Course Representatives"
+        description="Assign trusted representatives to courses and keep upload responsibilities clear."
       />
 
       <AssignRepresentativeForm
@@ -51,45 +52,30 @@ export default async function AdminRepresentativesPage() {
             description="Appoint a student above and assign them the courses they look after."
           />
         ) : (
-          <div className="cv-card overflow-x-auto">
-            <table className="cv-table">
-              <thead>
-                <tr>
-                  <th>Representative</th>
-                  <th>Course</th>
-                  <th>Assigned</th>
-                  <th>By</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {active.map((assignment) => (
-                  <tr key={assignment.id}>
-                    <td data-label="Representative">
-                      <span className="font-medium text-navy">
-                        {assignment.displayName ?? 'Unnamed'}
-                      </span>
-                      <span className="block font-mono text-xs text-faint">
-                        {assignment.indexNumber}
-                      </span>
-                    </td>
-                    <td data-label="Course" className="text-muted">
+          <div className="grid gap-4">
+            {active.map((assignment) => (
+              <article key={assignment.id} className="cv-card p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-2">
+                    <div>
+                      <p className="font-medium text-navy">{assignment.displayName ?? 'Unnamed'}</p>
+                      <p className="font-mono text-xs text-faint">{assignment.indexNumber}</p>
+                    </div>
+                    <p className="text-sm text-muted">
                       {assignment.courseName}
                       {assignment.courseCode ? ` (${assignment.courseCode})` : ''}
-                    </td>
-                    <td data-label="Assigned" className="whitespace-nowrap text-muted">
-                      {formatDate(assignment.assignedAt)}
-                    </td>
-                    <td data-label="By" className="text-muted">
-                      {assignment.assignedByName ?? '—'}
-                    </td>
-                    <td data-label="Actions" className="whitespace-nowrap sm:text-right">
-                      <RevokeAssignmentButton assignmentId={assignment.id} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
+                      <span>Assigned {formatDate(assignment.assignedAt)}</span>
+                      <span>By {assignment.assignedByName ?? '—'}</span>
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    <RevokeAssignmentButton assignmentId={assignment.id} />
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>

@@ -60,54 +60,48 @@ export function AssignRepresentativeForm({
   );
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-4">
-      <h2 className="text-sm font-semibold">Appoint a course representative</h2>
-      <p className="mt-1 text-xs text-muted">
-        A representative may only upload into the courses assigned here. Revoking an assignment
-        takes effect immediately.
-      </p>
+    <form onSubmit={onSubmit} className="cv-card p-5 sm:p-6">
+      <div className="max-w-2xl">
+        <h2 className="text-base font-semibold text-navy">Appoint a course representative</h2>
+        <p className="mt-1 text-sm leading-6 text-muted">
+          Assign a student to one or more courses. Permissions take effect immediately, and revoking access is just as quick.
+        </p>
+      </div>
 
-      <div className="mt-3 space-y-3">
-        {error ? <p className="text-xs text-danger">{error}</p> : null}
-        {message ? <p className="text-xs text-ok">{message}</p> : null}
-
-        <div>
-          <label className="cv-label text-xs" htmlFor="profileId">
-            Student
-          </label>
-          <select id="profileId" name="profileId" className="cv-input" required defaultValue="">
-            <option value="" disabled>
-              Choose a student…
-            </option>
-            {eligible.map((student) => (
-              <option key={student.id} value={student.id}>
-                {student.displayName ?? 'Unnamed'} — {student.indexNumber}
-              </option>
-            ))}
-          </select>
+      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          {error ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
+          {message ? <p className="rounded-xl bg-ok-soft px-3 py-2 text-sm text-ok">{message}</p> : null}
+          <div>
+            <label className="cv-label" htmlFor="profileId">Student</label>
+            <select id="profileId" name="profileId" className="cv-input" required defaultValue="">
+              <option value="" disabled>Choose a student…</option>
+              {eligible.map((student) => (
+                <option key={student.id} value={student.id}>
+                  {student.displayName ?? 'Unnamed'} — {student.indexNumber}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" className="cv-btn cv-btn-primary w-full sm:w-auto" disabled={busy}>
+            {busy ? 'Appointing…' : 'Appoint representative'}
+          </button>
         </div>
 
         <fieldset>
-          <legend className="cv-label text-xs">Courses</legend>
-          <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
+          <legend className="cv-label">Courses</legend>
+          <div className="max-h-72 space-y-1 overflow-y-auto rounded-2xl border border-line bg-surface-2/25 p-3">
             {courses.map((course) => (
-              <label
-                key={course.id}
-                className="flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-surface"
-              >
-                <input type="checkbox" name="courseIds" value={course.id} />
+              <label key={course.id} className="flex items-start gap-3 rounded-xl px-2 py-2 text-sm transition hover:bg-surface">
+                <input type="checkbox" name="courseIds" value={course.id} className="mt-1" />
                 <span>
-                  {course.courseCode ? `${course.courseCode} — ` : ''}
-                  {course.courseName}
+                  <span className="block font-medium text-navy">{course.courseName}</span>
+                  <span className="block text-xs text-faint">{course.courseCode ?? 'No course code'}</span>
                 </span>
               </label>
             ))}
           </div>
         </fieldset>
-
-        <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
-          {busy ? 'Appointing…' : 'Appoint representative'}
-        </button>
       </div>
     </form>
   );

@@ -198,10 +198,10 @@ export function NotificationCenter({
             type="button"
             onClick={() => navigate(false, 1)}
             aria-current={!unreadOnly ? 'page' : undefined}
-            className={`rounded-md px-3 py-1.5 transition ${
+            className={`rounded-full px-4 py-2 text-sm font-medium transition ${
               !unreadOnly
                 ? 'bg-navy text-white'
-                : 'border border-line-strong text-navy hover:bg-surface'
+                : 'border border-line text-muted hover:border-line-strong hover:bg-surface hover:text-navy'
             }`}
           >
             All
@@ -210,10 +210,10 @@ export function NotificationCenter({
             type="button"
             onClick={() => navigate(true, 1)}
             aria-current={unreadOnly ? 'page' : undefined}
-            className={`rounded-md px-3 py-1.5 transition ${
+            className={`rounded-full px-4 py-2 text-sm font-medium transition ${
               unreadOnly
                 ? 'bg-navy text-white'
-                : 'border border-line-strong text-navy hover:bg-surface'
+                : 'border border-line text-muted hover:border-line-strong hover:bg-surface hover:text-navy'
             }`}
           >
             Unread{unreadCount > 0 ? ` (${unreadCount})` : ''}
@@ -276,8 +276,8 @@ export function NotificationCenter({
               <li
                 key={notification.id}
                 aria-busy={busy}
-                className={`cv-card cv-enter p-4 transition duration-200 ${
-                  unread ? 'border-accent/30 bg-accent-soft/30' : ''
+                className={`cv-card cv-enter rounded-2xl p-4 transition duration-200 sm:p-5 ${
+                  unread ? 'border-accent/25 bg-accent-soft/20' : ''
                 } ${busy ? 'opacity-70' : ''}`}
               >
                 <div className="flex items-start gap-3">

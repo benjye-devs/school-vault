@@ -70,7 +70,7 @@ export function QueueFilters({
   const isFiltered = Boolean(status || text.trim());
 
   return (
-    <div className="cv-card space-y-3 p-3" aria-busy={isPending}>
+    <div className="cv-card space-y-4 p-4 sm:p-5" aria-busy={isPending}>
       {statuses.length > 0 ? (
         <nav aria-label="Filter by status" className="flex flex-wrap items-center gap-2">
           {statuses.map((option) => {
@@ -81,8 +81,10 @@ export function QueueFilters({
                 type="button"
                 onClick={() => navigate(option.value || undefined, text)}
                 aria-current={active ? 'page' : undefined}
-                className={`cv-btn px-3 py-1.5 text-sm ${
-                  active ? 'cv-btn-primary' : 'cv-btn-secondary'
+                className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                  active
+                    ? 'bg-navy text-white shadow-sm'
+                    : 'border border-line bg-surface text-muted hover:border-line-strong hover:text-navy'
                 }`}
               >
                 {option.label}
@@ -92,15 +94,9 @@ export function QueueFilters({
         </nav>
       ) : null}
 
-      {!alwaysShowSearch || !queryParam ? (
-        <p className={`text-xs ${isPending ? 'text-accent' : 'text-faint'}`} aria-live="polite">
-          {isPending ? 'Updating…' : 'Applied automatically'}
-        </p>
-      ) : null}
-
       {alwaysShowSearch && queryParam ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-56 flex-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
             <label className="cv-label text-xs" htmlFor={`${queryParam}-input`}>
               {queryLabel}
             </label>
@@ -115,27 +111,33 @@ export function QueueFilters({
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 placeholder={queryPlaceholder}
-                className="cv-input py-1.5 pl-9 text-sm"
+                className="cv-input py-2.5 pl-9 text-sm"
               />
             </div>
           </div>
-          {isFiltered ? (
-            <button
-              type="button"
-              onClick={() => {
-                setText('');
-                navigate(undefined, '');
-              }}
-              className="cv-btn cv-btn-ghost"
-            >
-              <RotateCcw size={14} />
-              Clear
-            </button>
-          ) : null}
-          <span className={`text-xs ${isPending ? 'text-accent' : 'text-faint'}`} aria-live="polite">
-            {isPending ? 'Updating…' : 'Applied automatically'}
-          </span>
+          <div className="flex items-center gap-2">
+            {isFiltered ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setText('');
+                  navigate(undefined, '');
+                }}
+                className="cv-btn cv-btn-ghost"
+              >
+                <RotateCcw size={14} />
+                Clear
+              </button>
+            ) : null}
+            <span className={`text-xs ${isPending ? 'text-accent' : 'text-faint'}`} aria-live="polite">
+              {isPending ? 'Updating…' : 'Filters apply automatically'}
+            </span>
+          </div>
         </div>
+      ) : !alwaysShowSearch || !queryParam ? (
+        <p className={`text-xs ${isPending ? 'text-accent' : 'text-faint'}`} aria-live="polite">
+          {isPending ? 'Updating…' : 'Filters apply automatically'}
+        </p>
       ) : null}
     </div>
   );

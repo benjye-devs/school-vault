@@ -13,35 +13,30 @@ export function CoursePersonnel({
   representativeNames: string[];
 }) {
   return (
-    <section className="cv-card p-4 sm:p-5" aria-labelledby="course-personnel-heading">
-      <h2 id="course-personnel-heading" className="text-sm font-semibold text-navy">
-        Course team
-      </h2>
-      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="flex items-start gap-3 rounded-md border border-line bg-surface p-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-            <GraduationCap size={16} aria-hidden />
+    <section className="cv-card p-5 sm:p-6" aria-labelledby="course-personnel-heading">
+      <div className="max-w-2xl">
+        <h2 id="course-personnel-heading" className="text-base font-semibold text-navy">Course team</h2>
+        <p className="mt-1 text-sm text-muted">Key people responsible for this course and its materials.</p>
+      </div>
+      <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface-2/20 p-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <GraduationCap size={18} aria-hidden />
           </span>
           <div className="min-w-0">
-            <dt className="text-xs text-faint">Lecturer</dt>
-            <dd className="mt-0.5 truncate text-sm font-medium text-ink">
-              {lecturerName ?? 'Not recorded'}
-            </dd>
+            <dt className="text-xs font-medium uppercase tracking-wide text-faint">Lecturer</dt>
+            <dd className="mt-1 text-sm font-medium text-navy break-words">{lecturerName ?? 'Not recorded'}</dd>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 rounded-md border border-line bg-surface p-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-            <Users size={16} aria-hidden />
+        <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface-2/20 p-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <Users size={18} aria-hidden />
           </span>
           <div className="min-w-0">
-            <dt className="text-xs text-faint">Course representative</dt>
-            <dd className="mt-0.5 text-sm font-medium text-ink">
-              {representativeNames.length > 0 ? (
-                representativeNames.join(', ')
-              ) : (
-                <span className="text-muted">Not available</span>
-              )}
+            <dt className="text-xs font-medium uppercase tracking-wide text-faint">Course representatives</dt>
+            <dd className="mt-1 text-sm font-medium text-navy break-words">
+              {representativeNames.length > 0 ? representativeNames.join(', ') : <span className="text-muted">Not available</span>}
             </dd>
           </div>
         </div>

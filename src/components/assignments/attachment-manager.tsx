@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiDelete } from '@/lib/client';
+import { ConfirmDialog } from '@/components/modal';
 import { Paperclip, Upload } from 'lucide-react';
 import {
   readPayload,
@@ -110,19 +111,27 @@ export function AttachmentDeleteButton({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   async function remove() {
-    if (!window.confirm('Remove this attachment permanently?')) return;
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiDelete(`/api/assignments/${assignmentId}/attachments/${attachmentId}`);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not remove that attachment.');
       return;
     }
+    setSuccess('Attachment removed.');
     router.refresh();
+  }
+
+  function confirmRemove() {
+    setConfirming(false);
+    void remove();
   }
 
   return (
@@ -131,11 +140,22 @@ export function AttachmentDeleteButton({
         type="button"
         className="text-xs text-danger hover:underline"
         disabled={busy}
-        onClick={remove}
+        onClick={() => setConfirming(true)}
       >
         {busy ? 'Removing…' : 'Remove'}
       </button>
       {error ? <span className="text-xs text-danger">{error}</span> : null}
+      {success ? <span className="text-xs text-accent">{success}</span> : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Remove this attachment?"
+          description="Students will no longer be able to open or download it."
+          message="The stored file is permanently deleted. This cannot be undone."
+          confirmLabel="Remove attachment"
+          onConfirm={confirmRemove}
+          onClose={() => setConfirming(false)}
+        />
+      ) : null}
     </span>
   );
 }

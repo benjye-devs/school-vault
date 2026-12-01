@@ -9,7 +9,7 @@ export default async function PrivacyPage() {
   await requirePageActor();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Privacy and security"
         description="How ClassVault protects your academic account and data."

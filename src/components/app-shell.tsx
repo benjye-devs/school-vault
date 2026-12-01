@@ -1,0 +1,59 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import type { Actor } from '@/lib/types';
+import { AppSidebar, DesktopTopbar, MobileHeader } from '@/components/app-sidebar';
+
+const COLLAPSED_KEY = 'cv-sidebar-collapsed';
+
+export function AppShell({
+  actor,
+  unreadCount,
+  children,
+}: {
+  actor: Actor;
+  unreadCount: number;
+  children: React.ReactNode;
+}) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem(COLLAPSED_KEY);
+      if (v === '1') setCollapsed(true);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleCollapsed = useCallback((v: boolean) => {
+    setCollapsed(v);
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, v ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+
+  return (
+    <div className="min-h-dvh bg-canvas lg:flex">
+      <AppSidebar
+        actor={actor}
+        mobileOpen={mobileOpen}
+        onMobileClose={closeMobile}
+        collapsed={collapsed}
+        onCollapsedChange={handleCollapsed}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <MobileHeader onMenuOpen={() => setMobileOpen(true)} unreadCount={unreadCount} />
+        <DesktopTopbar actor={actor} unreadCount={unreadCount} />
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
+          <div className="mx-auto w-full max-w-7xl">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -14,11 +14,15 @@ export default async function AccountPage() {
   const email = await getOwnEmail(actor);
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Profile" description="Your profile details and password." />
+    <div className="space-y-8">
+      <PageHeader
+        eyebrow="Personal"
+        title="My Profile"
+        description="Manage your profile details, account information, and password in one place."
+      />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
+        <div className="space-y-8">
           <section className="cv-card p-5">
             <h2 className="text-sm font-semibold">Profile</h2>
             <dl className="mt-2">

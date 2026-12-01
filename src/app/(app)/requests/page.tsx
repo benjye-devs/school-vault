@@ -18,7 +18,7 @@ export default async function RequestsPage() {
   const isStudent = actor.role === 'student';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title={isStudent ? 'Request material' : 'Material requests'}
         description={

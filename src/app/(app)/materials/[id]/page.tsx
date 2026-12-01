@@ -68,8 +68,9 @@ export default async function MaterialPage({
       : false;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Material"
         title={material.title}
         description={
           <span className="flex flex-wrap items-center gap-2">

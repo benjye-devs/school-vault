@@ -48,7 +48,7 @@ export function RequestForm({ courses }: { courses: CourseOption[] }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-5">
+    <form onSubmit={onSubmit} className="cv-card p-5 sm:p-6">
       <h2 className="text-sm font-semibold">Ask for material</h2>
       <p className="mt-1 text-sm text-muted">
         This sends a request to the course representative. It does not upload anything and does not

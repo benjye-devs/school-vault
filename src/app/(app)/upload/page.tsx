@@ -30,9 +30,10 @@ export default async function UploadPage({
     : undefined;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title={pinnedCourse ? `Upload to ${pinnedCourse.courseName}` : 'Upload material'}
+        eyebrow="Contribute"
+        title={pinnedCourse ? `Upload to ${pinnedCourse.courseName}` : 'Upload Material'}
         description={
           pinnedCourse
             ? 'The slide will be filed under this course. Choose a topic folder so it appears in the right place.'

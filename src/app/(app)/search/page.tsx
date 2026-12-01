@@ -23,7 +23,7 @@ export default async function SearchPage({
   const results = await globalSearch(actor, query, { limit: 30, type });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Academic search"
         description="One search across lecture slides, notes, PDFs, courses, Q&A, timetables and your bookmarks."

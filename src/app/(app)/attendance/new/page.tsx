@@ -22,7 +22,7 @@ export default async function NewAttendanceSessionPage() {
     : await listUploadableCourses(actor);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Create Attendance Session"
         description="Set up a new session date and time to start taking attendance for your class."

@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { RotateCcw, Search } from 'lucide-react';
+import { FileStack, RotateCcw, Search, Upload } from 'lucide-react';
 import type { Material } from '@/lib/types';
-import { StatusBadge } from '@/components/ui';
+import { EmptyState, StatusBadge } from '@/components/ui';
 import { formatBytes, formatDate, semesterLabel } from '@/lib/format';
 
 const STATUSES = [
@@ -92,9 +92,35 @@ export function SubmissionBrowser({ materials }: { materials: Material[] }) {
       </div>
 
       {visible.length === 0 ? (
-        <div className="cv-card p-10 text-center text-sm text-muted">
-          No submissions match the current filters.
-        </div>
+        <EmptyState
+          icon={<FileStack size={28} />}
+          title={materials.length === 0 ? 'No submissions yet' : 'No matching submissions'}
+          description={
+            materials.length === 0
+              ? 'Material you upload for a course will appear here with its review status.'
+              : 'Nothing matches the current search or status filter. Try clearing them.'
+          }
+          action={
+            materials.length === 0 ? (
+              <Link href="/upload" className="cv-btn cv-btn-primary">
+                <Upload size={15} />
+                Upload material
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="cv-btn cv-btn-secondary"
+                onClick={() => {
+                  setQuery('');
+                  setStatus('');
+                }}
+              >
+                <RotateCcw size={14} />
+                Clear filters
+              </button>
+            )
+          }
+        />
       ) : (
         <div className="cv-card overflow-x-auto">
           <table className="cv-table">

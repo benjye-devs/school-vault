@@ -16,7 +16,7 @@ export default async function SubmissionsPage() {
   const rejected = materials.filter((material) => material.status === 'rejected').length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="My submissions"
         description={`${materials.length} submission${materials.length === 1 ? '' : 's'} · ${pending} awaiting review · ${rejected} rejected.`}

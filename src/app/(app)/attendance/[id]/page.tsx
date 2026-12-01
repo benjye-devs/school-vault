@@ -4,10 +4,11 @@ import { notFound } from 'next/navigation';
 import { ChevronLeft, Calendar, Clock, MapPin } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { getAttendanceSession } from '@/server/services/attendance';
-import { PageHeader, StatusBadge } from '@/components/ui';
+import { Notice, PageHeader, StatusBadge } from '@/components/ui';
 import { MarkingBoard } from '@/components/attendance/marking-board';
 import { AttendanceCodeManager } from '@/components/attendance/attendance-code-manager';
 import { getAttendanceCodeStatus } from '@/server/services/attendance-codes';
+import { semesterLabel } from '@/lib/format';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -36,7 +37,7 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
   const codeStatus = canEdit ? await getAttendanceCodeStatus(actor, id) : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div>
         <Link
           href="/attendance"
@@ -61,7 +62,7 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
                 {session.startTime}
               </span>
               <span>
-                {session.academicYear} · Semester {session.semester}
+                {session.academicYear} · {semesterLabel(session.semester)}
               </span>
             </div>
           }
@@ -74,28 +75,37 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
       </div>
 
       {session.topic ? (
-        <div className="rounded-lg border border-line bg-surface p-4 text-xs">
-          <p className="font-semibold uppercase tracking-wider text-faint mb-1">Session Topic</p>
-          <p className="text-navy text-sm">{session.topic}</p>
-        </div>
+        <section className="cv-card p-5" aria-labelledby="session-topic-heading">
+          <h2
+            id="session-topic-heading"
+            className="text-xs font-semibold uppercase tracking-wide text-muted"
+          >
+            Session topic
+          </h2>
+          <p className="mt-1 text-sm leading-6 break-words text-navy">{session.topic}</p>
+        </section>
       ) : null}
 
-      <div className="rounded-lg border border-line bg-surface p-4 text-xs">
-        <p className="flex items-center gap-2 font-semibold uppercase tracking-wider text-faint">
-          <MapPin size={13} />
-          Attendance verification
-        </p>
-        <p className="mt-1 text-navy">
+      <Notice
+        tone={
+          canEdit && codeStatus && codeStatus.flaggedCount > 0 ? 'warning' : 'info'
+        }
+        title="Attendance verification"
+      >
+        <span className="flex flex-wrap items-center gap-1.5">
+          <MapPin size={14} aria-hidden />
           {session.locationEnabled && session.permittedRadiusMeters
             ? `GPS verified attendance · ${session.permittedRadiusMeters} metre radius from the registered classroom.`
             : 'Legacy code-only session · no GPS geofence configured.'}
-        </p>
+        </span>
         {canEdit && codeStatus && codeStatus.flaggedCount > 0 ? (
-          <p className="mt-1 text-warn">
-            {codeStatus.flaggedCount} check-in(s) flagged for review due to near-boundary or weaker GPS fixes.
-          </p>
+          <span className="mt-1 block">
+            {codeStatus.flaggedCount} check-in
+            {codeStatus.flaggedCount === 1 ? '' : 's'} flagged for review due to near-boundary or
+            weaker GPS fixes.
+          </span>
         ) : null}
-      </div>
+      </Notice>
 
       {canEdit && codeStatus ? (
         <AttendanceCodeManager

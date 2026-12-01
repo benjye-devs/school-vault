@@ -51,11 +51,11 @@ export function DashboardSection({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight text-navy">{title}</h2>
-          {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight text-navy sm:text-xl">{title}</h2>
+          {description ? <p className="mt-1 text-sm leading-6 text-muted">{description}</p> : null}
         </div>
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {children}
     </section>
@@ -85,17 +85,17 @@ export function DashboardMetric({
     amber: 'bg-warn-soft text-warn',
   };
   const content = (
-    <div className="h-full rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+    <div className="h-full rounded-2xl border border-line bg-surface p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">{label}</p>
-          <p className="mt-2 text-2xl font-semibold tracking-tight text-navy tabular-nums">{value}</p>
+          <p className="mt-3 text-3xl font-semibold tracking-tight text-navy tabular-nums">{value}</p>
         </div>
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${toneClass[tone]}`}>
+        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${toneClass[tone]}`}>
           {icon}
         </span>
       </div>
-      {hint ? <p className="mt-3 text-xs text-faint">{hint}</p> : null}
+      {hint ? <p className="mt-4 text-xs leading-5 text-faint">{hint}</p> : null}
     </div>
   );
   return href ? (
@@ -117,14 +117,14 @@ export function QuickAction({
   return (
     <Link
       href={href}
-      className="group flex min-h-24 items-start gap-3 rounded-xl border border-line bg-surface p-4 shadow-sm transition hover:border-accent/20 hover:bg-accent-soft/40 hover:shadow-md"
+      className="group flex min-h-24 items-start gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-accent/20 hover:bg-accent-soft/30 hover:shadow-md"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-hover">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-hover">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold text-navy">{label}</span>
-        <span className="mt-1 block text-xs text-muted">{description}</span>
+        <span className="mt-1 block text-sm leading-5 text-muted">{description}</span>
       </span>
       <ArrowUpRight size={16} className="mt-1 shrink-0 text-faint transition group-hover:text-accent-hover" />
     </Link>

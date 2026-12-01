@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConfirmDialog } from '@/components/modal';
 import { apiDelete, apiPost } from '@/lib/client';
 
 /**
@@ -19,19 +20,23 @@ export function TimetableActions({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   async function approve() {
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiPost(`/api/timetables/${timetableId}/approve`, {});
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not approve this timetable.');
       return;
     }
+    setSuccess('Timetable approved and published.');
     router.refresh();
   }
 
@@ -42,6 +47,7 @@ export function TimetableActions({
     }
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiPost(`/api/timetables/${timetableId}/reject`, { feedback });
     setBusy(false);
     if (!result.ok) {
@@ -50,25 +56,22 @@ export function TimetableActions({
     }
     setRejecting(false);
     setFeedback('');
+    setSuccess('Timetable rejected. The uploader can see your reason.');
     router.refresh();
   }
 
   async function remove() {
-    if (
-      !window.confirm(
-        'Delete this timetable permanently? The stored file is removed as well. This cannot be undone.',
-      )
-    ) {
-      return;
-    }
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiDelete(`/api/timetables/${timetableId}`);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not delete this timetable.');
       return;
     }
+    setConfirmingDelete(false);
+    setSuccess('Timetable deleted.');
     router.refresh();
   }
 
@@ -81,7 +84,7 @@ export function TimetableActions({
               type="button"
               className="cv-btn cv-btn-primary px-2.5 py-1 text-xs"
               disabled={busy}
-              onClick={approve}
+              onClick={() => void approve()}
             >
               Approve and publish
             </button>
@@ -100,7 +103,7 @@ export function TimetableActions({
             type="button"
             className="cv-btn cv-btn-danger px-2.5 py-1 text-xs"
             disabled={busy}
-            onClick={remove}
+            onClick={() => setConfirmingDelete(true)}
           >
             Delete
           </button>
@@ -124,14 +127,27 @@ export function TimetableActions({
             type="button"
             className="cv-btn cv-btn-danger self-start px-2.5 py-1 text-xs"
             disabled={busy}
-            onClick={reject}
+            onClick={() => void reject()}
           >
             Confirm rejection
           </button>
         </div>
       ) : null}
 
-      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+      {success ? <p role="status" className="text-xs text-accent">{success}</p> : null}
+      {confirmingDelete ? (
+        <ConfirmDialog
+          title="Delete this timetable?"
+          description="The stored file will be removed as well."
+          message="This cannot be undone. Students will no longer be able to open or download this version."
+          confirmLabel="Delete timetable"
+          busy={busy}
+          error={error}
+          onConfirm={() => void remove()}
+          onClose={() => setConfirmingDelete(false)}
+        />
+      ) : null}
     </div>
   );
 }

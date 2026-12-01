@@ -26,13 +26,13 @@ export default async function CoursesPage({
   const semesters = [...new Set(courses.map((course) => course.semester))].sort((a, b) => a - b);
 
   return (
-    <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-muted">
-        <Link href="/dashboard" className="hover:text-accent">
+    <div className="space-y-8">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted">
+        <Link href="/dashboard" className="transition hover:text-accent">
           Home
         </Link>
         <ChevronRight size={14} className="text-faint" aria-hidden />
-        <span className="text-ink">My Courses</span>
+        <span className="font-medium text-navy">My Courses</span>
       </nav>
 
       <PageHeader

@@ -54,10 +54,11 @@ export default async function AdminRegistrationsPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Administration"
         title="Registrations"
-        description="New accounts wait here until you approve them and choose their initial courses. Only the courses you select become available to the student."
+        description="Review new account requests, approve access, and assign the right starting courses."
       />
 
       <QueueFilters
@@ -82,80 +83,76 @@ export default async function AdminRegistrationsPage({
         />
       ) : (
         <>
-          <div className="cv-card overflow-x-auto">
-            <table className="cv-table">
-              <thead>
-                <tr>
-                  <th>Applicant</th>
-                  <th>Programme / level</th>
-                  <th>Requested</th>
-                  <th>Status</th>
-                  <th>Decision</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.items.map((registration) => (
-                  <tr key={registration.id}>
-                    <td data-label="Applicant">
-                      <p className="font-medium text-navy">
+          <div className="grid gap-4">
+            {result.items.map((registration) => (
+              <article key={registration.id} className="cv-card overflow-hidden p-5 sm:p-6">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-navy">
                         {registration.displayName ?? 'Unnamed applicant'}
-                      </p>
-                      <p className="font-mono text-xs text-faint">{registration.indexNumber}</p>
-                      {registration.email ? (
-                        <p className="text-xs text-muted">{registration.email}</p>
-                      ) : null}
-                      <p className="text-xs text-faint">{roleLabel(registration.role)}</p>
-                    </td>
-                    <td data-label="Programme / level" className="text-muted">
-                      {registration.programme ?? '—'}
-                      {registration.level ? (
-                        <span className="block text-xs text-faint">Level {registration.level}</span>
-                      ) : null}
-                    </td>
-                    <td data-label="Requested" className="whitespace-nowrap text-xs text-muted">
-                      {formatDateTime(registration.requestedAt)}
-                    </td>
-                    <td data-label="Status">
+                      </h2>
                       <StatusBadge status={registration.registrationStatus} />
-                      {registration.rejectionReason ? (
-                        <p className="mt-1 max-w-xs text-xs text-danger">
-                          {registration.rejectionReason}
-                        </p>
-                      ) : null}
-                    </td>
-                    <td data-label="Decision">
-                      <RegistrationActions
-                        profileId={registration.id}
-                        status={registration.registrationStatus}
-                        courses={courses.map((course) => ({
-                          id: course.id,
-                          courseName: course.courseName,
-                          courseCode: course.courseCode,
-                          academicYear: course.academicYear,
-                          semester: course.semester,
-                        }))}
-                        requireCourses={registration.role === 'student'}
-                        programme={registration.programme}
-                        level={registration.level}
-                      />
-                      {registration.reviewedAt ? (
-                        <p className="mt-1 text-xs text-faint">
-                          {registration.reviewerName ?? 'Administrator'}
-                          <span className="block">{formatDateTime(registration.reviewedAt)}</span>
-                        </p>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                    <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-faint">Index number</p>
+                        <p className="mt-1 font-mono text-xs text-navy">{registration.indexNumber}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-faint">Contact</p>
+                        <p className="mt-1 text-muted">{registration.email ?? 'No email provided'}</p>
+                        <p className="text-xs text-faint">{roleLabel(registration.role)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-faint">Programme</p>
+                        <p className="mt-1 text-muted">{registration.programme ?? '—'}</p>
+                        <p className="text-xs text-faint">{registration.level ? `Level ${registration.level}` : 'Level not provided'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-faint">Requested</p>
+                        <p className="mt-1 text-muted">{formatDateTime(registration.requestedAt)}</p>
+                        {registration.reviewedAt ? (
+                          <p className="text-xs text-faint">
+                            Reviewed by {registration.reviewerName ?? 'Administrator'} · {formatDateTime(registration.reviewedAt)}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                    {registration.rejectionReason ? (
+                      <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
+                        {registration.rejectionReason}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="w-full max-w-xl rounded-2xl border border-line bg-surface-2/30 p-4 lg:w-[28rem]">
+                    <p className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-faint">Decision</p>
+                    <RegistrationActions
+                      profileId={registration.id}
+                      status={registration.registrationStatus}
+                      courses={courses.map((course) => ({
+                        id: course.id,
+                        courseName: course.courseName,
+                        courseCode: course.courseCode,
+                        academicYear: course.academicYear,
+                        semester: course.semester,
+                      }))}
+                      requireCourses={registration.role === 'student'}
+                      programme={registration.programme}
+                      level={registration.level}
+                    />
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
 
           <Pagination page={result.page} pageCount={result.pageCount} buildHref={buildHref} />
         </>
       )}
 
-      <p className="text-xs text-faint">
+      <p className="text-xs leading-5 text-faint">
         Every new registration waits here, including index numbers already on the approved list.
         Pending and rejected accounts can sign in, but cannot read the library or assignments.
       </p>

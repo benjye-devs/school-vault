@@ -38,7 +38,7 @@ export default async function TimetableDetailPage({
   const fileUrl = `/api/timetables/${timetable.id}/file?disposition=inline`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title={timetable.title}
         description={

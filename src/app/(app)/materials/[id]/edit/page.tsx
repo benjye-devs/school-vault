@@ -42,7 +42,7 @@ export default async function EditMaterialPage({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <nav className="flex flex-wrap items-center gap-1 text-sm text-muted">
         <Link href="/materials" className="hover:text-accent">
           Materials
@@ -56,14 +56,15 @@ export default async function EditMaterialPage({
       </nav>
 
       <PageHeader
+        eyebrow="Material management"
         title="Edit material"
         description={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge status={material.status} />
             <span>
-              Change the name, details or folder. {actor.role === 'admin'
-                ? 'You can also move it into another course.'
-                : 'The file stays in the course it was uploaded to.'}
+              Update details, organize folders, and keep this resource easy to find. {actor.role === 'admin'
+                ? 'You can also move it to another course.'
+                : 'Course changes are restricted to administrators.'}
             </span>
           </span>
         }

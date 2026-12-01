@@ -23,8 +23,9 @@ export default async function AdminPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Administration"
-        description="Review submissions, manage accounts and keep the library tidy."
+        eyebrow="Administration"
+        title="Admin Overview"
+        description="Review submissions, manage accounts, and keep the ClassVault library running smoothly."
       />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -128,72 +129,56 @@ export default async function AdminPage() {
         </section>
       </div>
 
-      <section className="cv-card p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Recent activity</h2>
-          <Link href="/admin/audit-logs" className="text-sm text-accent hover:underline">
-            Full log
+      <section className="cv-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-navy">Recent activity</h2>
+            <p className="mt-1 text-sm text-muted">A quick view of recent privileged actions across the platform.</p>
+          </div>
+          <Link href="/admin/audit-logs" className="cv-btn cv-btn-secondary">
+            View full log
           </Link>
         </div>
-        <div className="mt-3 overflow-x-auto">
-          <table className="cv-table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Who</th>
-                <th>Action</th>
-                <th>Entity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {audit.items.map((entry) => (
-                <tr key={entry.id}>
-                  <td data-label="When" className="whitespace-nowrap text-muted">
-                    {formatDateTime(entry.createdAt)}
-                  </td>
-                  <td data-label="Who" className="text-muted">
-                    {entry.actorName ?? 'System'}
-                  </td>
-                  <td data-label="Action">
-                    <span className="font-mono text-xs">{entry.action}</span>
-                  </td>
-                  <td data-label="Entity" className="text-muted">
-                    {entry.entityType ?? '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="mt-5 space-y-3">
+          {audit.items.length === 0 ? (
+            <p className="text-sm text-muted">No activity recorded yet.</p>
+          ) : (
+            audit.items.map((entry) => (
+              <div key={entry.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface-2/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-navy">{entry.action}</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {entry.actorName ?? 'System'} · {entry.entityType ?? '—'}
+                  </p>
+                </div>
+                <p className="shrink-0 text-xs text-faint">{formatDateTime(entry.createdAt)}</p>
+              </div>
+            ))
+          )}
         </div>
       </section>
 
-      <section className="cv-card p-5">
-        <h2 className="text-sm font-semibold">Quick actions</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Link href="/admin/registrations" className="cv-btn cv-btn-secondary">
-            Review registrations
-          </Link>
-          <Link href="/admin/students" className="cv-btn cv-btn-secondary">
-            Manage students
-          </Link>
-          <Link href="/admin/courses" className="cv-btn cv-btn-secondary">
-            Manage courses
-          </Link>
-          <Link href="/attendance" className="cv-btn cv-btn-secondary">
-            Manage attendance
-          </Link>
-          <Link href="/admin/representatives" className="cv-btn cv-btn-secondary">
-            Manage representatives
-          </Link>
-          <Link href="/admin/uploads" className="cv-btn cv-btn-secondary">
-            Review uploads
-          </Link>
-          <Link href="/admin/password-resets" className="cv-btn cv-btn-secondary">
-            Password resets
-          </Link>
-          <Link href="/admin/settings" className="cv-btn cv-btn-secondary">
-            Settings
-          </Link>
+      <section className="cv-card p-5 sm:p-6">
+        <div className="max-w-2xl">
+          <h2 className="text-base font-semibold text-navy">Quick actions</h2>
+          <p className="mt-1 text-sm text-muted">Jump directly to the administrative areas that need attention most often.</p>
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { href: '/admin/registrations', label: 'Review registrations', detail: 'Approve accounts and assign courses' },
+            { href: '/admin/uploads', label: 'Review uploads', detail: 'Moderate pending submissions' },
+            { href: '/admin/students', label: 'Manage students', detail: 'Accounts and approved index numbers' },
+            { href: '/admin/courses', label: 'Manage courses', detail: 'Course catalog and enrollment' },
+            { href: '/admin/representatives', label: 'Manage representatives', detail: 'Course rep assignments' },
+            { href: '/admin/requests', label: 'Manage requests', detail: 'Student requests and reports' },
+            { href: '/admin/password-resets', label: 'Password resets', detail: 'Issue one-time recovery links' },
+            { href: '/admin/settings', label: 'Settings', detail: 'Platform behavior controls' },
+          ].map((action) => (
+            <Link key={action.href} href={action.href} className="rounded-2xl border border-line bg-surface-2/20 p-4 transition hover:border-line-strong hover:bg-surface">
+              <p className="text-sm font-medium text-navy">{action.label}</p>
+              <p className="mt-1 text-xs leading-5 text-faint">{action.detail}</p>
+            </Link>
+          ))}
         </div>
       </section>
     </div>

@@ -78,46 +78,31 @@ export function FolderContents({
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
-        <div className="flex items-center gap-2 text-sm">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/20 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           <button
             type="button"
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-navy hover:bg-surface"
+            className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-navy transition hover:bg-surface"
             onClick={toggleAll}
           >
-            <CheckSquare size={15} className={allSelected ? 'text-accent' : 'text-muted'} />
+            <CheckSquare size={16} className={allSelected ? 'text-accent' : 'text-muted'} />
             {allSelected ? 'Clear selection' : 'Select all'}
           </button>
           <span className="text-xs text-muted">
-            {selected.size > 0 ? `${selected.size} selected` : 'Select files to move, copy or delete'}
+            {selected.size > 0 ? `${selected.size} selected` : 'Select files to move, copy, or delete'}
           </span>
         </div>
 
         {selected.size > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-              onClick={() => setDialog({ kind: 'move', materials: selectedMaterials() })}
-            >
-              <FolderInput size={14} />
-              Move
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="cv-btn cv-btn-secondary" onClick={() => setDialog({ kind: 'move', materials: selectedMaterials() })}>
+              <FolderInput size={15} /> Move
             </button>
-            <button
-              type="button"
-              className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-              onClick={() => setDialog({ kind: 'copy', materials: selectedMaterials() })}
-            >
-              <Copy size={14} />
-              Copy
+            <button type="button" className="cv-btn cv-btn-secondary" onClick={() => setDialog({ kind: 'copy', materials: selectedMaterials() })}>
+              <Copy size={15} /> Copy
             </button>
-            <button
-              type="button"
-              className="cv-btn cv-btn-ghost px-2.5 py-1 text-xs text-danger"
-              onClick={() => setDialog({ kind: 'delete', materials: selectedMaterials() })}
-            >
-              <Trash2 size={14} />
-              Delete
+            <button type="button" className="cv-btn cv-btn-danger" onClick={() => setDialog({ kind: 'delete', materials: selectedMaterials() })}>
+              <Trash2 size={15} /> Delete
             </button>
           </div>
         ) : null}

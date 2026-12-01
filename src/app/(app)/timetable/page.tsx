@@ -29,10 +29,11 @@ export default async function TimetablePage({
   const canUpload = actor.role === 'admin' || actor.role === 'course_rep';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Timetable"
-        description="The official class timetable, published as a document. The current version is marked clearly; earlier versions stay available below."
+        eyebrow="Classroom"
+        title="Class Sessions / Timetable"
+        description="View the official class timetable, published documents, and timetable history in one place."
         actions={
           canUpload ? (
             <Link href="/timetable/upload" className="cv-btn cv-btn-primary">
@@ -223,7 +224,7 @@ export default async function TimetablePage({
               Replacement history is kept so you can still check an earlier version.
             </p>
           </div>
-          <ul className="divide-y divide-line rounded-[10px] border border-line bg-surface">
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
             {board.history.map((timetable) => (
               <li
                 key={timetable.id}

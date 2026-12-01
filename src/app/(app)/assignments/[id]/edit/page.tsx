@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { canUploadIntoCourse, requirePageActor } from '@/server/auth/guards';
 import { getAssignment } from '@/server/services/assignments';
 import { listUploadableCourses } from '@/server/services/catalog';
@@ -30,16 +31,19 @@ export default async function EditAssignmentPage({
   const courses = await listUploadableCourses(actor);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Link href={`/assignments/${assignment.id}`} className="text-sm text-muted hover:text-accent">
-          ← Back to the assignment
-        </Link>
-      </div>
+    <div className="space-y-8">
+      <Link
+        href={`/assignments/${assignment.id}`}
+        className="inline-flex min-h-10 items-center gap-1.5 text-sm text-muted transition hover:text-accent"
+      >
+        <ArrowLeft size={15} />
+        Back to the assignment
+      </Link>
 
       <PageHeader
+        eyebrow="Assignments"
         title="Edit assignment"
-        description="Update the notice, instructions or deadline. The course cannot be changed."
+        description="Update the notice, instructions or deadline. The course cannot be changed after creation."
       />
 
       <AssignmentForm

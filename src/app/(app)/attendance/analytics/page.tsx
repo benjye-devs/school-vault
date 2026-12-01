@@ -16,7 +16,7 @@ export default async function AttendanceAnalyticsPage() {
 
   const analytics = await getAttendanceAnalytics(actor);
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Attendance Analytics"
         description="Monitor attendance performance, identify students who may need support, and download reports."

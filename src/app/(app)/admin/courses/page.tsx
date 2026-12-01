@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
-import { listCourses } from '@/server/services/catalog';
+import { listCatalogFilters, listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader } from '@/components/ui';
 import {
   ArchiveCourseButton,
@@ -15,14 +15,18 @@ export const metadata: Metadata = { title: 'Manage courses' };
 
 export default async function AdminCoursesPage() {
   const actor = await requirePageAdmin();
-  const courses = await listCourses(actor, { includeArchived: true });
+  const [courses, filters] = await Promise.all([
+    listCourses(actor, { includeArchived: true }),
+    listCatalogFilters(actor),
+  ]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Manage courses"
-        description="Create the courses students browse, and archive the ones that are no longer current."
-        actions={<CreateCourseForm />}
+        eyebrow="Administration"
+        title="Courses"
+        description="Create, organize, and maintain the courses that structure the ClassVault library."
+        actions={<CreateCourseForm academicYears={filters.academicYears} />}
       />
 
       {courses.length === 0 ? (
@@ -31,78 +35,34 @@ export default async function AdminCoursesPage() {
           description="Create a course so that course representatives can upload material for it."
         />
       ) : (
-        <div className="cv-card overflow-x-auto">
-          <table className="cv-table">
-            <thead>
-              <tr>
-                <th>Course</th>
-                <th>Code</th>
-                <th>Term</th>
-                <th>Lecturer</th>
-                <th>Material</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {courses.map((course) => (
-                <tr key={course.id}>
-                  <td data-label="Course">
-                    <Link
-                      href={`/courses/${course.id}`}
-                      className="font-medium text-navy hover:text-accent hover:underline"
-                    >
+        <div className="grid gap-4">
+          {courses.map((course) => (
+            <article key={course.id} className="cv-card p-5 sm:p-6">
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                <div className="min-w-0 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/courses/${course.id}`} className="text-lg font-semibold text-navy hover:text-accent">
                       {course.courseName}
                     </Link>
-                  </td>
-                  <td data-label="Code" className="font-mono text-xs text-muted">
-                    {course.courseCode ?? '—'}
-                  </td>
-                  <td data-label="Term" className="whitespace-nowrap text-muted">
-                    {semesterLabel(course.semester)}
-                    <br />
-                    <span className="text-xs">{course.academicYear}</span>
-                  </td>
-                  <td data-label="Lecturer" className="text-muted">
-                    {course.lecturerName ?? '—'}
-                  </td>
-                  <td data-label="Material" className="tabular-nums text-muted">
-                    {course.materialCount ?? 0}
-                  </td>
-                  <td data-label="Status" className="whitespace-nowrap">
-                    <span
-                      className={
-                        course.status === 'active'
-                          ? 'text-ok'
-                          : 'text-xs text-faint uppercase tracking-wide'
-                      }
-                    >
-                      {course.status}
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${course.status === 'active' ? 'bg-ok-soft text-ok ring-ok/10' : 'bg-surface-2 text-muted ring-line'}`}>
+                      {course.status === 'active' ? 'Active' : 'Archived'}
                     </span>
-                  </td>
-                  <td data-label="Actions" className="whitespace-nowrap">
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {course.status === 'active' ? (
-                        <CourseEnrollmentManager
-                          courseId={course.id}
-                          courseName={course.courseName}
-                        />
-                      ) : null}
-                      <ArchiveCourseButton
-                        courseId={course.id}
-                        archived={course.status === 'archived'}
-                      />
-                      <DeleteCourseButton
-                        courseId={course.id}
-                        courseName={course.courseName}
-                        materialCount={course.materialCount ?? 0}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                  <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                    <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Code</p><p className="mt-1 font-mono text-xs text-navy">{course.courseCode ?? '—'}</p></div>
+                    <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Term</p><p className="mt-1 text-muted">{semesterLabel(course.semester)}</p><p className="text-xs text-faint">{course.academicYear}</p></div>
+                    <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Lecturer</p><p className="mt-1 text-muted">{course.lecturerName ?? '—'}</p></div>
+                    <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Materials</p><p className="mt-1 text-muted">{course.materialCount ?? 0}</p></div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                  {course.status === 'active' ? <CourseEnrollmentManager courseId={course.id} courseName={course.courseName} /> : null}
+                  <ArchiveCourseButton courseId={course.id} archived={course.status === 'archived'} />
+                  <DeleteCourseButton courseId={course.id} courseName={course.courseName} materialCount={course.materialCount ?? 0} />
+                </div>
+              </div>
+            </article>
+          ))}
         </div>
       )}
     </div>

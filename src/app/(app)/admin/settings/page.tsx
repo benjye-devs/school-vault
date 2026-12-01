@@ -32,17 +32,21 @@ export default async function AdminSettingsPage() {
   const other = settings.filter((setting) => !(setting.key in SETTING_LABELS));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Administration"
         title="Settings"
-        description="How the library behaves. Changes take effect immediately and are recorded in the activity log."
+        description="Control platform behavior with clear, auditable settings that take effect immediately."
       />
 
-      <section className="cv-card p-5">
-        <h2 className="text-sm font-semibold">Moderation and privacy</h2>
-        <div className="mt-2">
+      <section className="cv-card p-5 sm:p-6">
+        <div className="max-w-2xl">
+          <h2 className="text-base font-semibold text-navy">Moderation and privacy</h2>
+          <p className="mt-1 text-sm leading-6 text-muted">These controls affect how content is reviewed and how activity is recorded.</p>
+        </div>
+        <div className="mt-4 divide-y divide-line">
           {controllable.length === 0 ? (
-            <p className="text-sm text-muted">No settings are available.</p>
+            <p className="py-4 text-sm text-muted">No settings are available.</p>
           ) : (
             controllable.map((setting) => {
               const meta = SETTING_LABELS[setting.key];
@@ -61,14 +65,17 @@ export default async function AdminSettingsPage() {
       </section>
 
       {other.length > 0 ? (
-        <section className="cv-card p-5">
-          <h2 className="text-sm font-semibold">Other configuration</h2>
-          <div className="mt-2 space-y-2">
+        <section className="cv-card p-5 sm:p-6">
+          <div className="max-w-2xl">
+            <h2 className="text-base font-semibold text-navy">Other configuration</h2>
+            <p className="mt-1 text-sm leading-6 text-muted">Additional server-managed configuration values.</p>
+          </div>
+          <div className="mt-4 grid gap-3">
             {other.map((setting) => (
-              <div key={setting.key} className="border-b border-line py-2 last:border-b-0">
-                <p className="font-mono text-xs text-navy">{setting.key}</p>
+              <div key={setting.key} className="rounded-2xl border border-line bg-surface-2/20 p-4">
+                <p className="font-mono text-xs font-medium text-navy">{setting.key}</p>
                 {typeof setting.description === 'string' ? (
-                  <p className="text-xs text-muted">{setting.description}</p>
+                  <p className="mt-1 text-sm leading-6 text-muted">{setting.description}</p>
                 ) : null}
               </div>
             ))}

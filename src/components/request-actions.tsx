@@ -30,33 +30,18 @@ export function RequestActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-        disabled={busy}
-        onClick={() => setStatus('in_progress')}
-      >
+      <button type="button" className="cv-btn cv-btn-secondary" disabled={busy} onClick={() => setStatus('in_progress')}>
         Start
       </button>
-      <button
-        type="button"
-        className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-        disabled={busy}
-        onClick={() => setStatus('fulfilled')}
-      >
+      <button type="button" className="cv-btn cv-btn-primary" disabled={busy} onClick={() => setStatus('fulfilled')}>
         Mark fulfilled
       </button>
       {canReject ? (
-        <button
-          type="button"
-          className="cv-btn cv-btn-danger px-2.5 py-1 text-xs"
-          disabled={busy}
-          onClick={() => setStatus('rejected')}
-        >
+        <button type="button" className="cv-btn cv-btn-danger" disabled={busy} onClick={() => setStatus('rejected')}>
           Reject
         </button>
       ) : null}
-      {error ? <span className="text-xs text-danger">{error}</span> : null}
+      {error ? <p className="w-full text-xs text-danger">{error}</p> : null}
     </div>
   );
 }

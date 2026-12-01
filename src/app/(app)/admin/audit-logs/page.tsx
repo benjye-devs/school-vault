@@ -26,10 +26,11 @@ export default async function AdminAuditLogsPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Activity log"
-        description="Every privileged action is recorded: uploads, approvals, role changes and account edits."
+        eyebrow="Administration"
+        title="Activity Log"
+        description="Review privileged actions across ClassVault with clear timestamps and actors."
       />
 
       <QueueFilters
@@ -41,64 +42,39 @@ export default async function AdminAuditLogsPage({
       />
 
       {result.items.length === 0 ? (
-        <EmptyState title="No entries" description="Nothing has been logged for this filter yet." />
+        <EmptyState title="No activity yet" description="Actions will be recorded here as administrators and representatives use the platform." />
       ) : (
         <>
-          <div className="cv-card overflow-x-auto">
-            <table className="cv-table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Who</th>
-                  <th>Action</th>
-                  <th>Entity</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.items.map((entry) => (
-                  <tr key={entry.id}>
-                    <td data-label="When" className="whitespace-nowrap text-muted">
-                      {formatDateTime(entry.createdAt)}
-                    </td>
-                    <td data-label="Who" className="text-muted">
-                      {entry.actorName ?? 'System'}
-                      {entry.actorRole ? (
-                        <span className="block text-xs text-faint">
-                          {roleLabel(entry.actorRole)}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Action">
-                      <span className="font-mono text-xs">{entry.action}</span>
-                    </td>
-                    <td data-label="Entity" className="text-xs text-muted">
-                      {entry.entityType ?? '—'}
-                      {entry.entityId ? (
-                        <span className="block font-mono text-[11px] text-faint">
-                          {entry.entityId.slice(0, 8)}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Details" className="max-w-sm truncate text-xs text-muted">
-                      {Object.keys(entry.details ?? {}).length > 0
-                        ? JSON.stringify(entry.details)
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="grid gap-4">
+            {result.items.map((entry) => (
+              <article key={entry.id} className="cv-card p-5 sm:p-6">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-mono text-xs font-medium text-navy">{entry.action}</p>
+                    {entry.entityType ? <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted">{entry.entityType}</span> : null}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
+                    <span>{entry.actorName ?? 'System'}{entry.actorRole ? ` · ${roleLabel(entry.actorRole)}` : ''}</span>
+                    <span>{formatDateTime(entry.createdAt)}</span>
+                    {entry.entityId ? <span className="font-mono">ID {entry.entityId.slice(0, 8)}…</span> : null}
+                  </div>
+                  {Object.keys(entry.details ?? {}).length > 0 ? (
+                    <details className="rounded-xl border border-line bg-surface-2/20 px-3 py-2">
+                      <summary className="cursor-pointer text-xs font-medium text-muted">View details</summary>
+                      <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-[11px] leading-5 text-faint">{JSON.stringify(entry.details, null, 2)}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              </article>
+            ))}
           </div>
 
           <Pagination page={result.page} pageCount={result.pageCount} buildHref={buildHref} />
         </>
       )}
 
-      <p className="text-xs text-faint">
-        Actions are named like <span className="font-mono">material.approved</span> or{' '}
-        <span className="font-mono">role.course_rep_assigned</span>. {titleCase('audit')} entries are
-        written by the server and cannot be edited or removed from the interface.
+      <p className="text-xs leading-5 text-faint">
+        Audit entries are written by the server and cannot be edited or removed from the interface.
       </p>
     </div>
   );

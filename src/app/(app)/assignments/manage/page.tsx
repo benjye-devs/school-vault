@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ClipboardList } from 'lucide-react';
+import { ArrowUpRight, ClipboardList, Pencil } from 'lucide-react';
 import { canManageAssignments, requirePageActor } from '@/server/auth/guards';
 import { listAssignments } from '@/server/services/assignments';
-import { EmptyState, PageHeader, Pagination, StatusBadge } from '@/components/ui';
+import { EmptyState, PageHeader, Pagination, StatTile, StatusBadge } from '@/components/ui';
 import { QueueFilters } from '@/components/queue-filters';
 import { formatDate } from '@/lib/format';
 import type { AssignmentStatus } from '@/lib/types';
@@ -35,12 +35,17 @@ export default async function ManageAssignmentsPage({
   const status = normaliseStatus(params.status);
   const page = Number.parseInt(params.page ?? '1', 10) || 1;
 
-  const result = await listAssignments(actor, {
-    managedOnly: true,
-    status: status === 'all' ? undefined : status,
-    page,
-    pageSize: 30,
-  });
+  const [result, draftCount, publishedCount, archivedCount] = await Promise.all([
+    listAssignments(actor, {
+      managedOnly: true,
+      status: status === 'all' ? undefined : status,
+      page,
+      pageSize: 30,
+    }),
+    listAssignments(actor, { managedOnly: true, status: 'draft', pageSize: 1 }),
+    listAssignments(actor, { managedOnly: true, status: 'published', pageSize: 1 }),
+    listAssignments(actor, { managedOnly: true, status: 'archived', pageSize: 1 }),
+  ]);
 
   const buildHref = (target: number) => {
     const query = new URLSearchParams();
@@ -50,16 +55,22 @@ export default async function ManageAssignmentsPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm:space-y-8">
       <PageHeader
         title="Manage assignments"
-        description="Notices for the courses you manage. Drafts are private until published."
+        description="Notices for the courses you manage. Drafts are private until published; archived notices keep their history without appearing to students."
         actions={
           <Link href="/assignments/new" className="cv-btn cv-btn-primary">
             New assignment
           </Link>
         }
       />
+
+      <section className="grid gap-3 sm:grid-cols-3" aria-label="Assignment overview">
+        <StatTile label="Drafts" value={draftCount.total} hint="Private to managers" />
+        <StatTile label="Published" value={publishedCount.total} hint="Visible to students" />
+        <StatTile label="Archived" value={archivedCount.total} hint="Hidden from students" />
+      </section>
 
       <QueueFilters
         basePath="/assignments/manage"
@@ -93,7 +104,10 @@ export default async function ManageAssignmentsPage({
                   <th>Course</th>
                   <th>Deadline</th>
                   <th>Status</th>
-                  <th>Attachments</th>
+                  <th>Files</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -102,10 +116,11 @@ export default async function ManageAssignmentsPage({
                     <td data-label="Title">
                       <Link
                         href={`/assignments/${assignment.id}`}
-                        className="font-medium text-navy hover:text-accent hover:underline"
+                        className="font-medium break-words text-navy hover:text-accent hover:underline"
                       >
                         {assignment.title}
                       </Link>
+                      <span className="mt-1 block text-xs text-muted">{assignment.instructions}</span>
                     </td>
                     <td data-label="Course" className="text-muted">
                       {assignment.courseName}
@@ -122,8 +137,26 @@ export default async function ManageAssignmentsPage({
                     <td data-label="Status">
                       <StatusBadge status={assignment.status} />
                     </td>
-                    <td data-label="Attachments" className="text-muted">
+                    <td data-label="Files" className="text-muted">
                       {assignment.attachmentCount}
+                    </td>
+                    <td data-label="Actions">
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          href={`/assignments/${assignment.id}`}
+                          className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
+                        >
+                          Open
+                          <ArrowUpRight size={13} />
+                        </Link>
+                        <Link
+                          href={`/assignments/${assignment.id}/edit`}
+                          className="cv-btn cv-btn-secondary px-2 py-1 text-xs"
+                        >
+                          <Pencil size={13} />
+                          Edit
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConfirmDialog } from '@/components/modal';
 import { apiDelete, apiPost } from '@/lib/client';
 
 /** Approve, reject or delete a material. Administrators moderate; a course
@@ -17,19 +18,23 @@ export function ModerationActions({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   async function approve() {
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiPost(`/api/materials/${materialId}/approve`, {});
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not approve this submission.');
       return;
     }
+    setSuccess('Material approved.');
     router.refresh();
   }
 
@@ -40,6 +45,7 @@ export function ModerationActions({
     }
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiPost(`/api/materials/${materialId}/reject`, { feedback });
     setBusy(false);
     if (!result.ok) {
@@ -48,25 +54,22 @@ export function ModerationActions({
     }
     setRejecting(false);
     setFeedback('');
+    setSuccess('Material rejected and feedback saved.');
     router.refresh();
   }
 
   async function remove() {
-    if (
-      !window.confirm(
-        'Delete this material permanently? The stored file is removed as well. This cannot be undone.',
-      )
-    ) {
-      return;
-    }
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiDelete(`/api/materials/${materialId}`);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not delete this material.');
       return;
     }
+    setConfirmingDelete(false);
+    setSuccess('Material deleted.');
     router.refresh();
   }
 
@@ -74,31 +77,21 @@ export function ModerationActions({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {canApprove ? (
-          <button
-            type="button"
-            className="cv-btn cv-btn-primary px-2.5 py-1 text-xs"
-            disabled={busy}
-            onClick={approve}
-          >
+          <button type="button" className="cv-btn cv-btn-primary" disabled={busy} onClick={approve}>
             Approve
           </button>
         ) : null}
         {canApprove ? (
-          <button
-            type="button"
-            className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs"
-            disabled={busy}
-            onClick={() => setRejecting((value) => !value)}
-          >
+          <button type="button" className="cv-btn cv-btn-secondary" disabled={busy} onClick={() => setRejecting((value) => !value)}>
             Reject
           </button>
         ) : null}
         {canDelete ? (
           <button
             type="button"
-            className="cv-btn cv-btn-danger px-2.5 py-1 text-xs"
+            className="cv-btn cv-btn-danger"
             disabled={busy}
-            onClick={remove}
+            onClick={() => setConfirmingDelete(true)}
           >
             Delete
           </button>
@@ -129,7 +122,20 @@ export function ModerationActions({
         </div>
       ) : null}
 
-      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+      {success ? <p role="status" className="text-xs text-accent">{success}</p> : null}
+      {confirmingDelete ? (
+        <ConfirmDialog
+          title="Delete this material?"
+          description="The stored file will be removed as well."
+          message="This cannot be undone. Students and representatives will lose access immediately."
+          confirmLabel="Delete material"
+          busy={busy}
+          error={error}
+          onConfirm={() => void remove()}
+          onClose={() => setConfirmingDelete(false)}
+        />
+      ) : null}
     </div>
   );
 }

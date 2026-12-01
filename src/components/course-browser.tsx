@@ -195,10 +195,10 @@ export function CourseBrowser({
                 <Link
                   key={course.id}
                   href={`/courses/${course.id}`}
-                  className="cv-card cv-enter group flex min-w-0 flex-col gap-3 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-sm"
+                  className="cv-card cv-enter group flex min-w-0 flex-col gap-4 p-5 transition duration-200 hover:-translate-y-0.5 hover:border-accent/20 hover:shadow-md"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
                       <GraduationCap size={18} aria-hidden />
                     </span>
                     {course.status === 'archived' ? (

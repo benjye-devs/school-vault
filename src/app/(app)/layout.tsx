@@ -1,21 +1,29 @@
 import { getActor } from '@/server/auth/session';
 import { countUnreadNotifications } from '@/server/services/notifications';
-import { SiteHeader } from '@/components/site-header';
-import { MobileBottomNav } from '@/components/primary-tabs';
+import { AppShell } from '@/components/app-shell';
 import { InstallPrompt } from '@/components/install-prompt';
+import { SiteHeader } from '@/components/site-header';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await getActor();
   const unreadCount = actor ? await countUnreadNotifications(actor) : 0;
 
-  return (
-    <div className="min-h-dvh bg-canvas">
-      <SiteHeader actor={actor} unreadCount={unreadCount} />
-      <div className="mx-auto w-full max-w-7xl px-4 pt-6 pb-28 sm:px-6 sm:pt-8 lg:pb-8">
-        <main className="min-w-0">{children}</main>
+  // Fallback for unauthenticated edge cases; guarded pages redirect before here.
+  if (!actor) {
+    return (
+      <div className="min-h-dvh bg-canvas">
+        <SiteHeader actor={null} unreadCount={0} />
+        <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+          <main className="min-w-0">{children}</main>
+        </div>
       </div>
-      {actor ? <MobileBottomNav /> : null}
+    );
+  }
+
+  return (
+    <AppShell actor={actor} unreadCount={unreadCount}>
+      {children}
       <InstallPrompt />
-    </div>
+    </AppShell>
   );
 }

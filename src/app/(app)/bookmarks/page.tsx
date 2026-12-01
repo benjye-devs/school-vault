@@ -11,7 +11,7 @@ export default async function BookmarksPage() {
   const materials = await listBookmarks(actor);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Saved"
         description="Material you saved for later. Only you can see this list."

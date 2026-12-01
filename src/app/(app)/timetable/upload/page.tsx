@@ -16,7 +16,7 @@ export default async function UploadTimetablePage() {
   const isAdmin = actor.role === 'admin';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title={isAdmin ? 'Upload timetable' : 'Propose a timetable replacement'}
         description={

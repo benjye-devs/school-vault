@@ -13,10 +13,11 @@ export default async function AdminUploadsPage() {
   const pending = await listMaterials(actor, { status: 'pending', pageSize: 50 });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        title="Review uploads"
-        description="Every submission waits here until an administrator approves or rejects it."
+        eyebrow="Administration"
+        title="Review Uploads"
+        description="Review pending submissions carefully before they become visible to students."
       />
 
       {pending.items.length === 0 ? (
@@ -25,36 +26,38 @@ export default async function AdminUploadsPage() {
           description="All submissions have been dealt with. New ones will appear here."
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid gap-4">
           {pending.items.map((material) => (
-            <li key={material.id} className="cv-card p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <Link
-                    href={`/materials/${material.id}`}
-                    className="text-[15px] font-medium text-navy hover:text-accent hover:underline"
-                  >
-                    {material.title}
-                  </Link>
-                  <p className="mt-0.5 text-sm text-muted">
-                    {material.courseName}
-                    {material.courseCode ? ` (${material.courseCode})` : ''} ·{' '}
-                    {semesterLabel(material.semester)} · {material.academicYear}
-                  </p>
-                  {material.topic ? (
-                    <p className="mt-0.5 text-sm text-muted">Topic: {material.topic}</p>
-                  ) : null}
-                  {material.description ? (
-                    <p className="mt-2 max-w-2xl text-sm text-muted">{material.description}</p>
-                  ) : null}
-                  <p className="mt-2 text-xs text-faint">
-                    {material.uploaderName ?? 'Unknown'} · {formatDateTime(material.createdAt)} ·{' '}
-                    {formatBytes(material.fileSize)} · {material.originalFilename}
-                  </p>
+            <li key={material.id} className="cv-card p-5 sm:p-6">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="min-w-0 space-y-3">
+                  <div className="space-y-1">
+                    <Link href={`/materials/${material.id}`} className="text-base font-semibold text-navy transition hover:text-accent">
+                      {material.title}
+                    </Link>
+                    <p className="text-sm text-muted">
+                      {material.courseName}
+                      {material.courseCode ? ` (${material.courseCode})` : ''} · {semesterLabel(material.semester)} · {material.academicYear}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
+                    <span>{material.uploaderName ?? 'Unknown uploader'}</span>
+                    <span>{formatDateTime(material.createdAt)}</span>
+                    <span>{formatBytes(material.fileSize)}</span>
+                    <span className="truncate max-w-full">{material.originalFilename}</span>
+                  </div>
+
+                  {material.topic ? <p className="text-sm text-muted"><span className="font-medium text-navy">Topic:</span> {material.topic}</p> : null}
+                  {material.description ? <p className="max-w-3xl text-sm leading-6 text-muted">{material.description}</p> : null}
                 </div>
 
-                <div className="shrink-0">
+                <div className="shrink-0 rounded-2xl border border-line bg-surface-2/20 p-4 lg:w-72">
+                  <p className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-faint">Moderation</p>
                   <ModerationActions materialId={material.id} canApprove canDelete={false} />
+                  <Link href={`/materials/${material.id}`} className="cv-btn cv-btn-ghost mt-2 w-full justify-center">
+                    Open details
+                  </Link>
                 </div>
               </div>
             </li>

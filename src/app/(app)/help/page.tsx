@@ -31,7 +31,7 @@ export default async function HelpPage() {
     );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Help and support"
         description={`Quick guidance for your ${roleLabel(actor.role).toLowerCase()} account.`}

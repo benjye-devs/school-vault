@@ -156,17 +156,17 @@ export default async function CoursePage({
       : `/courses/${course.id}`;
 
   return (
-    <div className="space-y-6">
-      <nav className="flex flex-wrap items-center gap-1 text-sm text-muted">
-        <Link href="/courses" className="hover:text-accent">
+    <div className="space-y-8">
+      <nav className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+        <Link href="/courses" className="transition hover:text-accent">
           Courses
         </Link>
         <ChevronRight size={14} className="text-faint" />
         {view.kind === 'root' ? (
-          <span className="text-ink">{course.courseName}</span>
+          <span className="font-medium text-navy">{course.courseName}</span>
         ) : (
           <>
-            <Link href={`/courses/${course.id}`} className="hover:text-accent">
+            <Link href={`/courses/${course.id}`} className="transition hover:text-accent">
               {course.courseName}
             </Link>
             {view.kind === 'folder'
@@ -174,11 +174,11 @@ export default async function CoursePage({
                   <span key={crumb.path} className="flex items-center gap-1">
                     <ChevronRight size={14} className="text-faint" />
                     {index === crumbs.length - 1 ? (
-                      <span className="text-ink">{crumb.name}</span>
+                      <span className="font-medium text-navy">{crumb.name}</span>
                     ) : (
                       <Link
                         href={`/courses/${course.id}?topic=${encodeURIComponent(crumb.path)}`}
-                        className="hover:text-accent"
+                        className="transition hover:text-accent"
                       >
                         {crumb.name}
                       </Link>

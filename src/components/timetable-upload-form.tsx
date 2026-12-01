@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Upload } from 'lucide-react';
+import { CalendarDays, FileSpreadsheet, Upload } from 'lucide-react';
+import { Notice } from '@/components/ui';
 import {
   readPayload,
   shouldUploadDirectly,
@@ -171,15 +172,31 @@ export function TimetableUploadForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="cv-card p-5">
-      <div className="space-y-4">
+    <form onSubmit={onSubmit} className="cv-card divide-y divide-line overflow-hidden">
+      <section className="space-y-4 p-4 sm:p-5" aria-labelledby="timetable-details-heading">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+            <CalendarDays size={17} aria-hidden />
+          </span>
+          <div>
+            <h2 id="timetable-details-heading" className="text-sm font-semibold text-navy">
+              1 · Timetable details
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Identify the term this document belongs to and give it a clear title.
+            </p>
+          </div>
+        </div>
+
+        <Notice tone={mode === 'admin' ? 'info' : 'warning'}>
+          {mode === 'admin'
+            ? 'Publishing makes this timetable official for everyone. The previous version stays in the history.'
+            : 'Your upload is a proposal. An administrator must approve it before it replaces the official timetable.'}
+        </Notice>
         {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger"
-          >
+          <Notice tone="danger" title="Upload not accepted">
             {error}
-          </p>
+          </Notice>
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -193,6 +210,7 @@ export function TimetableUploadForm({
               className="cv-input"
               required
               defaultValue={active?.academicYear ?? ''}
+              disabled={busy}
             >
               <option value="" disabled>
                 Choose…
@@ -215,6 +233,7 @@ export function TimetableUploadForm({
               className="cv-input"
               required
               defaultValue={active ? String(active.semester) : ''}
+              disabled={busy}
             >
               <option value="" disabled>
                 Choose…
@@ -236,6 +255,7 @@ export function TimetableUploadForm({
               placeholder="e.g. BSc Information Technology — Semester 1 timetable"
               maxLength={300}
               required
+              disabled={busy}
             />
           </div>
 
@@ -247,9 +267,10 @@ export function TimetableUploadForm({
               id="description"
               name="description"
               rows={3}
-              className="cv-input resize-y"
+              className="cv-input resize-y leading-6"
               maxLength={5000}
               placeholder="Anything students should know, e.g. practical groups or exam-week changes."
+              disabled={busy}
             />
           </div>
 
@@ -263,6 +284,7 @@ export function TimetableUploadForm({
               type="file"
               accept={ACCEPT}
               required
+              disabled={busy}
               onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
               className="cv-input file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-2.5 file:py-1 file:text-sm file:text-navy"
             />
@@ -272,11 +294,20 @@ export function TimetableUploadForm({
             </p>
           </div>
         </div>
+      </section>
+
+      <section className="space-y-4 p-4 sm:p-5" aria-labelledby="timetable-preview-heading">
+        <div className="flex items-center gap-2">
+          <FileSpreadsheet size={16} className="text-accent" aria-hidden />
+          <h2 id="timetable-preview-heading" className="text-sm font-semibold text-navy">
+            2 · Check the document
+          </h2>
+        </div>
 
         {selected ? (
-          <section className="space-y-2 rounded-lg border border-line bg-surface-2 p-3">
+          <div className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium text-navy">
+              <p className="min-w-0 break-words text-sm font-medium text-navy">
                 Preview: {selected.name}{' '}
                 <span className="font-normal text-faint">
                   ({(selected.size / 1024 / 1024).toFixed(1)} MB)
@@ -285,7 +316,7 @@ export function TimetableUploadForm({
               <a
                 href={selected.url}
                 download={selected.name}
-                className="text-xs text-accent hover:underline"
+                className="cv-btn cv-btn-ghost px-2 py-1 text-xs"
               >
                 Download this copy
               </a>
@@ -294,42 +325,48 @@ export function TimetableUploadForm({
               <iframe
                 src={selected.url}
                 title="Timetable preview"
-                className="h-[55dvh] w-full rounded border border-line bg-surface"
+                className="h-[55dvh] w-full rounded-xl border border-line bg-surface"
               />
             ) : selected.kind === 'image' ? (
               <div className="flex justify-center">
                 <img
                   src={selected.url}
                   alt="Timetable preview"
-                  className="max-h-[55dvh] w-auto max-w-full rounded border border-line object-contain"
+                  className="max-h-[55dvh] w-auto max-w-full rounded-xl border border-line object-contain"
                 />
               </div>
             ) : (
-              <p className="text-sm text-muted">
+              <Notice tone="info">
                 Spreadsheets cannot be shown inside the browser. Download this copy to check it in
                 Excel before publishing.
-              </p>
+              </Notice>
             )}
-          </section>
-        ) : null}
+          </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-line bg-surface-2/20 px-4 py-6 text-center text-sm text-muted">
+            Choose a file above to preview it here before uploading.
+          </p>
+        )}
+      </section>
 
-        <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center">
-          <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
-            <Upload size={16} />
-            {busy
-              ? 'Uploading…'
-              : mode === 'admin'
-                ? 'Publish timetable'
-                : 'Submit proposal for approval'}
-          </button>
-          <p className="text-xs text-faint">
-            {mode === 'admin'
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
+        <button type="submit" className="cv-btn cv-btn-primary" disabled={busy}>
+          <Upload size={16} />
+          {busy
+            ? 'Uploading…'
+            : mode === 'admin'
+              ? 'Publish timetable'
+              : 'Submit proposal for approval'}
+        </button>
+        <p className="text-xs leading-6 text-faint" aria-live="polite">
+          {busy
+            ? 'Sending the file and saving the timetable details…'
+            : mode === 'admin'
               ? active
                 ? 'Publishing replaces the currently active timetable. The old version stays in the history.'
                 : 'This becomes the active timetable for everyone.'
               : 'An administrator must approve your proposal before it replaces the official timetable.'}
-          </p>
-        </div>
+        </p>
       </div>
     </form>
   );

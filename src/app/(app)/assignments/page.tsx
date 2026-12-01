@@ -36,10 +36,11 @@ export default async function AssignmentsPage({
   const manager = actor.role === 'admin' || actor.role === 'course_rep';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Academics"
         title="Assignments"
-        description="Notices, instructions and deadlines set for your courses. Nothing is submitted here."
+        description="Notices, instructions, deadlines and reference files for your courses. Submissions and grading are not part of this version."
         actions={
           manager ? (
             <>

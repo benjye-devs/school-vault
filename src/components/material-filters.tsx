@@ -54,7 +54,7 @@ export function MaterialFilters({
     <form
       onSubmit={(event) => event.preventDefault()}
       aria-busy={isPending}
-      className="cv-card flex flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end"
+      className="cv-card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end sm:p-5"
     >
       <div className="min-w-0 flex-1 sm:min-w-56">
         <label className="cv-label text-xs" htmlFor="q">Search</label>

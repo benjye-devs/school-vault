@@ -20,16 +20,16 @@ export function MaterialCard({
   editHref?: string;
 }) {
   return (
-    <article className="cv-card flex flex-col gap-3 p-4 transition-colors hover:border-line-strong">
+    <article className="group cv-card flex flex-col gap-3 p-5 transition duration-200 hover:-translate-y-0.5 hover:border-accent/20 hover:shadow-md">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted">
-          <FileText size={17} />
+        <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+          <FileText size={18} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <Link
               href={`/materials/${material.id}`}
-              className="block min-w-0 flex-1 truncate text-[15px] font-medium text-navy hover:text-accent"
+              className="block min-w-0 flex-1 text-[15px] font-semibold leading-6 text-navy transition hover:text-accent-hover"
             >
               {material.title}
             </Link>

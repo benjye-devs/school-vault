@@ -24,7 +24,7 @@ export default async function AttendancePage() {
   if (actor.role === 'admin') {
     const overview = await getAdminAttendanceOverview(actor);
     return (
-      <div className="space-y-6">
+      <div className="space-y-8">
         <PageHeader
           title="Attendance Overview"
           description="Monitor attendance sessions and student rates across all university courses."
@@ -43,7 +43,7 @@ export default async function AttendancePage() {
   if (actor.role === 'course_rep') {
     const summary = await getCourseRepAttendanceSummary(actor);
     return (
-      <div className="space-y-6">
+      <div className="space-y-8">
         <PageHeader
           title="Attendance Management"
           description="Create attendance sessions and mark attendance for students in your assigned courses."
@@ -62,7 +62,7 @@ export default async function AttendancePage() {
   // Student view
   const { stats, history } = await getStudentAttendance(actor);
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="My Attendance"
         description="View your personal attendance record, percentage, and history across all classes."

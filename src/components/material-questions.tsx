@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CircleCheck, MessageSquareText, Send, Trash } from 'lucide-react';
+import { ConfirmDialog } from '@/components/modal';
 import { apiDelete, apiPatch, apiPost } from '@/lib/client';
 import { Badge } from '@/components/ui';
 import { formatDateTime, roleLabel } from '@/lib/format';
@@ -144,6 +145,10 @@ function QuestionItem({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    { kind: 'question' } | { kind: 'answer'; answer: MaterialAnswer } | null
+  >(null);
 
   const canDeleteQuestion = isAdmin || question.authorId === currentUserId;
 
@@ -162,33 +167,41 @@ function QuestionItem({
   }
 
   async function removeQuestion() {
-    if (!window.confirm('Delete this question and all of its answers? This cannot be undone.')) {
-      return;
-    }
-
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiDelete(`/api/questions/${question.id}`);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not delete the question.');
       return;
     }
+    setPendingDelete(null);
+    setSuccess('Question deleted.');
     router.refresh();
   }
 
   async function removeAnswer(answer: MaterialAnswer) {
-    if (!window.confirm('Delete this answer? This cannot be undone.')) return;
-
     setBusy(true);
     setError(null);
+    setSuccess(null);
     const result = await apiDelete(`/api/answers/${answer.id}`);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not delete the answer.');
       return;
     }
+    setPendingDelete(null);
+    setSuccess('Answer deleted.');
     router.refresh();
+  }
+
+  function confirmDelete() {
+    const target = pendingDelete;
+    setPendingDelete(null);
+    if (!target) return;
+    if (target.kind === 'question') void removeQuestion();
+    if (target.kind === 'answer') void removeAnswer(target.answer);
   }
 
   return (
@@ -227,7 +240,7 @@ function QuestionItem({
               type="button"
               className="cv-btn cv-btn-danger px-2.5 py-1 text-xs"
               disabled={busy}
-              onClick={removeQuestion}
+              onClick={() => setPendingDelete({ kind: 'question' })}
               aria-label="Delete question"
             >
               <Trash size={13} />
@@ -270,7 +283,7 @@ function QuestionItem({
                       type="button"
                       className="cv-btn cv-btn-danger px-2 py-0.5 text-xs"
                       disabled={busy}
-                      onClick={() => removeAnswer(answer)}
+                      onClick={() => setPendingDelete({ kind: 'answer', answer })}
                       aria-label="Delete answer"
                     >
                       <Trash size={12} />
@@ -288,7 +301,33 @@ function QuestionItem({
 
       {canAnswer ? <AnswerForm questionId={question.id} disabled={busy} /> : null}
 
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-xs text-danger">{error}</p> : null}
+      {success ? <p role="status" className="mt-2 text-xs text-accent">{success}</p> : null}
+
+      {pendingDelete?.kind === 'question' ? (
+        <ConfirmDialog
+          title="Delete this question?"
+          description="Every answer under it will be deleted too."
+          message="This cannot be undone. The question and its answers will disappear for the whole class."
+          confirmLabel="Delete question"
+          busy={busy}
+          error={error}
+          onConfirm={confirmDelete}
+          onClose={() => setPendingDelete(null)}
+        />
+      ) : null}
+      {pendingDelete?.kind === 'answer' ? (
+        <ConfirmDialog
+          title="Delete this answer?"
+          description={pendingDelete.answer.authorName ?? 'Class answer'}
+          message="This cannot be undone. The answer will disappear for the whole class."
+          confirmLabel="Delete answer"
+          busy={busy}
+          error={error}
+          onConfirm={confirmDelete}
+          onClose={() => setPendingDelete(null)}
+        />
+      ) : null}
     </article>
   );
 }

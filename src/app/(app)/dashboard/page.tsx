@@ -139,48 +139,57 @@ export default async function DashboardPage({
       ];
 
   return (
-    <div className="space-y-9 pb-10">
-      <section className="relative overflow-hidden rounded-2xl bg-navy px-5 py-7 text-white shadow-sm sm:px-8 sm:py-9">
-        <div className="relative z-10 max-w-3xl">
-          <p className="text-sm font-medium text-accent-soft/85">{roleName} dashboard</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-            Welcome back, {greetingName}
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-white/80 sm:text-base">
-            {isAdmin
-              ? 'A clear view of ClassVault activity, academic engagement and platform operations.'
-              : isRep
-                ? 'Your courses, learning resources and attendance activity in one place.'
-                : 'Your courses, upcoming work and personal academic progress in one place.'}
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-white/75">
-            <LiveRefresh
-              intervalMs={60_000}
-              eventNames={['classvault:notifications', 'classvault:attendance']}
-              label="Dashboard live"
-            />
-            <span className="rounded-full border border-white/20 px-3 py-1.5">{roleName}</span>
-            {actor.role !== 'student' && yearOptions[0] ? (
-              <span className="rounded-full border border-white/20 px-3 py-1.5">
-                Current course year: {yearOptions[0]}
-              </span>
-            ) : null}
-            {actor.role === 'student' && studentAttendance && studentAttendance.stats.attendancePercentage !== null ? (
-              <span className="rounded-full border border-white/20 px-3 py-1.5">
-                Attendance: {studentAttendance.stats.attendancePercentage}%
-              </span>
-            ) : null}
+    <div className="space-y-8 pb-8">
+      <section className="relative overflow-hidden rounded-3xl border border-navy/10 bg-navy px-6 py-8 text-white shadow-sm sm:px-8 sm:py-10">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(22,133,104,0.28),transparent_42%),radial-gradient(circle_at_bottom_left,rgba(220,233,222,0.12),transparent_35%)]" />
+        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent-soft/80">{roleName} workspace</p>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              Welcome back, {greetingName}
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-white/78 sm:text-base">
+              {isAdmin
+                ? 'Monitor ClassVault activity, academic engagement, and platform operations from one clear workspace.'
+                : isRep
+                  ? 'Track your courses, learning resources, attendance, and course activity in one place.'
+                  : 'Stay on top of your courses, materials, assignments, and attendance in a calm academic workspace.'}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 text-xs text-white/75">
+              <LiveRefresh
+                intervalMs={60_000}
+                eventNames={['classvault:notifications', 'classvault:attendance']}
+                label="Dashboard live"
+              />
+              <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">{roleName}</span>
+              {actor.role !== 'student' && yearOptions[0] ? (
+                <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">
+                  Academic year: {yearOptions[0]}
+                </span>
+              ) : null}
+              {actor.role === 'student' && studentAttendance?.stats.attendancePercentage !== null && studentAttendance ? (
+                <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">
+                  Attendance: {studentAttendance.stats.attendancePercentage}%
+                </span>
+              ) : null}
+            </div>
           </div>
-          <Link
-            href={isAdmin || isRep ? '/upload' : '/assignments'}
-            className="mt-6 inline-flex items-center gap-2 rounded-lg bg-surface px-4 py-2.5 text-sm font-semibold text-navy transition hover:bg-surface-2"
-          >
-            {isAdmin || isRep ? 'Upload course material' : 'View upcoming assignments'}
-            <ArrowUpRight size={16} />
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href={isAdmin || isRep ? '/upload' : '/assignments'}
+              className="inline-flex items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-sm font-semibold text-navy transition hover:bg-surface-2"
+            >
+              {isAdmin || isRep ? 'Upload material' : 'View assignments'}
+              <ArrowUpRight size={16} />
+            </Link>
+            <Link
+              href="/courses"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10"
+            >
+              Browse courses
+            </Link>
+          </div>
         </div>
-        <div aria-hidden="true" className="absolute -right-12 -top-20 h-72 w-72 rounded-full border border-white/10" />
-        <div aria-hidden="true" className="absolute -right-2 -top-10 h-52 w-52 rounded-full border border-white/10" />
       </section>
 
       <DashboardSection
