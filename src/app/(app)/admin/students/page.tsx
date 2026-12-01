@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { requirePageAdmin } from '@/server/auth/guards';
-import { listApprovedStudents, listProfiles } from '@/server/services/admin';
+import { listApprovedStudents, listProfiles, listUnenrolledStudents } from '@/server/services/admin';
+import { listCourses } from '@/server/services/catalog';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { AddApprovedStudentForm, ImportApprovedStudentsForm } from '@/components/admin/students-actions';
+import { UnenrolledStudentsQueue } from '@/components/admin/unenrolled-students-queue';
 import {
   ChangeIndexNumberButton,
   DeleteApprovedStudentButton,
@@ -14,9 +16,11 @@ export const metadata: Metadata = { title: 'Manage students' };
 
 export default async function AdminStudentsPage() {
   const actor = await requirePageAdmin();
-  const [approved, profiles] = await Promise.all([
+  const [approved, profiles, unenrolled, courses] = await Promise.all([
     listApprovedStudents(actor),
     listProfiles(actor, { pageSize: 100 }),
+    listUnenrolledStudents(actor),
+    listCourses(actor, { includeArchived: false }),
   ]);
 
   const registered = approved.filter((student) => student.registeredProfileId !== null);
@@ -28,6 +32,23 @@ export default async function AdminStudentsPage() {
         title="Students"
         description="Manage approved index numbers, review registered accounts, and keep student access clean and auditable."
       />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <UnenrolledStudentsQueue
+          students={unenrolled.map((student) => ({
+            id: student.id,
+            indexNumber: student.indexNumber,
+            displayName: student.displayName,
+            programme: student.programme,
+            level: student.level,
+          }))}
+          courses={courses.map((course) => ({
+            id: course.id,
+            courseName: course.courseName,
+            courseCode: course.courseCode,
+          }))}
+        />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <AddApprovedStudentForm />

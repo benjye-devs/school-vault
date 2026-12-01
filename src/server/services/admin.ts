@@ -523,6 +523,45 @@ export interface ProfileQuery {
   pageSize?: number;
 }
 
+export interface UnenrolledStudent {
+  id: string;
+  indexNumber: string;
+  displayName: string | null;
+  programme: string | null;
+  level: string | null;
+}
+
+export async function listUnenrolledStudents(actor: Actor): Promise<UnenrolledStudent[]> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can manage accounts.');
+  return withActor(actor.id, async (tx) => {
+    const result = await tx.query<{
+      id: string;
+      index_number: string;
+      display_name: string | null;
+      programme: string | null;
+      level: string | null;
+    }>(
+      `SELECT p.id, p.index_number, p.display_name, p.programme, p.level
+         FROM public.profiles p
+        WHERE p.role = 'student'
+          AND p.account_status = 'active'
+          AND p.registration_status = 'approved'
+          AND NOT EXISTS (
+                SELECT 1 FROM public.course_enrollments e
+                 WHERE e.student_id = p.id AND e.withdrawn_on IS NULL
+          )
+        ORDER BY p.created_at DESC`,
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      indexNumber: row.index_number,
+      displayName: row.display_name,
+      programme: row.programme,
+      level: row.level,
+    }));
+  });
+}
+
 export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Promise<Paged<ProfileSummary>> {
   if (actor.role !== 'admin') throw forbidden('Only an administrator can manage accounts.');
 
