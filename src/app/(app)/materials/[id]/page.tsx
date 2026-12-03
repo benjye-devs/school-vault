@@ -25,6 +25,8 @@ import { ModerationActions } from '@/components/admin/moderation-actions';
 import { TopicEditor } from '@/components/topic-editor';
 import { MaterialReader } from '@/components/material-reader';
 import { MaterialQuestions } from '@/components/material-questions';
+import { MaterialStudyAssistant } from '@/components/material-study-assistant';
+import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Material' };
 
@@ -50,7 +52,8 @@ export default async function MaterialPage({
   const canManage = actor.role === 'admin' || (actor.role === 'course_rep' && isOwner);
   // Students only ever read approved material; the uploader and administrators
   // may also read a submission that is still awaiting review.
-  const canRead = kind !== null && (material.status === 'approved' || isOwner || actor.role === 'admin');
+  const canStudy = material.status === 'approved' || isOwner || actor.role === 'admin';
+  const canRead = kind !== null && canStudy;
   const courseTopics = canManage
     ? (await listCourseTopics(actor, material.courseId))
         .map((folder) => folder.topic)
@@ -152,6 +155,14 @@ export default async function MaterialPage({
               </div>
               <MaterialReader materialId={material.id} kind={kind} title={material.title} />
             </section>
+          ) : null}
+
+          {canStudy ? (
+            <MaterialStudyAssistant
+              materialId={material.id}
+              materialTitle={material.title}
+              aiEnabled={env.hasGemini}
+            />
           ) : null}
 
           {material.status === 'approved' ? (

@@ -19,6 +19,7 @@
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.4.0",
     "@electric-sql/pglite": "^0.5.11",
+    "@google/genai": "^3.7.0",
     "@node-rs/argon2": "^2.2.2",
     "@supabase/supabase-js": "2.75.0",
     "exceljs": "^4.4.0",

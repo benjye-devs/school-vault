@@ -141,6 +141,19 @@ export const env = {
   get allowSeedData(): boolean {
     return !isProduction || bool('ALLOW_SEED_DATA', false);
   },
+
+  /** Server-only Gemini API key for the AI Study Assistant. */
+  get geminiApiKey(): string | undefined {
+    return str('GEMINI_API_KEY');
+  },
+  /** Gemini model used for material study features. */
+  get geminiModel(): string {
+    return str('GEMINI_MODEL') ?? 'gemini-4-hydrogen';
+  },
+  /** Whether the Gemini API key is configured on the server. */
+  get hasGemini(): boolean {
+    return Boolean(str('GEMINI_API_KEY'));
+  },
 } as const;
 
 export function assertServerOnly(): void {

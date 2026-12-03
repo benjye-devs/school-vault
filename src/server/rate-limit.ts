@@ -122,4 +122,5 @@ export const RATE_LIMITS = {
   question: { limit: 20, windowSeconds: 60 * 60 },
   answer: { limit: 60, windowSeconds: 60 * 60 },
   attendanceCheckIn: { limit: 20, windowSeconds: 15 * 60 },
+  aiStudy: { limit: 30, windowSeconds: 60 * 60 },
 } as const;
