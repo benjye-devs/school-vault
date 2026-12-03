@@ -9,7 +9,7 @@
 import type { Actor } from '@/lib/types';
 import { withActor, withOwner } from '@/server/db/client';
 import { toBoolean, toIsoOrNull } from '@/server/db/values';
-import { badRequest, unauthorized } from '@/server/errors';
+import { badRequest, isAppError, unauthorized } from '@/server/errors';
 import { hashPassword, normaliseIndexNumber, validatePasswordStrength, verifyPassword } from '@/server/auth/password';
 import {
   createSession,
@@ -21,6 +21,7 @@ import {
   PASSWORD_RESET_TTL_MINUTES,
   sendPasswordResetEmail,
 } from '@/server/email/password-reset';
+import { logAuth, maskIndexNumber, requestCorrelationId, safeErrorSummary } from '@/server/logging';
 
 export const INDEX_NUMBER_PATTERN = /^[A-Z0-9][A-Z0-9/-]{1,31}$/;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -177,57 +178,88 @@ export interface LoginResult {
 
 export async function login(input: LoginInput): Promise<LoginResult> {
   const indexNumber = normaliseIndexNumber(input.indexNumber ?? '');
+  const maskedIndex = maskIndexNumber(indexNumber);
+  const correlationId = await requestCorrelationId();
 
-  const rows = await withActor(
-    null,
-    async (tx) => {
-      const result = await tx.query<LoginRecordRow>(
-        `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
-                registration_status, rejection_reason, must_change_password
-           FROM public.fetch_login_record($1)`,
-        [indexNumber],
-      );
-      return result.rows;
-    },
-    { allowAuth: true },
-  );
+  logAuth('login_started', { correlationId, indexNumber: maskedIndex });
 
-  const record = rows[0];
-  // Always run a hash comparison so that a missing account and a wrong
-  // password take a comparable amount of time.
-  const storedHash = record?.password_hash ?? '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHR2YWx1ZQ$0000000000000000000000000000000000000000000';
-  const passwordOk = await verifyPassword(storedHash, input.password ?? '');
-
-  if (!record || !passwordOk) {
-    throw unauthorized('Incorrect index number or password.');
-  }
-
-  if (record.account_status !== 'active') {
-    throw unauthorized(
-      record.account_status === 'suspended'
-        ? 'This account is suspended. Contact your administrator.'
-        : 'This account has been disabled. Contact your administrator.',
+  try {
+    const rows = await withActor(
+      null,
+      async (tx) => {
+        const result = await tx.query<LoginRecordRow>(
+          `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
+                  registration_status, rejection_reason, must_change_password
+             FROM public.fetch_login_record($1)`,
+          [indexNumber],
+        );
+        return result.rows;
+      },
+      { allowAuth: true },
     );
-  }
 
-  const token = await createSession(record.profile_id, {
-    ip: input.ip ?? null,
-    userAgent: input.userAgent ?? null,
-  });
+    const record = rows[0];
+    // Always run a hash comparison so that a missing account and a wrong
+    // password take a comparable amount of time.
+    const storedHash = record?.password_hash ?? '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHR2YWx1ZQ$0000000000000000000000000000000000000000000';
+    const passwordOk = await verifyPassword(storedHash, input.password ?? '');
 
-  return {
-    token,
-    actor: {
-      id: record.profile_id,
-      indexNumber: record.index_number,
-      displayName: record.display_name,
+    if (!record || !passwordOk) {
+      logAuth('login_failed', {
+        correlationId,
+        indexNumber: maskedIndex,
+        reason: 'invalid_credentials',
+      });
+      throw unauthorized('Incorrect index number or password.');
+    }
+
+    if (record.account_status !== 'active') {
+      logAuth('login_failed', {
+        correlationId,
+        indexNumber: maskedIndex,
+        reason: 'account_inactive',
+      });
+      throw unauthorized(
+        record.account_status === 'suspended'
+          ? 'This account is suspended. Contact your administrator.'
+          : 'This account has been disabled. Contact your administrator.',
+      );
+    }
+
+    const token = await createSession(record.profile_id, {
+      ip: input.ip ?? null,
+      userAgent: input.userAgent ?? null,
+    });
+
+    logAuth('login_succeeded', {
+      correlationId,
+      indexNumber: maskedIndex,
       role: record.role,
-      accountStatus: record.account_status,
-      registrationStatus: record.registration_status,
-      rejectionReason: record.rejection_reason,
-      mustChangePassword: toBoolean(record.must_change_password),
-    },
-  };
+    });
+
+    return {
+      token,
+      actor: {
+        id: record.profile_id,
+        indexNumber: record.index_number,
+        displayName: record.display_name,
+        role: record.role,
+        accountStatus: record.account_status,
+        registrationStatus: record.registration_status,
+        rejectionReason: record.rejection_reason,
+        mustChangePassword: toBoolean(record.must_change_password),
+      },
+    };
+  } catch (error) {
+    if (!isAppError(error)) {
+      logAuth('login_error', {
+        correlationId,
+        indexNumber: maskedIndex,
+        ...safeErrorSummary(error),
+      });
+    }
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -486,6 +518,7 @@ export async function requestEmailPasswordReset(
   const normalised = normaliseIndexNumber(indexNumber ?? '');
   if (!normalised) return { status: 'no_email' };
 
+  const correlationId = await requestCorrelationId();
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60_000);
 
@@ -509,7 +542,10 @@ export async function requestEmailPasswordReset(
     await sendPasswordResetEmail({ to: target.email, token, expiresAt });
     return { status: 'sent' };
   } catch (error) {
-    console.error('[classvault] password reset e-mail could not be sent:', error);
+    logAuth('password_reset_email_failed', {
+      correlationId,
+      ...safeErrorSummary(error),
+    });
     try {
       await withActor(
         null,
@@ -519,7 +555,10 @@ export async function requestEmailPasswordReset(
         { allowAuth: true },
       );
     } catch (revokeError) {
-      console.error('[classvault] could not revoke undelivered reset token:', revokeError);
+      logAuth('password_reset_token_revocation_failed', {
+        correlationId,
+        ...safeErrorSummary(revokeError),
+      });
     }
     return { status: 'delivery_failed' };
   }

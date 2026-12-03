@@ -8,11 +8,18 @@ import { vi } from 'vitest';
  *   exercise the real route handlers — including the session cookie — without
  *   booting a Next.js server.
  */
-const { cookieJar } = vi.hoisted(() => ({ cookieJar: new Map<string, string>() }));
+const { cookieJar, headerJar } = vi.hoisted(() => ({
+  cookieJar: new Map<string, string>(),
+  headerJar: new Map<string, string>(),
+}));
 
 process.env.PGLITE_MEMORY = 'true';
 process.env.LOCAL_STORAGE_DIR = '.data/test-storage';
 process.env.SESSION_COOKIE_NAME = 'cv_session';
+
+// Structured auth/database logs are captured by the spies in tests that care
+// about them; keep the normal test reporter readable.
+vi.spyOn(console, 'info').mockImplementation(() => {});
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({
@@ -27,7 +34,7 @@ vi.mock('next/headers', () => ({
       cookieJar.delete(name);
     },
   }),
-  headers: async () => new Headers(),
+  headers: async () => new Headers([...headerJar.entries()]),
 }));
 
-export { cookieJar };
+export { cookieJar, headerJar };

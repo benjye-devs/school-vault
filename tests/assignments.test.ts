@@ -52,7 +52,7 @@ function assignmentBody(courseId: string, overrides: Record<string, unknown> = {
     courseId,
     title: 'Week 3 — Normalisation',
     instructions: 'Read chapter 4 and prepare the exercises for the tutorial.',
-    dueOn: '2026-12-01',
+    dueOn: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     publish: false,
     ...overrides,
   };

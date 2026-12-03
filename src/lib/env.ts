@@ -55,15 +55,19 @@ export const env = {
     return bool('PGLITE_MEMORY', false);
   },
   /**
-   * Keep this small on serverless hosting.
+   * Keep one connection per serverless instance.
    *
    * Supabase's session pooler caps concurrent clients (15 on the current
-   * plan), and every warm Vercel instance keeps its own pool. A large
-   * per-instance pool lets two or three instances exhaust the cap, which
-   * surfaces as `(EMAXCONNSESSION) max clients reached in session mode`.
+   * plan). A per-instance pool of 3 lets five warm Vercel instances consume
+   * the entire allowance, which surfaces as `(EMAXCONNSESSION) max clients
+   * reached in session mode` and was causing login/dashboard failures.
+   *
+   * Production is clamped to one connection even if an old deployment set a
+   * larger value. Local development and tests may override it freely.
    */
   get dbPoolMax(): number {
-    return num('DB_POOL_MAX', 3);
+    const configured = num('DB_POOL_MAX', 1);
+    return isProduction ? Math.min(configured, 1) : configured;
   },
 
   get supabaseUrl(): string | undefined {

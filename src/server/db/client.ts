@@ -15,6 +15,7 @@
  */
 import { mkdir } from 'node:fs/promises';
 import { env } from '@/lib/env';
+import { logDatabase, requestCorrelationId, safeErrorSummary } from '@/server/logging';
 
 export interface QueryResult<T> {
   rows: T[];
@@ -33,16 +34,25 @@ export interface Db {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Supabase reports a full pooler as XX000 / EMAXCONNSESSION. It is transient:
- * another instance's connections are released moments later.
+ * Supabase reports a full session pooler as XX000 / EMAXCONNSESSION. Dropped
+ * idle connections and brief network resets are equally safe to retry because
+ * no query has run when `pool.connect()` fails.
  */
-function isPoolerExhausted(error: unknown): boolean {
+function isRetryableConnectionError(error: unknown): boolean {
   const candidate = error as { code?: string; message?: string } | null;
+  const code = candidate?.code ?? '';
+  const message = candidate?.message ?? '';
   return (
-    candidate?.code === 'XX000' &&
-    /max clients reached/i.test(candidate.message ?? '')
+    (code === 'XX000' && /max clients reached/i.test(message)) ||
+    code === 'ECONNRESET' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT' ||
+    /max clients reached|connection terminated unexpectedly|timeout expired/i.test(message)
   );
 }
+
+const CONNECT_ATTEMPTS = 5;
+const CONNECT_BACKOFF_MS = [100, 250, 500, 1000, 2000] as const;
 
 class PgDb implements Db {
   private pool: import('pg').Pool;
@@ -53,8 +63,8 @@ class PgDb implements Db {
       connectionString,
       max: env.dbPoolMax,
       // Release Supabase pooler slots quickly between bursts of requests.
-      idleTimeoutMillis: 10_000,
-      connectionTimeoutMillis: 15_000,
+      idleTimeoutMillis: 5_000,
+      connectionTimeoutMillis: 5_000,
       ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
         ? undefined
         : { rejectUnauthorized: false },
@@ -78,31 +88,67 @@ class PgDb implements Db {
    *
    * Nothing has been executed yet at this point, so retrying is safe.
    */
-  private async connect(): Promise<import('pg').PoolClient> {
+  private async connect(correlationId?: string): Promise<import('pg').PoolClient> {
+    const requestId = correlationId ?? (await requestCorrelationId());
     let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+
+    for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt += 1) {
       try {
         return await this.pool.connect();
       } catch (error) {
         lastError = error;
-        if (!isPoolerExhausted(error) || attempt === 2) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        if (!isRetryableConnectionError(error) || attempt === CONNECT_ATTEMPTS) break;
+
+        logDatabase('connection_retry', {
+          correlationId: requestId,
+          attempt,
+          maxAttempts: CONNECT_ATTEMPTS,
+          retryable: true,
+          ...safeErrorSummary(error),
+        });
+        await new Promise((resolve) =>
+          setTimeout(resolve, CONNECT_BACKOFF_MS[attempt - 1] ?? 2000),
+        );
       }
     }
+
+    logDatabase('connection_failed', {
+      correlationId: requestId,
+      attempts: CONNECT_ATTEMPTS,
+      ...safeErrorSummary(lastError),
+    });
     throw lastError;
   }
 
   async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    const client = await this.connect();
+    const correlationId = await requestCorrelationId();
+    const client = await this.connect(correlationId);
+
+    // A pg client cannot execute two queries at once. Several services prepare
+    // independent reads with Promise.all; queue them on this transaction so a
+    // busy dashboard cannot produce "client is already executing a query"
+    // warnings or interleaved RLS setup.
+    let queue: Promise<unknown> = Promise.resolve();
+    const run = <R>(operation: () => Promise<R>): Promise<R> => {
+      const result = queue.then(operation, operation);
+      queue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    };
+
     try {
       await client.query('BEGIN');
       const tx: Db = {
         query: async <R = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) => {
-          const result = await client.query(sql, params as unknown[]);
-          return { rows: result.rows as R[], rowCount: result.rowCount ?? result.rows.length };
+          return run(async () => {
+            const result = await client.query(sql, params as unknown[]);
+            return { rows: result.rows as R[], rowCount: result.rowCount ?? result.rows.length };
+          });
         },
         exec: async (sql: string) => {
-          await client.query(sql);
+          await run(() => client.query(sql));
         },
         transaction: async <R>(nested: (inner: Db) => Promise<R>) => nested(tx),
         close: async () => {},
@@ -111,6 +157,10 @@ class PgDb implements Db {
       await client.query('COMMIT');
       return value;
     } catch (error) {
+      logDatabase('transaction_failed', {
+        correlationId: await requestCorrelationId(),
+        ...safeErrorSummary(error),
+      });
       try {
         await client.query('ROLLBACK');
       } catch {

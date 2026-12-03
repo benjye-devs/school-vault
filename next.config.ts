@@ -24,6 +24,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Auth responses are user-specific and must never be cached by a
+        // browser or an intermediary proxy.
+        source: '/api/auth/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store, max-age=0, must-revalidate' },
+        ],
+      },
+      {
         // The reset token lives in this URL. Never let a proxy or browser
         // cache the page that displays it.
         source: '/reset-password',

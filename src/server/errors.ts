@@ -40,3 +40,13 @@ export function conflict(message: string): AppError {
 export function badRequest(message: string): AppError {
   return new AppError(message, 400, 'bad_request');
 }
+
+/**
+ * A transient infrastructure failure. Callers must not translate this into an
+ * authentication failure: the user's session may still be perfectly valid.
+ */
+export function serviceUnavailable(
+  message = 'The service is temporarily unavailable. Please try again.',
+): AppError {
+  return new AppError(message, 503, 'service_unavailable');
+}

@@ -4,7 +4,8 @@
 import { NextResponse } from 'next/server';
 import { isIP } from 'node:net';
 import { ZodError, type ZodType } from 'zod';
-import { isAppError } from '@/server/errors';
+import { badRequest, isAppError } from '@/server/errors';
+import { attachCorrelationId, logServerError } from '@/server/logging';
 
 export function json<T>(
   data: T,
@@ -23,17 +24,24 @@ export function fail(message: string, status = 400, code = 'bad_request'): NextR
 }
 
 /** Translate any thrown value into a safe JSON error response. */
-export function errorResponse(error: unknown): NextResponse {
+export function errorResponse(error: unknown, correlationId?: string): NextResponse {
+  let response: NextResponse;
+
   if (isAppError(error)) {
-    return fail(error.message, error.status, error.code);
-  }
-  if (error instanceof ZodError) {
+    if (error.status >= 500) {
+      logServerError(error, { correlationId, event: 'request_failed' });
+    }
+    response = fail(error.message, error.status, error.code);
+  } else if (error instanceof ZodError) {
     const first = error.issues[0];
-    return fail(first?.message ?? 'Invalid request.', 400, 'validation_error');
+    response = fail(first?.message ?? 'Invalid request.', 400, 'validation_error');
+  } else {
+    // Never leak internals to the client; write a redacted structured log.
+    logServerError(error, { correlationId });
+    response = fail('Something went wrong. Please try again.', 500, 'server_error');
   }
-  // Never leak internals to the client; log server-side only.
-  console.error('[classvault] unhandled error:', error);
-  return fail('Something went wrong. Please try again.', 500, 'server_error');
+
+  return correlationId ? attachCorrelationId(response, correlationId) : response;
 }
 
 export async function parseBody<T>(
@@ -46,7 +54,7 @@ export async function parseBody<T>(
     try {
       raw = await request.json();
     } catch {
-      throw new Error('Invalid JSON body.');
+      throw badRequest('Invalid JSON body.');
     }
   } else {
     const form = await request.formData();

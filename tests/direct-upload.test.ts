@@ -467,7 +467,7 @@ describe('direct uploads for large files', () => {
         courseId,
         title: 'Week 5 — Requirements',
         instructions: 'Draft the requirements section and bring it to the tutorial.',
-        dueOn: '2026-12-01',
+        dueOn: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         publish: false,
       }),
     );

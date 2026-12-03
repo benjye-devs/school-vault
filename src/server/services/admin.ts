@@ -16,6 +16,7 @@ import type {
   Role,
 } from '@/lib/types';
 import { withActor } from '@/server/db/client';
+import { destroyAllSessions } from '@/server/auth/session';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { isValidIndexNumber } from '@/server/services/auth';
@@ -682,9 +683,10 @@ export async function setAccountStatus(
   });
 
   if (status !== 'active') {
-    await withActor(actor.id, async (tx) => {
-      await tx.query('DELETE FROM public.sessions WHERE profile_id = $1', [profileId]);
-    });
+    // Session rows belong to the target profile, not the administrator. The
+    // RLS delete policy filters them out under `classvault_app`, so revoke
+    // through the owner connection like every other session-invalidation path.
+    await destroyAllSessions(profileId);
   }
 }
 
