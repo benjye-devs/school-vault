@@ -57,6 +57,15 @@ const CONNECT_BACKOFF_MS = [100, 250, 500, 1000, 2000] as const;
 class PgDb implements Db {
   private pool: import('pg').Pool;
 
+  /**
+   * Production runs one pooled connection per instance. Next.js renders a page
+   * and prefetches sibling routes concurrently, so several transactions arrive
+   * at once. Queue them in JavaScript: the pool's own waiter timeout would
+   * otherwise abort dashboard transactions that were merely waiting behind a
+   * legitimate query.
+   */
+  private transactions: Promise<unknown> = Promise.resolve();
+
   constructor(connectionString: string) {
     const { Pool } = require('pg') as typeof import('pg');
     this.pool = new Pool({
@@ -64,7 +73,8 @@ class PgDb implements Db {
       max: env.dbPoolMax,
       // Release Supabase pooler slots quickly between bursts of requests.
       idleTimeoutMillis: 5_000,
-      connectionTimeoutMillis: 5_000,
+      // With transactions queued below, this only bounds a real handshake.
+      connectionTimeoutMillis: 10_000,
       ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
         ? undefined
         : { rejectUnauthorized: false },
@@ -122,6 +132,22 @@ class PgDb implements Db {
 
   async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
     const correlationId = await requestCorrelationId();
+
+    const operation = this.transactions.then(
+      () => this.runTransaction(fn, correlationId),
+      () => this.runTransaction(fn, correlationId),
+    );
+    this.transactions = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
+  private async runTransaction<T>(
+    fn: (tx: Db) => Promise<T>,
+    correlationId: string,
+  ): Promise<T> {
     const client = await this.connect(correlationId);
 
     // A pg client cannot execute two queries at once. Several services prepare
@@ -158,7 +184,7 @@ class PgDb implements Db {
       return value;
     } catch (error) {
       logDatabase('transaction_failed', {
-        correlationId: await requestCorrelationId(),
+        correlationId,
         ...safeErrorSummary(error),
       });
       try {
