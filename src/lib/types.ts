@@ -404,6 +404,8 @@ export interface AttendanceRecord {
   updatedAt: string;
   /** Server-computed geofence verification metadata. Never includes coordinates. */
   verificationStatus: AttendanceVerificationStatus;
+  /** How the attendance was submitted: 'QR' or 'CODE'. */
+  verificationMethod: 'QR' | 'CODE' | null;
   distanceFromSessionMeters: number | null;
   reportedAccuracyMeters: number | null;
   locationVerifiedAt: string | null;

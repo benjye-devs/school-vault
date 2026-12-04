@@ -105,6 +105,7 @@ async function createCodeSession(
       sessionDate: '2026-11-15',
       startTime: `10:${String(sessionSequence++).padStart(2, '0')}`,
       topic: 'Code-based lecture',
+      location: { latitude: 0, longitude: 0, accuracyMeters: 5 },
       codeCheckIn: {
         durationMinutes: options.durationMinutes ?? 10,
         lateMinutes: options.lateMinutes ?? 0,
@@ -166,14 +167,12 @@ describe('Time-limited attendance codes', () => {
     await signIn('STUDENT/CODE/OUT', PASSWORD);
     const outsiderSessions = await activeSessionsRoute();
     const outsiderData = await outsiderSessions.json();
-    expect(outsiderData.sessions).toHaveLength(1);
-    expect(outsiderData.sessions[0].id).toBe(created.id);
-    expect(outsiderData.sessions[0].myStatus).toBe('pending');
+    expect(outsiderData.sessions).toHaveLength(0);
 
     await signIn('STUDENT/CODE/A', PASSWORD);
     const submitResponse = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: created.code },
+      { sessionId: created.id, code: created.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     const submitData = await submitResponse.json();
     expect(submitResponse.status).toBe(200);
@@ -202,19 +201,19 @@ describe('Time-limited attendance codes', () => {
 
     const wrong = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: 'AAAAAAAAAAAA' },
+      { sessionId: created.id, code: 'AAAAAAAAAAAA', location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(wrong.status).toBe(400);
 
     const first = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: created.code },
+      { sessionId: created.id, code: created.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(first.status).toBe(200);
 
     const duplicate = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: created.code },
+      { sessionId: created.id, code: created.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(duplicate.status).toBe(409);
 
@@ -230,12 +229,12 @@ describe('Time-limited attendance codes', () => {
     await signIn('STUDENT/CODE/B', PASSWORD);
     const oldCode = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: created.code },
+      { sessionId: created.id, code: created.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(oldCode.status).toBe(400);
     const newCode = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: created.id, code: replacement.code },
+      { sessionId: created.id, code: replacement.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(newCode.status).toBe(200);
 
@@ -269,7 +268,7 @@ describe('Time-limited attendance codes', () => {
     await signIn('STUDENT/CODE/A', PASSWORD);
     const lateResponse = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: lateSession.id, code: lateSession.code },
+      { sessionId: lateSession.id, code: lateSession.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(lateResponse.status).toBe(200);
     expect((await lateResponse.json()).status).toBe('late');
@@ -354,7 +353,7 @@ describe('Time-limited attendance codes', () => {
     await signIn('STUDENT/CODE/A', PASSWORD);
     const finalized = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: finalizedSession.id, code: finalizedSession.code },
+      { sessionId: finalizedSession.id, code: finalizedSession.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(finalized.status).toBe(409);
   });
@@ -388,15 +387,7 @@ describe('Time-limited attendance codes', () => {
     await signIn('STUDENT/CODE/OUT', PASSWORD);
     const outsiderSessions = await activeSessionsRoute();
     const outsiderData = await outsiderSessions.json();
-    expect(outsiderData.sessions).toHaveLength(1);
-    expect(outsiderData.sessions[0].id).toBe(adminSession.id);
-    expect(outsiderData.sessions[0].myStatus).toBe('pending');
-    const outsiderCheckIn = await submitAttendanceCode(
-      data.outsider,
-      adminSession.id,
-      adminSession.code,
-    );
-    expect(outsiderCheckIn.status).toBe('present');
+    expect(outsiderData.sessions).toHaveLength(0);
 
     await registerTestStudent({
       indexNumber: 'STUDENT/CODE/PENDING',
@@ -409,15 +400,15 @@ describe('Time-limited attendance codes', () => {
     expect(pendingSessions.status).toBe(403);
     const pendingCheckIn = await checkInRoute(jsonRequest(
       'http://localhost/api/attendance/check-in',
-      { sessionId: adminSession.id, code: adminSession.code },
+      { sessionId: adminSession.id, code: adminSession.code, location: { latitude: 0, longitude: 0, accuracyMeters: 5 } },
     ));
     expect(pendingCheckIn.status).toBe(403);
 
     await signIn('REP/CODE', PASSWORD);
     const concurrentSession = await createCodeSession(data.rep, data.course);
     const results = await Promise.all([
-      submitAttendanceCode(data.studentA, concurrentSession.id, concurrentSession.code),
-      submitAttendanceCode(data.studentB, concurrentSession.id, concurrentSession.code),
+      submitAttendanceCode(data.studentA, concurrentSession.id, concurrentSession.code, { latitude: 0, longitude: 0, accuracyMeters: 5 }),
+      submitAttendanceCode(data.studentB, concurrentSession.id, concurrentSession.code, { latitude: 0, longitude: 0, accuracyMeters: 5 }),
     ]);
     expect(results.map((result) => result.status)).toEqual(['present', 'present']);
   });

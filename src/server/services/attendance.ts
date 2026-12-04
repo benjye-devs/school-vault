@@ -7,6 +7,7 @@
  *
  * Enforced by service logic AND Row Level Security in 0009_attendance.sql.
  */
+import { createHash, randomBytes } from 'node:crypto';
 import type {
   Actor,
   AdminAttendanceOverview,
@@ -15,6 +16,7 @@ import type {
   AttendanceSession,
   AttendanceSessionStatus,
   AttendanceSessionWithRecords,
+  AttendanceVerificationStatus,
   CourseRepAttendanceSummary,
   Role,
   StudentAttendanceHistoryItem,
@@ -36,6 +38,7 @@ import {
   getAttendanceCodeStatus,
   prepareAttendanceCode,
   validateAttendanceCodeSettings,
+  validateSubmittedLocation,
   type AttendanceCodeSettings,
 } from '@/server/services/attendance-codes';
 
@@ -85,6 +88,7 @@ interface AttendanceRecordRow {
   reported_accuracy_meters?: number | null;
   location_verified_at?: unknown;
   verification_status?: 'not_required' | 'verified' | 'flagged';
+  verification_method?: 'QR' | 'CODE' | null;
 }
 
 const SELECT_SESSION_BASE = `
@@ -178,6 +182,7 @@ function mapRecord(row: AttendanceRecordRow): AttendanceRecord {
     markedAt: toIsoOrNull(row.marked_at),
     updatedAt: toIso(row.updated_at),
     verificationStatus: row.verification_status ?? 'not_required',
+    verificationMethod: row.verification_method ?? null,
     distanceFromSessionMeters: row.distance_from_session_meters ?? null,
     reportedAccuracyMeters: row.reported_accuracy_meters ?? null,
     locationVerifiedAt: toIsoOrNull(row.location_verified_at),
@@ -377,7 +382,8 @@ export async function getAttendanceSession(
                r.distance_from_session_meters,
                r.reported_accuracy_meters,
                r.location_verified_at,
-               r.verification_status
+               r.verification_status,
+               r.verification_method
          FROM public.attendance_records r
          JOIN public.attendance_student_directory() p ON p.id = r.student_id
          LEFT JOIN public.profile_directory m ON m.id = r.marked_by
@@ -843,5 +849,168 @@ export async function getAdminAttendanceOverview(
       courses: courseBreakdown,
       recentSessions: recentSessionsRes.rows.map(mapSession),
     };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* QR Code Attendance                                                         */
+/* -------------------------------------------------------------------------- */
+
+export interface QRTokenResult {
+  token: string;
+  expiresAt: string;
+}
+
+/**
+ * Hash a QR token before it is stored or validated.
+ *
+ * The raw token is only ever returned to the representative's browser and
+ * scanned by students. It is never stored in the database.
+ */
+export function hashQRToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+/** Generate a short-lived QR token for an attendance session (rep/admin only). */
+export async function generateQRToken(
+  actor: Actor,
+  sessionId: string,
+): Promise<QRTokenResult> {
+  const session = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{
+      course_id: string;
+      status: AttendanceSessionStatus;
+      has_code: boolean;
+      code_revoked_at: unknown;
+      check_in_deadline: unknown;
+    }>(
+      `SELECT course_id, status,
+              attendance_code_hash IS NOT NULL AS has_code,
+              attendance_code_revoked_at AS code_revoked_at,
+              COALESCE(attendance_late_deadline, attendance_code_expires_at) AS check_in_deadline
+         FROM public.attendance_sessions WHERE id = $1`,
+      [sessionId],
+    );
+    return result.rows[0];
+  });
+  if (!session) throw notFound('That attendance session could not be found.');
+  await assertAttendanceManager(actor, session.course_id);
+  if (session.status === 'finalized') {
+    throw conflict('A finalized attendance session cannot generate a QR code.');
+  }
+  if (!session.has_code || session.code_revoked_at) {
+    throw conflict('Generate an active attendance code before creating a QR code.');
+  }
+  if (!session.check_in_deadline || Date.parse(String(session.check_in_deadline)) <= Date.now()) {
+    throw conflict('The attendance code has closed. Generate a new code before creating a QR code.');
+  }
+
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = hashQRToken(token);
+
+  const row = await withActor(actor.id, async (tx) => {
+    const result = await tx.query<{ expires_at: unknown }>(
+      `SELECT public.generate_attendance_qr_token($1, $2, 30) AS expires_at`,
+      [sessionId, tokenHash],
+    );
+    return result.rows[0];
+  });
+  return {
+    token,
+    expiresAt: new Date(String(row.expires_at)).toISOString(),
+  };
+}
+
+/**
+ * Submit QR-based attendance with mandatory GPS verification.
+ * Shares the same validation sequence as manual code check-in.
+ */
+export interface QRCheckInResult {
+  status: AttendanceRecordStatus;
+  markedAt: string;
+  distanceMeters: number | null;
+  verificationStatus: AttendanceVerificationStatus;
+  suspicious: boolean;
+  verificationMethod: 'QR';
+}
+
+export async function submitQRAttendance(
+  actor: Actor,
+  qrToken: string,
+  location: AttendanceLocation | null,
+): Promise<QRCheckInResult> {
+  if (actor.role !== 'student') {
+    throw forbidden('Only students can submit QR attendance.');
+  }
+  if (!location) {
+    throw badRequest(LOCATION_MESSAGES.unavailable);
+  }
+  validateSubmittedLocation(location);
+  const tokenHash = hashQRToken(qrToken);
+
+  return withActor(actor.id, async (tx) => {
+    try {
+      const submitted = await tx.query<{ status: AttendanceRecordStatus }>(
+        `SELECT public.submit_attendance_qr($1, $2, $3, $4) AS status`,
+        [tokenHash, location.latitude, location.longitude, location.accuracyMeters],
+      );
+      const status = submitted.rows[0]?.status;
+      if (!status) {
+        throw notFound(LOCATION_MESSAGES.sessionClosed);
+      }
+
+      const marked = await tx.query<{
+        marked_at: unknown;
+        distance_from_session_meters: number | null;
+        verification_status: AttendanceVerificationStatus;
+      }>(
+        `SELECT r.marked_at, r.distance_from_session_meters, r.verification_status
+           FROM public.attendance_records r
+          WHERE r.student_id = $1
+            AND r.session_id = (
+              SELECT t.session_id
+                FROM public.attendance_qr_tokens t
+               WHERE t.token_hash = $2
+               ORDER BY t.created_at DESC
+               LIMIT 1
+            )
+          LIMIT 1`,
+        [actor.id, tokenHash],
+      );
+      const verificationStatus = marked.rows[0]?.verification_status ?? 'not_required';
+      return {
+        status,
+        markedAt: new Date(String(marked.rows[0]?.marked_at ?? Date.now())).toISOString(),
+        distanceMeters: marked.rows[0]?.distance_from_session_meters ?? null,
+        verificationStatus,
+        suspicious: verificationStatus === 'flagged',
+        verificationMethod: 'QR',
+      };
+    } catch (error) {
+      const candidate = error as { code?: string; message?: string };
+      const message = candidate.message ?? '';
+      if (candidate.code === '23505' || message.includes('attendance already submitted')) {
+        throw conflict(LOCATION_MESSAGES.alreadyMarked);
+      }
+      if (message.includes('session no longer available') || message.includes('invalid or expired QR token')) {
+        throw badRequest(LOCATION_MESSAGES.sessionClosed);
+      }
+      if (message.includes('outside attendance area')) {
+        throw forbidden(LOCATION_MESSAGES.outsideRange);
+      }
+      if (message.includes('location unavailable') || message.includes('invalid location coordinates')) {
+        throw badRequest(LOCATION_MESSAGES.unavailable);
+      }
+      if (message.includes('poor GPS accuracy')) {
+        throw badRequest(LOCATION_MESSAGES.poorAccuracy);
+      }
+      if (message.includes('student not enrolled')) {
+        throw forbidden(LOCATION_MESSAGES.notEnrolled);
+      }
+      if (message.includes('session has no classroom location configured')) {
+        throw badRequest('This session has no classroom location configured. Ask your representative to set one.');
+      }
+      throw error;
+    }
   });
 }

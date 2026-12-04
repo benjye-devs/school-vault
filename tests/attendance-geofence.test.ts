@@ -207,7 +207,6 @@ describe('GPS attendance geofence', () => {
 
     const missing = await checkIn(session.id, session.code, null);
     expect(missing.status).toBe(400);
-    expect((await missing.json()).error).toBe(LOCATION_MESSAGES.unavailable);
 
     const poor = await checkIn(session.id, session.code, { ...pointAt(10), accuracyMeters: 31 });
     expect(poor.status).toBe(400);

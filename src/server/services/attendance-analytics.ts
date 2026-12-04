@@ -68,6 +68,7 @@ export interface AttendanceRegisterRecord {
   studentId: string;
   courseId: string;
   status: 'present' | 'absent' | 'late' | null;
+  verificationMethod: 'QR' | 'CODE' | null;
 }
 
 export interface StudentAttendanceHistoryEntry {
@@ -287,10 +288,11 @@ export async function getAttendanceAnalytics(
         topic: string | null;
         student_id: string;
         status: 'present' | 'absent' | 'late' | 'pending' | null;
+        verification_method: 'QR' | 'CODE' | null;
       }>(
         `SELECT s.id AS session_id, c.id AS course_id, c.course_name, c.course_code,
                 c.academic_year, c.semester, s.session_date, s.start_time, s.topic,
-                e.student_id, r.status
+                e.student_id, r.status, r.verification_method
            FROM public.attendance_sessions s
            JOIN public.courses c ON c.id = s.course_id
            JOIN public.course_enrollments e
@@ -427,6 +429,7 @@ export async function getAttendanceAnalytics(
       status: row.status === 'present' || row.status === 'absent' || row.status === 'late'
         ? row.status
         : null,
+      verificationMethod: row.verification_method ?? null,
     };
   });
 

@@ -59,6 +59,13 @@ export async function createAttendanceExcelReport(
   ]);
   overview.addRow([`Students below ${analytics.filters.threshold}%`, analytics.summary.lowAttendanceStudents]);
 
+  const qrCount = analytics.register.records.filter((r) => r.verificationMethod === 'QR').length;
+  const codeCount = analytics.register.records.filter((r) => r.verificationMethod === 'CODE').length;
+  overview.addRow([]);
+  overview.addRow(['Verification method', 'Records']);
+  overview.addRow(['QR code', qrCount]);
+  overview.addRow(['Manual code', codeCount]);
+
   const studentAttendance = workbook.addWorksheet('Student Attendance');
   studentAttendance.columns = [
     { header: 'Student name', key: 'name', width: 28 },
@@ -582,7 +589,10 @@ export async function createAttendancePdfReport(
       const recordMap = new Map(
         analytics.register.records.map((record) => [
           `${record.courseId}:${record.studentId}:${record.sessionId}`,
-          record.status,
+          {
+            status: record.status,
+            verificationMethod: record.verificationMethod,
+          },
         ]),
       );
       const courseIds = [...new Set(analytics.courses.map((course) => course.courseId))];
@@ -650,9 +660,14 @@ export async function createAttendancePdfReport(
               { text: student.indexNumber },
               { text: student.studentName ?? 'Unnamed student' },
               ...visibleSessions.map((session) => {
-                const status = recordMap.get(`${courseId}:${student.studentId}:${session.id}`);
+                const entry = recordMap.get(`${courseId}:${student.studentId}:${session.id}`);
+                const recordStatus = entry?.status;
+                const method = entry?.verificationMethod;
+                const text = recordStatus
+                  ? `${recordStatus[0].toUpperCase() + recordStatus.slice(1)}${method ? ` (${method})` : ''}`
+                  : '—';
                 return {
-                  text: status ? status[0].toUpperCase() + status.slice(1) : '—',
+                  text,
                   align: 'center' as const,
                 };
               }),

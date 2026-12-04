@@ -46,6 +46,8 @@ export function AttendanceCodeManager({
   );
   const present = checkedIn.filter((record) => record.status === 'present').length;
   const late = checkedIn.length - present;
+  const qrCount = checkedIn.filter((record) => record.verificationMethod === 'QR').length;
+  const codeCount = checkedIn.filter((record) => record.verificationMethod === 'CODE').length;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -138,7 +140,7 @@ export function AttendanceCodeManager({
             </span>
             {status.locationEnabled && status.permittedRadiusMeters
               ? ` · GPS geofence ${status.permittedRadiusMeters}m`
-              : ' · Legacy code-only session'}
+              : ' · No classroom location configured — check-in unavailable'}
             {status.expiresAt ? ` · Closes ${formatUtcDateTime(status.expiresAt)}` : ''}
             {status.lateDeadline ? ` · Late ends ${formatUtcDateTime(status.lateDeadline)}` : ''}
           </p>
@@ -150,6 +152,9 @@ export function AttendanceCodeManager({
         </div>
         <div className="text-xs text-muted" aria-live="polite">
           <p>{checkedIn.length} of {records.length} checked in ({present} present, {late} late)</p>
+          <p className="mt-1 text-faint">
+            {qrCount} QR scan{qrCount === 1 ? '' : 's'} · {codeCount} manual code{codeCount === 1 ? '' : 's'}
+          </p>
           {status.locationEnabled ? (
             <p className="mt-1 flex flex-wrap gap-2">
               <span className="inline-flex items-center gap-1 text-ok">
@@ -187,6 +192,13 @@ export function AttendanceCodeManager({
                   <span className="truncate">{record.indexNumber} · {record.studentName ?? 'Unnamed student'}</span>
                   <span className="shrink-0 capitalize">{record.status}</span>
                 </div>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {record.verificationMethod === 'QR'
+                    ? 'QR scan'
+                    : record.verificationMethod === 'CODE'
+                      ? 'Manual code'
+                      : 'Manual mark'}
+                </p>
                 {status.locationEnabled && record.verificationStatus !== 'not_required' ? (
                   <p className={`mt-0.5 text-[11px] ${record.verificationStatus === 'flagged' ? 'text-warn' : 'text-ok'}`}>
                     {record.verificationStatus === 'flagged' ? 'Review' : 'GPS verified'}

@@ -7,6 +7,7 @@ import { getAttendanceSession } from '@/server/services/attendance';
 import { Notice, PageHeader, StatusBadge } from '@/components/ui';
 import { MarkingBoard } from '@/components/attendance/marking-board';
 import { AttendanceCodeManager } from '@/components/attendance/attendance-code-manager';
+import { QRCodeDisplay } from '@/components/attendance/QRCodeDisplay';
 import { getAttendanceCodeStatus } from '@/server/services/attendance-codes';
 import { semesterLabel } from '@/lib/format';
 
@@ -96,7 +97,7 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
           <MapPin size={14} aria-hidden />
           {session.locationEnabled && session.permittedRadiusMeters
             ? `GPS verified attendance · ${session.permittedRadiusMeters} metre radius from the registered classroom.`
-            : 'Legacy code-only session · no GPS geofence configured.'}
+            : 'This session has no classroom location configured, so student check-in is unavailable.'}
         </span>
         {canEdit && codeStatus && codeStatus.flaggedCount > 0 ? (
           <span className="mt-1 block">
@@ -108,12 +109,21 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
       </Notice>
 
       {canEdit && codeStatus ? (
-        <AttendanceCodeManager
-          sessionId={session.id}
-          sessionStatus={session.status}
-          initialStatus={codeStatus}
-          initialRecords={session.records}
-        />
+        <>
+          <AttendanceCodeManager
+            sessionId={session.id}
+            sessionStatus={session.status}
+            initialStatus={codeStatus}
+            initialRecords={session.records}
+          />
+          <QRCodeDisplay
+            sessionId={session.id}
+            sessionStatus={session.status}
+            initialToken={null}
+            initialExpiresAt={null}
+            canEdit={canEdit}
+          />
+        </>
       ) : null}
 
       {/* Marking Board */}

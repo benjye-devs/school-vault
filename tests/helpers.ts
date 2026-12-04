@@ -42,6 +42,7 @@ export async function clearDatabase(): Promise<void> {
   await withOwner(async (tx) => {
     await tx.exec(`
       DELETE FROM public.attendance_records;
+      DELETE FROM public.attendance_qr_tokens;
       DELETE FROM public.attendance_sessions;
       DELETE FROM public.notifications;
       DELETE FROM public.download_events;

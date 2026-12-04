@@ -102,7 +102,7 @@ export function validateAttendanceCodeSettings(settings: AttendanceCodeSettings)
   }
 }
 
-function validateSubmittedLocation(location: AttendanceLocation): void {
+export function validateSubmittedLocation(location: AttendanceLocation): void {
   if (!isValidAttendanceCoordinates(location)) {
     throw badRequest(LOCATION_MESSAGES.unavailable);
   }
@@ -190,13 +190,14 @@ export async function submitAttendanceCode(
   actor: Actor,
   sessionId: string,
   code: string,
-  location?: AttendanceLocation | null,
+  location: AttendanceLocation | null,
 ): Promise<{
   status: AttendanceRecordStatus;
   markedAt: string;
   distanceMeters: number | null;
   verificationStatus: AttendanceVerificationStatus;
   suspicious: boolean;
+  verificationMethod: 'CODE';
 }> {
   if (actor.role !== 'student') {
     throw forbidden('Only students can submit an attendance code.');
@@ -205,7 +206,10 @@ export async function submitAttendanceCode(
   if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(normalised)) {
     throw badRequest('Enter the 12-character attendance code.');
   }
-  if (location) validateSubmittedLocation(location);
+  if (!location) {
+    throw badRequest(LOCATION_MESSAGES.unavailable);
+  }
+  validateSubmittedLocation(location);
 
   return withActor(actor.id, async (tx) => {
     const lookup = await tx.query<CodeSessionRow>(
@@ -214,9 +218,6 @@ export async function submitAttendanceCode(
     );
     const session = lookup.rows[0];
     if (!session) throw notFound(LOCATION_MESSAGES.sessionClosed);
-    if (session.location_required && !location) {
-      throw badRequest(LOCATION_MESSAGES.unavailable);
-    }
     if (!matchesCode(normalised, session.attendance_code_hash, session.attendance_code_salt)) {
       throw badRequest('The attendance code is incorrect.');
     }
@@ -232,9 +233,9 @@ export async function submitAttendanceCode(
         [
           sessionId,
           session.attendance_code_hash,
-          location?.latitude ?? null,
-          location?.longitude ?? null,
-          location?.accuracyMeters ?? null,
+          location.latitude,
+          location.longitude,
+          location.accuracyMeters,
         ],
       );
       const marked = await tx.query<{
@@ -254,6 +255,7 @@ export async function submitAttendanceCode(
         distanceMeters: marked.rows[0]?.distance_from_session_meters ?? null,
         verificationStatus,
         suspicious: verificationStatus === 'flagged',
+        verificationMethod: 'CODE',
       };
     } catch (error) {
       const candidate = error as { code?: string; message?: string };
@@ -275,6 +277,9 @@ export async function submitAttendanceCode(
       }
       if (message.includes('location unavailable') || message.includes('invalid location coordinates')) {
         throw badRequest(LOCATION_MESSAGES.unavailable);
+      }
+      if (message.includes('session has no classroom location configured')) {
+        throw badRequest('This session has no classroom location configured. Ask your representative to set one.');
       }
       if (message.includes('poor GPS accuracy')) {
         throw badRequest(LOCATION_MESSAGES.poorAccuracy);

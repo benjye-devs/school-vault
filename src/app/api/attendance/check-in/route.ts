@@ -13,9 +13,8 @@ const locationSchema = z.object({
 const submitSchema = z.object({
   sessionId: z.string().uuid(),
   code: z.string().min(1).max(32),
-  // Coordinates are accepted only as evidence. The server recomputes distance
-  // from the official session location; distance/status/radius are never read.
-  location: locationSchema.optional().nullable(),
+  // GPS verification is mandatory for every attendance submission.
+  location: locationSchema,
 });
 
 export async function POST(request: Request): Promise<Response> {
