@@ -210,67 +210,71 @@ export async function bulkEnrollAllStudents(
     throw badRequest('Enrollment date must be YYYY-MM-DD.');
   }
 
-  const students = await withActor(actor.id, async (tx) => {
-    const result = await tx.query<{ id: string }>(
-      `SELECT id
-         FROM public.profiles
-        WHERE role = 'student'
-          AND account_status = 'active'
-          AND registration_status = 'approved'
-        ORDER BY index_number ASC`,
-    );
-    return result.rows.map((row) => row.id);
-  });
-
   let enrolled = 0;
   let skipped = 0;
   let failed = 0;
   const errors: string[] = [];
 
   await withActor(actor.id, async (tx) => {
-    for (const courseId of ids) {
-      const result = await tx.query<{ count: string }>(
-        `WITH inserted AS (
-           INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on, created_by)
-           SELECT $1::uuid, p.id, $2::date, $3::uuid
-             FROM public.profiles p
-            WHERE p.role = 'student'
-              AND p.account_status = 'active'
-              AND p.registration_status = 'approved'
-              AND NOT EXISTS (
-                    SELECT 1
-                      FROM public.course_enrollments e
-                     WHERE e.course_id = $1::uuid
-                       AND e.student_id = p.id
-                       AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= $2::date)
-              )
-           RETURNING 1
-         )
-         SELECT count(*)::text AS count FROM inserted`,
-        [courseId, enrolledOn, actor.id],
-      );
-      enrolled += Number(result.rows[0]?.count ?? 0);
+    const activeCoursesResult = await tx.query<{ id: string }>(
+      `SELECT id FROM public.courses WHERE id = ANY($1::uuid[]) AND status = 'active'`,
+      [ids],
+    );
+    const activeSet = new Set(activeCoursesResult.rows.map((row) => row.id));
+    const activeIds = ids.filter((id) => activeSet.has(id));
+    for (const id of ids) {
+      if (!activeSet.has(id)) {
+        failed += 1;
+        errors.push(`Course ${id} is not active or could not be found.`);
+      }
+    }
 
-      const existing = await tx.query<{ count: string }>(
-        `SELECT count(*)::text AS count
-           FROM public.profiles p
+    if (activeIds.length === 0) return;
+
+    const studentCountResult = await tx.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM public.profiles
+        WHERE role = 'student'
+          AND account_status = 'active'
+          AND registration_status = 'approved'`,
+    );
+    const totalStudents = Number(studentCountResult.rows[0]?.count ?? 0);
+
+    const insertedResult = await tx.query<{ course_id: string; count: string }>(
+      `WITH inserted AS (
+         INSERT INTO public.course_enrollments (course_id, student_id, enrolled_on, created_by)
+         SELECT c.course_id, p.id, $2::date, $3::uuid
+           FROM unnest($1::uuid[]) AS c(course_id)
+          CROSS JOIN public.profiles p
           WHERE p.role = 'student'
             AND p.account_status = 'active'
             AND p.registration_status = 'approved'
-            AND EXISTS (
+            AND NOT EXISTS (
                   SELECT 1
                     FROM public.course_enrollments e
-                   WHERE e.course_id = $1::uuid
+                   WHERE e.course_id = c.course_id
                      AND e.student_id = p.id
                      AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= $2::date)
-            )`,
-        [courseId, enrolledOn],
-      );
-      skipped += Number(existing.rows[0]?.count ?? 0);
+            )
+         RETURNING course_id
+       )
+       SELECT course_id, count(*)::text AS count
+         FROM inserted
+        GROUP BY course_id`,
+      [activeIds, enrolledOn, actor.id],
+    );
+
+    const enrolledByCourse = new Map(
+      insertedResult.rows.map((row) => [row.course_id, Number(row.count)]),
+    );
+    for (const courseId of activeIds) {
+      const courseEnrolled = enrolledByCourse.get(courseId) ?? 0;
+      enrolled += courseEnrolled;
+      skipped += Math.max(0, totalStudents - courseEnrolled);
 
       await tx.query(
         `SELECT public.write_audit('attendance.students_bulk_enrolled', 'course', $1, $2, $3)`,
-        [courseId, JSON.stringify({ courseId, enrolledOn, enrolled: Number(result.rows[0]?.count ?? 0) }), actor.id],
+        [courseId, JSON.stringify({ courseId, enrolledOn, enrolled: courseEnrolled }), actor.id],
       );
     }
   });

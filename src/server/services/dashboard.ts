@@ -2,6 +2,7 @@ import type { Actor } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toNumber, toIso } from '@/server/db/values';
 import { forbidden } from '@/server/errors';
+import { logServerError } from '@/server/logging';
 import { getStorage, type StoredObjectMetadata } from '@/server/storage';
 
 export interface DashboardCourse {
@@ -188,8 +189,7 @@ export async function getDashboardInsights(
       : '';
     const daysParameter = actor.role === 'student' ? '$3' : '$2';
 
-    const [aggregateResult, trendResult, activityResult] = await Promise.all([
-      tx.query<AggregateRow>(
+    const aggregateResult = await tx.query<AggregateRow>(
         `WITH enrolled AS (
            SELECT e.course_id, count(DISTINCT e.student_id)::int AS students
              FROM public.course_enrollments e
@@ -235,8 +235,8 @@ export async function getDashboardInsights(
            LEFT JOIN attendance att ON att.course_id = c.id
           WHERE c.id = ANY($1::uuid[])`,
         actor.role === 'student' ? [courseIds, actor.id] : [courseIds],
-      ),
-      tx.query<TrendRow>(
+      );
+    const trendResult = await tx.query<TrendRow>(
         `WITH events AS (
            SELECT date_trunc('week', m.created_at)::date AS week,
                   count(*)::int AS materials, 0::int AS assignments,
@@ -284,8 +284,8 @@ export async function getDashboardInsights(
           GROUP BY week
           ORDER BY week`,
         params,
-      ),
-      tx.query<ActivityRow>(
+      );
+    const activityResult = await tx.query<ActivityRow>(
         `SELECT id, kind, title, detail, href, occurred_at
            FROM (
              SELECT m.id, 'material'::text AS kind, m.title,
@@ -343,8 +343,7 @@ export async function getDashboardInsights(
           actor.role === 'admin' || actor.role === 'course_rep',
           ...(actor.role === 'student' ? [actor.id] : []),
         ],
-      ),
-    ]);
+      );
 
     const aggregateById = new Map(aggregateResult.rows.map((row) => [row.course_id, row]));
     const mapNumber = (value: number | string | undefined) => toNumber(value ?? 0);
@@ -537,7 +536,7 @@ export async function getDashboardStorage(
       largestFiles,
     };
   } catch (error) {
-    console.error('[classvault] dashboard storage analytics unavailable:', error);
+    logServerError(error, { event: 'dashboard_storage_analytics_unavailable' });
     return {
       status: 'unavailable',
       source: storage.name,

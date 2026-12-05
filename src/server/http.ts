@@ -49,16 +49,23 @@ export async function parseBody<T>(
   schema: ZodType<T>,
 ): Promise<T> {
   let raw: unknown;
-  const contentType = request.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
+  const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+  if (
+    contentType.includes('multipart/form-data') ||
+    contentType.includes('application/x-www-form-urlencoded')
+  ) {
+    try {
+      const form = await request.formData();
+      raw = Object.fromEntries(form.entries());
+    } catch {
+      throw badRequest('Invalid form body.');
+    }
+  } else {
     try {
       raw = await request.json();
     } catch {
       throw badRequest('Invalid JSON body.');
     }
-  } else {
-    const form = await request.formData();
-    raw = Object.fromEntries(form.entries());
   }
   return schema.parse(raw);
 }
