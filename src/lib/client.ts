@@ -41,6 +41,34 @@ export function useApiForm<T = Record<string, unknown>>() {
   return { error, busy, submit, setError };
 }
 
+/** GET JSON from an API route and normalise the response. */
+export async function apiGet<T = unknown>(
+  url: string,
+): Promise<{ ok: boolean; error?: string; data?: T }> {
+  const response = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        typeof payload.error === 'string' ? payload.error : 'Something went wrong. Please try again.',
+    };
+  }
+
+  return { ok: true, data: payload as T };
+}
+
 /** POST JSON to an API route and normalise the response. */
 export async function apiPost<T = unknown>(
   url: string,

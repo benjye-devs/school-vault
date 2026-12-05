@@ -25,7 +25,7 @@ import { ModerationActions } from '@/components/admin/moderation-actions';
 import { TopicEditor } from '@/components/topic-editor';
 import { MaterialReader } from '@/components/material-reader';
 import { MaterialQuestions } from '@/components/material-questions';
-import { MaterialStudyAssistant } from '@/components/material-study-assistant';
+import { StudyWorkspace } from '@/components/study-workspace';
 import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Material' };
@@ -158,7 +158,7 @@ export default async function MaterialPage({
           ) : null}
 
           {canStudy ? (
-            <MaterialStudyAssistant
+            <StudyWorkspace
               materialId={material.id}
               materialTitle={material.title}
               aiEnabled={env.hasGemini}

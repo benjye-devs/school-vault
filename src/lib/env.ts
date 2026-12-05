@@ -150,9 +150,50 @@ export const env = {
   get geminiModel(): string {
     return str('GEMINI_MODEL') ?? 'gemini-4-hydrogen';
   },
+  /** Upper bound for a single Gemini request, in milliseconds. */
+  get geminiTimeoutMs(): number {
+    return Math.min(Math.max(num('GEMINI_TIMEOUT_MS', 90_000), 5_000), 300_000);
+  },
+  /**
+   * Upper bound for the lecture text sent to Gemini in one request. Longer
+   * documents are chunked and each chunk is capped so a huge PDF cannot turn
+   * into an unbounded token bill.
+   */
+  get geminiMaxInputChars(): number {
+    return Math.min(Math.max(num('GEMINI_MAX_INPUT_CHARS', 120_000), 5_000), 500_000);
+  },
+  /** How long a generated topic map / explanation / card preview is reused. */
+  get geminiCacheTtlHours(): number {
+    return Math.min(Math.max(num('GEMINI_CACHE_TTL_HOURS', 24), 1), 168);
+  },
   /** Whether the Gemini API key is configured on the server. */
   get hasGemini(): boolean {
     return Boolean(str('GEMINI_API_KEY'));
+  },
+
+  /* ---------------------------------------------------------------------- */
+  /* WhatsApp Business Cloud API (server-only)                               */
+  /* ---------------------------------------------------------------------- */
+
+  /** Graph API version used for media downloads, e.g. `v21.0`. */
+  get whatsappGraphApiVersion(): string {
+    return str('WHATSAPP_GRAPH_API_VERSION') ?? 'v21.0';
+  },
+  /** Long-lived access token for the WhatsApp Business account. */
+  get whatsappAccessToken(): string | undefined {
+    return str('WHATSAPP_ACCESS_TOKEN');
+  },
+  /** Meta app secret used to verify the `X-Hub-Signature-256` header. */
+  get whatsappAppSecret(): string | undefined {
+    return str('WHATSAPP_APP_SECRET');
+  },
+  /** Token echoed back during Meta's webhook subscription handshake. */
+  get whatsappVerifyToken(): string | undefined {
+    return str('WHATSAPP_VERIFY_TOKEN');
+  },
+  /** Whether the webhook has the credentials it needs to run. */
+  get hasWhatsApp(): boolean {
+    return Boolean(str('WHATSAPP_ACCESS_TOKEN') && str('WHATSAPP_APP_SECRET'));
   },
 } as const;
 

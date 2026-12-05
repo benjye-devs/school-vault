@@ -83,10 +83,12 @@ export function logDatabase(event: string, fields: Record<string, unknown> = {})
 
 export function logServerError(
   error: unknown,
-  fields: { correlationId?: string; event?: string } = {},
+  fields: { correlationId?: string; event?: string; [key: string]: unknown } = {},
 ): void {
-  emit('server', fields.event ?? 'unhandled_error', {
-    correlationId: fields.correlationId ?? null,
+  const { correlationId, event, ...details } = fields;
+  emit('server', event ?? 'unhandled_error', {
+    correlationId: correlationId ?? null,
+    ...details,
     ...safeErrorSummary(error),
   });
 }

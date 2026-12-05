@@ -463,3 +463,208 @@ export interface AdminAttendanceOverview {
   }>;
   recentSessions: AttendanceSession[];
 }
+
+/* -------------------------------------------------------------------------- */
+/* AI Learning System                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type StudyDifficulty = 'easy' | 'medium' | 'hard';
+export type StudyExplanationKind =
+  | 'overview'
+  | 'simpler'
+  | 'example'
+  | 'steps'
+  | 'define'
+  | 'why'
+  | 'summary';
+export type FlashcardReviewResult = 'didnt_know' | 'almost' | 'knew';
+export type QuizQuestionKind = 'mcq' | 'true_false' | 'short_answer';
+export type QuizAttemptStatus = 'in_progress' | 'submitted';
+
+export interface StudySubtopic {
+  title: string;
+  description: string;
+  sourceRefs: string[];
+}
+
+export interface StudyTopic {
+  id: string;
+  sessionId: string;
+  position: number;
+  title: string;
+  description: string;
+  difficulty: StudyDifficulty;
+  learningObjectives: string[];
+  subtopics: StudySubtopic[];
+  sourceRefs: string[];
+  completed: boolean;
+  lastViewedAt: string | null;
+  overview: StudyExplanation | null;
+}
+
+export interface StudyTerminology {
+  term: string;
+  definition: string;
+}
+
+export interface StudyExample {
+  title: string;
+  explanation: string;
+  sourceRef: string | null;
+}
+
+export interface StudyExplanation {
+  id: string;
+  topicId: string;
+  kind: StudyExplanationKind;
+  content: string;
+  terminology: StudyTerminology[];
+  realWorldExamples: StudyExample[];
+  examPoints: string[];
+  summary: string | null;
+  sourceRefs: string[];
+  createdAt: string;
+}
+
+export interface StudySessionSummary {
+  id: string;
+  materialId: string;
+  courseId: string;
+  sourceFingerprint: string | null;
+  topicsGeneratedAt: string | null;
+  lastActivityAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Flashcard {
+  id: string;
+  deckId: string;
+  position: number;
+  front: string;
+  back: string;
+  example: string | null;
+  sourceRef: string | null;
+  ease: number;
+  intervalDays: number;
+  repetitions: number;
+  dueAt: string;
+  timesSeen: number;
+  timesCorrect: number;
+  lastResult: FlashcardReviewResult | null;
+  lastReviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FlashcardDeckSummary {
+  id: string;
+  sessionId: string;
+  materialId: string;
+  topicId: string | null;
+  topicTitle: string | null;
+  name: string;
+  difficulty: StudyDifficulty;
+  cardCount: number;
+  dueCount: number;
+  reviewedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FlashcardReview {
+  id: string;
+  cardId: string;
+  deckId: string;
+  result: FlashcardReviewResult;
+  previousIntervalDays: number;
+  newIntervalDays: number;
+  reviewedAt: string;
+}
+
+export interface FlashcardDeck extends FlashcardDeckSummary {
+  cards: Flashcard[];
+  history: FlashcardReview[];
+}
+
+export interface QuizCorrectAnswer {
+  index?: number;
+  text?: string;
+  accepted?: string[];
+}
+
+export interface QuizQuestionView {
+  id: string;
+  position: number;
+  kind: QuizQuestionKind;
+  question: string;
+  options: string[];
+  sourceRef: string | null;
+}
+
+export interface QuizQuestionResult extends QuizQuestionView {
+  explanation: string;
+  correctAnswer: QuizCorrectAnswer;
+  studentAnswer: QuizCorrectAnswer | null;
+  isCorrect: boolean | null;
+}
+
+export interface QuizAttemptSummary {
+  id: string;
+  sessionId: string;
+  materialId: string;
+  topicId: string | null;
+  topicTitle: string | null;
+  difficulty: StudyDifficulty;
+  questionTypes: QuizQuestionKind[];
+  questionCount: number;
+  score: number | null;
+  maxScore: number;
+  status: QuizAttemptStatus;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface QuizAttempt extends QuizAttemptSummary {
+  questions: QuizQuestionResult[];
+}
+
+export interface StudyChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  lectureContent: string | null;
+  extraContext: string | null;
+  sourceRefs: string[];
+  createdAt: string;
+}
+
+export interface StudyProgressTopic {
+  topicId: string;
+  title: string;
+  difficulty: StudyDifficulty;
+  completed: boolean;
+  lastViewedAt: string | null;
+  hasExplanation: boolean;
+}
+
+export interface StudyProgress {
+  topicsTotal: number;
+  topicsStudied: number;
+  cardsTotal: number;
+  cardsDue: number;
+  cardsReviewed: number;
+  quizzesTaken: number;
+  quizAverage: number;
+  lastStudiedAt: string | null;
+  decks: FlashcardDeckSummary[];
+  topics: StudyProgressTopic[];
+  recentQuizzes: QuizAttemptSummary[];
+}
+
+export interface StudyWorkspace {
+  session: StudySessionSummary;
+  topics: StudyTopic[];
+  decks: FlashcardDeckSummary[];
+  progress: StudyProgress;
+}
