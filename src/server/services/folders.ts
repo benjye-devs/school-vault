@@ -13,6 +13,7 @@
  */
 import type { Actor, FolderNode, FolderTree, Material } from '@/lib/types';
 import { withActor } from '@/server/db/client';
+import { logServerError } from '@/server/logging';
 import { AppError, badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import {
   ancestorsOf,
@@ -435,7 +436,7 @@ export async function deleteFolder(
       rows.map((row) =>
         storage
           .remove(row.storage_path)
-          .catch((error) => console.error('[classvault] failed to remove stored object:', error)),
+          .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'folder_delete' })),
       ),
     );
     await deleteMetadataUnder(actor, courseId, node.path);

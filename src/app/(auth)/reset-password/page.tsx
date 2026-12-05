@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { AuthShell } from '@/components/auth-shell';
 import { ResetPasswordForm } from '@/components/auth-forms';
 import { isPasswordResetTokenValid } from '@/server/services/auth';
+import { logServerError } from '@/server/logging';
 
 // The token lives in the query string; never send it as a referrer.
 export const metadata: Metadata = {
@@ -38,7 +39,7 @@ export default async function ResetPasswordPage({
     } catch (error) {
       // Treat an unavailable database the same as an invalid link; no detail
       // about the token or the failure reaches the browser.
-      console.error('[classvault] could not validate a password reset token:', error);
+      logServerError(error, { event: 'password_reset_token_validation_failed' });
     }
   }
 

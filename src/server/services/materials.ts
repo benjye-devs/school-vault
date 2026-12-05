@@ -10,6 +10,7 @@ import type { Actor, Material, MaterialStatus, Paged, Role } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toBoolean, toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
+import { logServerError } from '@/server/logging';
 import { assertUploadAllowed } from '@/server/auth/guards';
 import { buildMaterialPath, getStorage } from '@/server/storage';
 import { verifyStoredObject } from '@/server/storage/verify';
@@ -680,7 +681,7 @@ export async function deleteMaterial(actor: Actor, materialId: string): Promise<
 
   await getStorage()
     .remove(material.storagePath)
-    .catch((error) => console.error('[classvault] failed to remove stored object:', error));
+    .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'material_delete' }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -882,7 +883,7 @@ export async function updateMaterial(
   if (validated && newStoragePath && newStoragePath !== material.storagePath) {
     await getStorage()
       .remove(material.storagePath)
-      .catch((error) => console.error('[classvault] failed to remove old object:', error));
+      .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'material_replace' }));
   }
 
   return getMaterial(actor, materialId);
@@ -1287,7 +1288,7 @@ export async function deleteMaterials(
     rows.map((row) =>
       storage
         .remove(row.storage_path)
-        .catch((error) => console.error('[classvault] failed to remove stored object:', error)),
+        .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'material_bulk_delete' })),
     ),
   );
 
