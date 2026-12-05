@@ -195,6 +195,27 @@ export const env = {
   get hasWhatsApp(): boolean {
     return Boolean(str('WHATSAPP_ACCESS_TOKEN') && str('WHATSAPP_APP_SECRET'));
   },
+
+  /* ---------------------------------------------------------------------- */
+  /* Telegram Bot API (server-only)                                          */
+  /* ---------------------------------------------------------------------- */
+
+  /** Bot token used to call Telegram Bot API. */
+  get telegramBotToken(): string | undefined {
+    return str('TELEGRAM_BOT_TOKEN');
+  },
+  /** Secret token Telegram sends in X-Telegram-Bot-Api-Secret-Token header. */
+  get telegramWebhookSecret(): string | undefined {
+    return str('TELEGRAM_WEBHOOK_SECRET');
+  },
+  /** Optional bot username for UI/help text; not used for authorization. */
+  get telegramBotUsername(): string {
+    return str('TELEGRAM_BOT_USERNAME') ?? 'GCTU_ClassVaultBot';
+  },
+  /** Whether the Telegram webhook has the credentials it needs to run. */
+  get hasTelegram(): boolean {
+    return Boolean(str('TELEGRAM_BOT_TOKEN') && str('TELEGRAM_WEBHOOK_SECRET'));
+  },
 } as const;
 
 export function assertServerOnly(): void {

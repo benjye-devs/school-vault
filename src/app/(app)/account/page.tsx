@@ -5,6 +5,7 @@ import { getOwnEmail } from '@/server/services/auth';
 import { DetailRow, PageHeader } from '@/components/ui';
 import { ChangePasswordForm } from '@/components/change-password-form';
 import { EditProfileForm } from '@/components/edit-profile-form';
+import { TelegramLinkPanel } from '@/components/telegram-link-panel';
 import { formatDate, roleLabel } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Profile' };
@@ -45,6 +46,7 @@ export default async function AccountPage() {
           </section>
 
           <EditProfileForm initialName={actor.displayName ?? ''} initialEmail={email ?? ''} />
+          {actor.role === 'course_rep' ? <TelegramLinkPanel /> : null}
         </div>
 
         <div id="settings" className="scroll-mt-32">
