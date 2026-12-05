@@ -26,4 +26,14 @@ describe('timetable extract', () => {
     expect(data.entries).toHaveLength(0);
     expect(Array.isArray(data.warnings)).toBe(true);
   });
+
+  it('rejects a corrupted PDF upload with HTTP 400', async () => {
+    await registerTestStudent({ indexNumber: 'STU/EXT/2', password: PASSWORD, displayName: 'Extract Student 2' });
+    await signIn('STU/EXT/2', PASSWORD);
+
+    const form = new FormData();
+    form.set('file', new File([Buffer.from('not-a-pdf')], 'corrupted.pdf', { type: 'application/pdf' }));
+    const response = await extractRoute(new Request('http://localhost/api/my-timetable/extract', { method: 'POST', body: form }));
+    expect(response.status).toBe(400);
+  });
 });

@@ -313,12 +313,33 @@ describe('auth stability', () => {
 
   it('redacts credentials and connection strings from structured error summaries', () => {
     const summary = safeErrorSummary(
-      new Error('password=hunter2 postgresql://user:secret@host/db token=abc123'),
+      new Error('password=hunter2 postgresql://user:secret@host/db token=abc123 xkeysib-secret123 AIzaSyDummyKeyValue1234567890'),
     );
     const text = JSON.stringify(summary);
     expect(text).not.toContain('hunter2');
     expect(text).not.toContain('secret@host');
     expect(text).not.toContain('abc123');
+    expect(text).not.toContain('xkeysib-secret123');
+    expect(text).not.toContain('AIzaSyDummyKeyValue1234567890');
     expect(maskIndexNumber('CSC/2021/001')).not.toContain('2021/001');
+  });
+
+  it('returns 400 for malformed JSON on login (with or without Content-Type)', async () => {
+    const withHeader = await loginRoute(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid-json',
+      }),
+    );
+    expect(withHeader.status).toBe(400);
+
+    const withoutHeader = await loginRoute(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        body: '{invalid-json',
+      }),
+    );
+    expect(withoutHeader.status).toBe(400);
   });
 });
