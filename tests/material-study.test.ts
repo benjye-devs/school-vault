@@ -265,7 +265,10 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       interactionId: 'int-summary-1',
     });
 
-    expect(googleGenAIConstructorMock).toHaveBeenCalledWith({ apiKey: 'test-gemini-key' });
+    expect(googleGenAIConstructorMock).toHaveBeenCalledWith({
+      apiKey: 'test-gemini-key',
+      httpOptions: { apiVersion: 'v1beta' },
+    });
     expect(createInteractionMock).toHaveBeenCalledTimes(1);
     const call = createInteractionMock.mock.calls[0][0];
     expect(call.model).toBe('gemini-4-hydrogen');
@@ -433,5 +436,24 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       params(fx.approvedPdfId),
     );
     expect(blocked.status).toBe(429);
+  });
+
+  it('handles Gemini API 400 errors safely without leaking details', async () => {
+    await signIn(fx.student.indexNumber, PASSWORD);
+    const apiError = Object.assign(
+      new Error("400 The value 'text' is not supported for 'input[0].type' in v1"),
+      { name: 'BadRequestError', status: 400 },
+    );
+    createInteractionMock.mockRejectedValueOnce(apiError);
+
+    const response = await studyRoute(
+      jsonRequest(fx.approvedPdfId, { mode: 'summary' }),
+      params(fx.approvedPdfId),
+    );
+    expect(response.status).toBe(503);
+    const payload = await response.json();
+    expect(payload.ok).toBe(false);
+    expect(payload.error).toBe('The AI Study Assistant is temporarily unavailable. Please try again.');
+    expect(payload.error).not.toContain('input[0].type');
   });
 });

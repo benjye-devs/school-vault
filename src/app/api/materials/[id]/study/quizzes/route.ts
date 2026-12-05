@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { createQuizAttempt, listQuizAttempts } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const schema = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   count: z.number().int().min(3).max(20).default(5),
