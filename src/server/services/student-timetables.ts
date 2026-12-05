@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { withActor } from '@/server/db/client';
-import { badRequest } from '@/server/errors';
+import { badRequest, serviceUnavailable } from '@/server/errors';
 import { getStorage } from '@/server/storage';
 import { validateTimetableUpload } from '@/server/timetables/file-policy';
 import type { Actor } from '@/lib/types';
@@ -298,12 +302,33 @@ export async function getPersonalTimetable(actor: Actor): Promise<{
   });
 }
 
+const MAX_TIMETABLE_EXTRACT_BYTES = 10 * 1024 * 1024; // 10 MB
+const OCR_TIMEOUT_MS = 25_000;
+
+function resolveTesseractWorkerPath(): string | undefined {
+  try {
+    const req = createRequire(import.meta.url);
+    return req.resolve('tesseract.js/src/worker-script/node/index.js');
+  } catch {
+    return undefined;
+  }
+}
+
 async function extractText(file: File, buffer: Buffer): Promise<string> {
+  if (buffer.length === 0) {
+    throw badRequest('The uploaded timetable file is empty.');
+  }
+  if (buffer.length > MAX_TIMETABLE_EXTRACT_BYTES) {
+    throw badRequest('Timetable file is too large for automatic extraction (maximum 10 MB).');
+  }
+
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (extension === 'pdf') {
-    const pdfParseModule = await import('pdf-parse');
-    const PDFParse = (pdfParseModule as any).PDFParse;
-    const parser = new PDFParse({ data: buffer });
+    if (!buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+      throw badRequest('This file is not a valid PDF or is corrupted.');
+    }
+    const { PDFParse } = await import('pdf-parse');
+    const parser = new PDFParse({ data: new Uint8Array(buffer) });
     try {
       const result = await parser.getText();
       const text = String(result?.text ?? '').trim();
@@ -311,26 +336,55 @@ async function extractText(file: File, buffer: Buffer): Promise<string> {
         throw badRequest('This PDF does not contain extractable text. Please upload a clearer PDF or an image of the timetable.');
       }
       return text;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AppError') throw error;
+      throw badRequest('Could not read text from this PDF. Please upload a valid PDF or an image of the timetable.');
     } finally {
       await parser.destroy().catch(() => undefined);
     }
   }
   if (['png', 'jpg', 'jpeg'].includes(extension)) {
-    const tesseract = await import('tesseract.js');
-    const createWorker = (tesseract as any).createWorker;
-    const worker = await createWorker('eng');
+    const { createWorker } = await import('tesseract.js');
+    const cachePath = path.join(tmpdir(), 'tesseract');
+    mkdirSync(cachePath, { recursive: true });
+    const workerPath = resolveTesseractWorkerPath();
+
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const result = await Promise.race([
-        worker.recognize(buffer),
+      const ocrTask = async (): Promise<string> => {
+        worker = await createWorker('eng', undefined, {
+          ...(workerPath ? { workerPath } : {}),
+          cachePath,
+          errorHandler: () => undefined,
+        });
+        const result = await worker.recognize(buffer);
+        return String(result?.data?.text ?? '').trim();
+      };
+
+      const text = await Promise.race([
+        ocrTask(),
         new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error('OCR timed out. Please try a smaller or clearer image.')), 30000);
+          timer = setTimeout(
+            () => reject(serviceUnavailable('OCR timed out. Please try a smaller or clearer image.')),
+            OCR_TIMEOUT_MS,
+          );
         }),
       ]);
-      const text = String(result?.data?.text ?? '').trim();
+
       if (!text) throw badRequest('No readable text was found in this image.');
       return text;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AppError') throw error;
+      throw badRequest('Could not extract text from this image. Please try a clearer image or add entries manually.');
     } finally {
-      await worker.terminate().catch(() => undefined);
+      if (timer) clearTimeout(timer);
+      if (worker) {
+        await Promise.race([
+          (worker as Awaited<ReturnType<typeof createWorker>>).terminate().catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 2000)),
+        ]);
+      }
     }
   }
   throw badRequest('Unsupported file type. Upload a JPG, JPEG, PNG, or PDF timetable.');

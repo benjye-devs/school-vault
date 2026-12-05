@@ -1,8 +1,23 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // Native and WASM dependencies must not be bundled by the server compiler.
-  serverExternalPackages: ['@electric-sql/pglite', 'pg', '@node-rs/argon2'],
+  // Native, WASM, and heavy parser dependencies must not be bundled by the server compiler.
+  serverExternalPackages: [
+    '@electric-sql/pglite',
+    'pg',
+    '@node-rs/argon2',
+    'pdf-parse',
+    'pdfjs-dist',
+    'tesseract.js',
+    'tesseract.js-core',
+  ],
+  outputFileTracingIncludes: {
+    '/api/my-timetable/extract': [
+      './node_modules/tesseract.js/src/worker-script/node/**/*',
+      './node_modules/tesseract.js/dist/**/*',
+      './node_modules/tesseract.js-core/**/*',
+    ],
+  },
   poweredByHeader: false,
   experimental: {
     // Uploads are handled by route handlers, not by the Server Action body limit.
