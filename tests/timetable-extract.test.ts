@@ -1,7 +1,8 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDatabase, createTestDatabase, registerTestStudent, signIn, signOut } from './helpers';
 import { POST as extractRoute } from '@/app/api/my-timetable/extract/route';
 import { pdfFile } from './helpers';
+import * as gemini from '@/server/ai/gemini';
 
 const PASSWORD = 'password123';
 
@@ -35,5 +36,65 @@ describe('timetable extract', () => {
     form.set('file', new File([Buffer.from('not-a-pdf')], 'corrupted.pdf', { type: 'application/pdf' }));
     const response = await extractRoute(new Request('http://localhost/api/my-timetable/extract', { method: 'POST', body: form }));
     expect(response.status).toBe(400);
+  });
+
+  it('rejects timetable files larger than 4 MB with HTTP 400', async () => {
+    await registerTestStudent({ indexNumber: 'STU/EXT/3', password: PASSWORD, displayName: 'Extract Student 3' });
+    await signIn('STU/EXT/3', PASSWORD);
+
+    const oversized = Buffer.alloc(4 * 1024 * 1024 + 16, 0x20);
+    oversized.write('%PDF-1.4\n', 0, 'latin1');
+    const form = new FormData();
+    form.set('file', new File([oversized], 'huge.pdf', { type: 'application/pdf' }));
+    const response = await extractRoute(new Request('http://localhost/api/my-timetable/extract', { method: 'POST', body: form }));
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error).toMatch(/4 MB/i);
+  });
+
+  it('extracts structured classes via Gemini when configured', async () => {
+    await registerTestStudent({ indexNumber: 'STU/EXT/4', password: PASSWORD, displayName: 'Extract Student 4' });
+    await signIn('STU/EXT/4', PASSWORD);
+
+    vi.spyOn(gemini, 'geminiConfigured').mockReturnValue(true);
+    vi.spyOn(gemini, 'runGeminiInteraction').mockResolvedValue({
+      text: JSON.stringify({
+        entries: [
+          {
+            dayOfWeek: 0,
+            startTime: '08:00',
+            endTime: '10:00',
+            courseCode: 'CS 101',
+            courseTitle: 'Algorithms',
+            venue: 'Room B12',
+            lecturer: 'Dr. Mensah',
+            uncertain: false,
+          },
+        ],
+        warnings: [],
+      }),
+      interactionId: 'int-1',
+      durationMs: 120,
+    });
+
+    try {
+      const form = new FormData();
+      form.set('file', pdfFile('timetable.pdf'));
+      const response = await extractRoute(new Request('http://localhost/api/my-timetable/extract', { method: 'POST', body: form }));
+      expect(response.status).toBe(201);
+      const data = await response.json();
+      expect(data.entries).toHaveLength(1);
+      expect(data.entries[0]).toMatchObject({
+        dayOfWeek: 0,
+        startTime: '08:00',
+        endTime: '10:00',
+        courseCode: 'CS 101',
+        courseTitle: 'Algorithms',
+        venue: 'Room B12',
+        lecturer: 'Dr. Mensah',
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

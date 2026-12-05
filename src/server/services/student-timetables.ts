@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { z } from 'zod';
 import { withActor } from '@/server/db/client';
-import { badRequest, serviceUnavailable } from '@/server/errors';
+import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
+import { geminiConfigured, parseStructuredOutput, runGeminiInteraction } from '@/server/ai/gemini';
+import { canonicalMime } from '@/server/materials/file-policy';
+import { logServerError } from '@/server/logging';
 import { getStorage } from '@/server/storage';
 import { validateTimetableUpload } from '@/server/timetables/file-policy';
 import type { Actor } from '@/lib/types';
@@ -302,26 +306,151 @@ export async function getPersonalTimetable(actor: Actor): Promise<{
   });
 }
 
-const MAX_TIMETABLE_EXTRACT_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_TIMETABLE_EXTRACT_BYTES = 4 * 1024 * 1024; // 4 MB (within Vercel serverless payload limit)
 const OCR_TIMEOUT_MS = 25_000;
+
+const geminiEntrySchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string(),
+  endTime: z.string(),
+  courseCode: z.string().nullable().optional(),
+  courseTitle: z.string(),
+  venue: z.string().nullable().optional(),
+  lecturer: z.string().nullable().optional(),
+  uncertain: z.boolean().optional(),
+});
+
+const geminiTimetableSchema = z.object({
+  entries: z.array(geminiEntrySchema).default([]),
+  warnings: z.array(z.string()).default([]),
+});
+
+const TIMETABLE_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['entries', 'warnings'],
+  properties: {
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['dayOfWeek', 'startTime', 'endTime', 'courseCode', 'courseTitle', 'venue', 'lecturer', 'uncertain'],
+        properties: {
+          dayOfWeek: { type: 'integer', minimum: 0, maximum: 6 },
+          startTime: { type: 'string' },
+          endTime: { type: 'string' },
+          courseCode: { type: ['string', 'null'] },
+          courseTitle: { type: 'string' },
+          venue: { type: ['string', 'null'] },
+          lecturer: { type: ['string', 'null'] },
+          uncertain: { type: 'boolean' },
+        },
+      },
+    },
+    warnings: { type: 'array', items: { type: 'string' } },
+  },
+} as const;
+
+function stripPdfPageMarkers(text: string): string {
+  return text.replace(/(?:^|\n)\s*--\s*\d+\s+of\s+\d+\s*--\s*(?:\n|$)/g, '\n').trim();
+}
+
+function finalizeEntries(
+  raw: ExtractedTimetableEntry[],
+  extraWarnings: string[] = [],
+): { entries: ExtractedTimetableEntry[]; warnings: string[] } {
+  const warnings = [...extraWarnings];
+  const seen = new Set<string>();
+  const entries: ExtractedTimetableEntry[] = [];
+  for (const entry of raw) {
+    const key = `${entry.dayOfWeek}|${entry.startTime}|${entry.endTime}|${entry.courseCode}|${entry.courseTitle}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(entry);
+  }
+
+  const byDay = new Map<number, ExtractedTimetableEntry[]>();
+  for (const entry of entries) {
+    const list = byDay.get(entry.dayOfWeek) ?? [];
+    list.push(entry);
+    byDay.set(entry.dayOfWeek, list);
+  }
+  for (const [day, list] of byDay) {
+    list.sort((a, b) => a.startTime.localeCompare(b.startTime));
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (list[i].endTime > list[j].startTime && list[j].endTime > list[i].startTime) {
+          warnings.push(`Overlapping classes detected on day ${day + 1}.`);
+        }
+      }
+    }
+  }
+
+  if (entries.length === 0 && warnings.length === 0) {
+    warnings.push('No structured classes could be extracted. Please review and add entries manually.');
+  }
+
+  return { entries, warnings: [...new Set(warnings)] };
+}
+
+async function extractWithGemini(
+  actor: Actor,
+  extension: string,
+  buffer: Buffer,
+): Promise<{ entries: ExtractedTimetableEntry[]; warnings: string[] }> {
+  const mimeType = canonicalMime(extension);
+  const media =
+    extension === 'pdf'
+      ? { type: 'document' as const, data: buffer.toString('base64'), mime_type: mimeType }
+      : { type: 'image' as const, data: buffer.toString('base64'), mime_type: mimeType };
+
+  const result = await runGeminiInteraction({
+    actor,
+    operation: 'timetable_extract',
+    systemInstruction:
+      'Extract university class timetable entries from the attached image or PDF. ' +
+      'Map Monday=0, Tuesday=1, Wednesday=2, Thursday=3, Friday=4, Saturday=5, Sunday=6. ' +
+      'Use 24-hour HH:MM times. Set uncertain=true if any field is hard to read. ' +
+      'Return only classes clearly visible in the timetable.',
+    input: [media, { type: 'text', text: 'Extract all scheduled classes into the JSON schema.' }],
+    responseSchema: TIMETABLE_RESPONSE_SCHEMA,
+  });
+
+  const parsed = parseStructuredOutput(result, (val) => geminiTimetableSchema.parse(val));
+  const raw: ExtractedTimetableEntry[] = [];
+  for (const item of parsed.entries) {
+    const startTime = normaliseTimeToken(item.startTime);
+    const endTime = normaliseTimeToken(item.endTime);
+    if (!startTime || !endTime || endTime <= startTime) continue;
+    const courseTitle = cleanLine(item.courseTitle).slice(0, 200);
+    if (!courseTitle) continue;
+    raw.push({
+      dayOfWeek: item.dayOfWeek,
+      startTime,
+      endTime,
+      courseCode: item.courseCode ? cleanLine(item.courseCode).slice(0, 40) || null : null,
+      courseTitle,
+      venue: item.venue ? cleanLine(item.venue).slice(0, 120) || null : null,
+      lecturer: item.lecturer ? cleanLine(item.lecturer).slice(0, 120) || null : null,
+      uncertain: Boolean(item.uncertain),
+      confidence: item.uncertain ? 0.6 : 0.9,
+    });
+  }
+  return finalizeEntries(raw, parsed.warnings);
+}
 
 function resolveTesseractWorkerPath(): string | undefined {
   try {
     const req = createRequire(import.meta.url);
     return req.resolve('tesseract.js/src/worker-script/node/index.js');
   } catch {
-    return undefined;
+    const fallback = path.join(process.cwd(), 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js');
+    return existsSync(fallback) ? fallback : undefined;
   }
 }
 
 async function extractText(file: File, buffer: Buffer): Promise<string> {
-  if (buffer.length === 0) {
-    throw badRequest('The uploaded timetable file is empty.');
-  }
-  if (buffer.length > MAX_TIMETABLE_EXTRACT_BYTES) {
-    throw badRequest('Timetable file is too large for automatic extraction (maximum 10 MB).');
-  }
-
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (extension === 'pdf') {
     if (!buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
@@ -331,13 +460,9 @@ async function extractText(file: File, buffer: Buffer): Promise<string> {
     const parser = new PDFParse({ data: new Uint8Array(buffer) });
     try {
       const result = await parser.getText();
-      const text = String(result?.text ?? '').trim();
-      if (!text) {
-        throw badRequest('This PDF does not contain extractable text. Please upload a clearer PDF or an image of the timetable.');
-      }
-      return text;
+      return stripPdfPageMarkers(String(result?.text ?? ''));
     } catch (error) {
-      if (error instanceof Error && error.name === 'AppError') throw error;
+      if (isAppError(error)) throw error;
       throw badRequest('Could not read text from this PDF. Please upload a valid PDF or an image of the timetable.');
     } finally {
       await parser.destroy().catch(() => undefined);
@@ -375,7 +500,7 @@ async function extractText(file: File, buffer: Buffer): Promise<string> {
       if (!text) throw badRequest('No readable text was found in this image.');
       return text;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AppError') throw error;
+      if (isAppError(error)) throw error;
       throw badRequest('Could not extract text from this image. Please try a clearer image or add entries manually.');
     } finally {
       if (timer) clearTimeout(timer);
@@ -395,20 +520,54 @@ export async function extractPersonalTimetable(
   file: File,
 ): Promise<{ upload: PersonalTimetableUpload; entries: ExtractedTimetableEntry[]; warnings: string[] }> {
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.length === 0) {
+    throw badRequest('The uploaded timetable file is empty.');
+  }
+  if (buffer.length > MAX_TIMETABLE_EXTRACT_BYTES) {
+    throw badRequest('Timetable file is too large for automatic extraction (maximum 4 MB). Please compress the file or add classes manually.');
+  }
   validateTimetableUpload({
     filename: file.name,
     declaredType: file.type || null,
     size: file.size,
     bytes: buffer,
   });
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (extension === 'pdf' && !buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+    throw badRequest('This file is not a valid PDF or is corrupted.');
+  }
+  if (!['pdf', 'png', 'jpg', 'jpeg'].includes(extension)) {
+    throw badRequest('Unsupported file type. Upload a JPG, JPEG, PNG, or PDF timetable.');
+  }
+
   const storagePath = `student-timetables/${actor.id}/${randomUUID()}/${file.name}`;
   const storage = getStorage();
   await storage.put(storagePath, buffer, file.type || 'application/octet-stream');
 
   let uploadRow: any;
   try {
-    const text = await extractText(file, buffer);
-    const { entries, warnings } = parseEntries(text);
+    let extracted: { entries: ExtractedTimetableEntry[]; warnings: string[] } | null = null;
+    if (geminiConfigured()) {
+      try {
+        extracted = await extractWithGemini(actor, extension, buffer);
+      } catch (geminiError) {
+        logServerError(geminiError, { event: 'timetable_gemini_extract_fallback' });
+      }
+    }
+
+    if (!extracted) {
+      const text = await extractText(file, buffer);
+      extracted = text
+        ? parseEntries(text)
+        : {
+            entries: [],
+            warnings: [
+              'This PDF does not contain extractable text. Please upload an image of the timetable or add entries manually.',
+            ],
+          };
+    }
+
+    const { entries, warnings } = extracted;
 
     uploadRow = await withActor(actor.id, async (tx) => {
       const result = await tx.query(

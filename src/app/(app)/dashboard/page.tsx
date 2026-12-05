@@ -117,7 +117,7 @@ export default async function DashboardPage({
       { href: '/assignments/manage', label: 'Manage assignments', description: 'Publish course work', icon: <ClipboardList size={18} /> },
       { href: '/attendance', label: 'Attendance', description: 'Manage class sessions', icon: <CalendarCheck size={18} /> },
       { href: '/materials', label: 'Browse materials', description: 'Open the learning library', icon: <BookOpen size={18} /> },
-      { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+      { href: '/timetable/published', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
       { href: '/admin/courses', label: 'Manage courses', description: 'Review academic offerings', icon: <GraduationCap size={18} /> },
     ]
     : isRep
@@ -126,7 +126,7 @@ export default async function DashboardPage({
         { href: '/assignments/manage', label: 'Manage assignments', description: 'Set work for your courses', icon: <ClipboardList size={18} /> },
         { href: '/attendance/new', label: 'New attendance session', description: 'Open class check-in', icon: <CalendarCheck size={18} /> },
         { href: '/materials', label: 'Browse materials', description: 'Open the learning library', icon: <BookOpen size={18} /> },
-        { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+        { href: '/timetable/published', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
         { href: '/courses', label: 'Your courses', description: 'View assigned courses', icon: <GraduationCap size={18} /> },
       ]
       : [
@@ -134,7 +134,7 @@ export default async function DashboardPage({
         { href: '/assignments', label: 'Assignments', description: 'Review upcoming course work', icon: <ClipboardList size={18} /> },
         { href: '/attendance', label: 'Attendance', description: 'Review your class record', icon: <CalendarCheck size={18} /> },
         { href: '/materials', label: 'Browse materials', description: 'Explore course resources', icon: <BookOpen size={18} /> },
-        { href: '/timetable', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
+        { href: '/timetable/published', label: 'View timetable', description: 'Check the class schedule', icon: <CalendarCheck size={18} /> },
         { href: '/bookmarks', label: 'Bookmarks', description: 'Open your saved materials', icon: <Bookmark size={18} /> },
       ];
 

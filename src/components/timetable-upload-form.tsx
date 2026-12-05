@@ -160,7 +160,7 @@ export function TimetableUploadForm({
         }
       }
 
-      router.push(mode === 'admin' ? '/timetable?published=1' : '/timetable?proposed=1');
+      router.push(mode === 'admin' ? '/timetable/published?published=1' : '/timetable/published?proposed=1');
       router.refresh();
     } catch (error) {
       console.error(`Timetable upload failed while ${stage}:`, error);
