@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit';
 import { studyMaterial } from '@/server/services/material-study';
 
+export const maxDuration = 60;
+
 const studyRequestSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('summary') }),
   z.object({ mode: z.literal('quiz') }),

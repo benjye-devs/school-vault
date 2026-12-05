@@ -61,7 +61,7 @@ export default function manifest(): MetadataRoute.Manifest {
         name: 'Timetable',
         short_name: 'Timetable',
         description: 'The published class timetable',
-        url: '/timetable',
+        url: '/timetable/published',
         icons: [{ src: '/icon-192x192.png', sizes: '192x192', type: 'image/png' }],
       },
     ],

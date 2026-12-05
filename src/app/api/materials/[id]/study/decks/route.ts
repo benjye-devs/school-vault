@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { createDeck, listDecks } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const card = z.object({
   front: z.string().trim().min(1).max(500),
   back: z.string().trim().min(1).max(2_000),

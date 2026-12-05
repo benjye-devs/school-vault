@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { saveExplanation } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const kinds = [
   'overview',
   'simpler',

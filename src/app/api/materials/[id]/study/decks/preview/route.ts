@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { previewFlashcards } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const schema = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   topicId: z.string().uuid().nullable().optional(),

@@ -216,7 +216,10 @@ export async function studyMaterial(
     );
   }
 
-  const client = new GoogleGenAI({ apiKey });
+  const client = new GoogleGenAI({
+    apiKey,
+    httpOptions: { apiVersion: 'v1beta' },
+  });
   const model = env.geminiModel;
   const systemInstruction = buildSystemInstruction(material);
 

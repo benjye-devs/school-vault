@@ -1215,7 +1215,84 @@ describe('AI Learning System', () => {
       });
       expect(usage.rows[0].input_chars).toBeGreaterThan(0);
       expect(usage.rows[0].output_chars).toBeGreaterThan(0);
-      expect(googleGenAIConstructorMock).toHaveBeenCalledWith({ apiKey: 'test-gemini-key' });
+      expect(googleGenAIConstructorMock).toHaveBeenCalledWith({
+        apiKey: 'test-gemini-key',
+        httpOptions: { apiVersion: 'v1beta' },
+      });
+    });
+
+    it('handles Gemini API 400 errors safely and records failed usage', async () => {
+      await signIn(fx.studentA.indexNumber, PASSWORD);
+      const apiError = Object.assign(
+        new Error("400 The value 'text' is not supported for 'input[0].type' in v1"),
+        { name: 'BadRequestError', status: 400 },
+      );
+      createInteractionMock.mockRejectedValueOnce(apiError);
+
+      const response = await postTopics(
+        jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
+        params({ id: fx.pptxId }),
+      );
+      expect(response.status).toBe(503);
+      const payload = await response.json();
+      expect(payload.ok).toBe(false);
+      expect(payload.error).toBe(
+        'The AI Study Assistant is temporarily unavailable. Please try again.',
+      );
+      expect(payload.error).not.toContain('input[0].type');
+
+      const usage = await withOwner((tx) =>
+        tx.query<{ operation: string; success: boolean; output_chars: number }>(
+          `SELECT operation, success, output_chars FROM public.ai_usage_events`,
+        ),
+      );
+      expect(usage.rows).toEqual([
+        { operation: 'topics', success: false, output_chars: 0 },
+      ]);
+    });
+
+    it('turns a Gemini timeout into a 503 and records failed usage', async () => {
+      const previousTimeout = process.env.GEMINI_TIMEOUT_MS;
+      process.env.GEMINI_TIMEOUT_MS = '5000';
+      await signIn(fx.studentA.indexNumber, PASSWORD);
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        let onGeminiCalled!: () => void;
+        const geminiCalled = new Promise<void>((resolve) => {
+          onGeminiCalled = resolve;
+        });
+        createInteractionMock.mockImplementationOnce(() => {
+          onGeminiCalled();
+          return new Promise(() => {});
+        });
+
+        const pending = postTopics(
+          jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
+          params({ id: fx.pptxId }),
+        );
+
+        await geminiCalled;
+        await vi.advanceTimersByTimeAsync(5_001);
+        const response = await pending;
+        expect(response.status).toBe(503);
+        const payload = await response.json();
+        expect(payload.ok).toBe(false);
+        expect(payload.error).toMatch(/took too long/i);
+
+        const usage = await withOwner((tx) =>
+          tx.query<{ operation: string; success: boolean; output_chars: number }>(
+            `SELECT operation, success, output_chars FROM public.ai_usage_events`,
+          ),
+        );
+        expect(usage.rows).toEqual([
+          { operation: 'topics', success: false, output_chars: 0 },
+        ]);
+      } finally {
+        vi.useRealTimers();
+        if (previousTimeout === undefined) delete process.env.GEMINI_TIMEOUT_MS;
+        else process.env.GEMINI_TIMEOUT_MS = previousTimeout;
+      }
     });
   });
 });
