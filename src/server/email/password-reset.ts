@@ -191,6 +191,11 @@ export async function sendPasswordResetEmail(input: PasswordResetEmailInput): Pr
 
   if (!response.ok) {
     // Do not include the body: provider errors can echo parts of the request.
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(
+        `Password-reset e-mail provider returned ${response.status} (verify BREVO_API_KEY is an active v3 API key and check Brevo IP/sender restrictions).`,
+      );
+    }
     throw new Error(`Password-reset e-mail provider returned ${response.status}.`);
   }
 }
