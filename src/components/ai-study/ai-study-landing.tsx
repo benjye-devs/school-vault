@@ -9,12 +9,15 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  FileText,
   GraduationCap,
+  Layers,
   Loader2,
   MessageCircleQuestion,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sparkles,
   Target,
   TrendingUp,
@@ -57,6 +60,45 @@ interface IndependentTopic {
   explanationsCount: number;
   flashcardDecksCount: number;
   quizAttemptsCount: number;
+}
+
+interface CourseMaterialItem {
+  id: string;
+  title: string;
+  description: string | null;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  originalFilename: string;
+  fileType: string;
+  fileSize: number;
+  topic: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+interface MaterialSectionItem {
+  number: number;
+  ref: string;
+  preview: string;
+}
+
+interface MaterialSectionsPayload {
+  supported: boolean;
+  supportsSectionSelection: boolean;
+  sectionType: 'page' | 'slide' | 'full';
+  sections: MaterialSectionItem[];
+  totalSections: number;
+  reason: string | null;
+}
+
+function fileTypeLabel(filename: string, fileType: string): string {
+  const ext = filename.split('.').pop()?.toUpperCase();
+  if (ext) return ext;
+  if (fileType.includes('pdf')) return 'PDF';
+  if (fileType.includes('presentation')) return 'PPTX';
+  if (fileType.includes('powerpoint')) return 'PPT';
+  return 'FILE';
 }
 
 const DIFFICULTY_LABEL: Record<StudyDifficulty, string> = {
@@ -256,6 +298,18 @@ export function AIStudyLanding({ actor, courses, aiEnabled }: AIStudyLandingProp
   const [error, setError] = useState<{ recent?: string; continue?: string; action?: string }>({});
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  // Course material & slide/page selection state
+  const [materials, setMaterials] = useState<CourseMaterialItem[]>([]);
+  const [materialsLoading, setMaterialsLoading] = useState(false);
+  const [materialsError, setMaterialsError] = useState<string | null>(null);
+  const [materialSearch, setMaterialSearch] = useState('');
+  const [materialFileType, setMaterialFileType] = useState<'all' | 'pdf' | 'pptx' | 'ppt' | 'docx' | 'xlsx'>('all');
+  const [selectedMaterial, setSelectedMaterial] = useState<CourseMaterialItem | null>(null);
+  const [sectionsData, setSectionsData] = useState<MaterialSectionsPayload | null>(null);
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [sectionsError, setSectionsError] = useState<string | null>(null);
+  const [selectedSection, setSelectedSection] = useState<number | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -300,13 +354,109 @@ export function AIStudyLanding({ actor, courses, aiEnabled }: AIStudyLandingProp
     loadContinueLearning();
   }, [loadRecentSessions, loadContinueLearning]);
 
+  const loadCourseMaterials = useCallback(async () => {
+    if (!selectedCourseId) {
+      setMaterials([]);
+      setMaterialsError(null);
+      return;
+    }
+    setMaterialsLoading(true);
+    setMaterialsError(null);
+    try {
+      const params = new URLSearchParams({ courseId: selectedCourseId, fileType: materialFileType });
+      if (materialSearch.trim()) params.set('q', materialSearch.trim());
+      const result = await apiGet<{ materials: CourseMaterialItem[] }>(`/api/ai-study/materials?${params.toString()}`);
+      if (result.ok && result.data) {
+        setMaterials(result.data.materials);
+      } else {
+        setMaterialsError(result.error ?? 'Could not load course materials.');
+      }
+    } catch {
+      setMaterialsError('Network error loading course materials.');
+    } finally {
+      setMaterialsLoading(false);
+    }
+  }, [materialFileType, materialSearch, selectedCourseId]);
+
+  useEffect(() => {
+    void loadCourseMaterials();
+  }, [loadCourseMaterials]);
+
+  useEffect(() => {
+    setSelectedMaterial(null);
+    setSectionsData(null);
+    setSectionsError(null);
+    setSelectedSection(null);
+  }, [selectedCourseId]);
+
+  const loadMaterialSections = useCallback(async (materialId: string) => {
+    setSectionsLoading(true);
+    setSectionsError(null);
+    setSectionsData(null);
+    setSelectedSection(null);
+    try {
+      const result = await apiGet<MaterialSectionsPayload & { ok: boolean }>(
+        `/api/ai-study/materials/${materialId}/sections`,
+      );
+      if (result.ok && result.data) {
+        setSectionsData(result.data);
+      } else {
+        setSectionsError(result.error ?? 'Could not inspect document sections.');
+      }
+    } catch {
+      setSectionsError('Network error inspecting document sections.');
+    } finally {
+      setSectionsLoading(false);
+    }
+  }, []);
+
+  const handleSelectMaterial = (item: CourseMaterialItem) => {
+    setSelectedMaterial(item);
+    setError((prev) => ({ ...prev, action: undefined }));
+    void loadMaterialSections(item.id);
+  };
+
+  const handleClearMaterial = () => {
+    setSelectedMaterial(null);
+    setSectionsData(null);
+    setSectionsError(null);
+    setSelectedSection(null);
+  };
+
   const launchAction = async (
     action: 'tutor' | 'simplify' | 'flashcards' | 'quiz',
     endpoint: string,
     destinationPrefix: string,
     fallbackError: string,
   ) => {
-    if (!selectedCourseId || !topicInput.trim()) return;
+    if (!selectedCourseId) return;
+
+    if (selectedMaterial) {
+      if (sectionsData && !sectionsData.supported) {
+        setError((prev) => ({
+          ...prev,
+          action: sectionsData.reason ?? 'This material format cannot be studied with AI.',
+        }));
+        return;
+      }
+      const tabMap = {
+        tutor: 'chat',
+        simplify: 'simplify',
+        flashcards: 'flashcards',
+        quiz: 'quiz',
+      } as const;
+      const params = new URLSearchParams({
+        tab: tabMap[action],
+        difficulty,
+      });
+      if (selectedSection !== null) {
+        params.set('section', String(selectedSection));
+      }
+      router.push(`/materials/${selectedMaterial.id}?${params.toString()}#study-assistant`);
+      return;
+    }
+
+    if (!topicInput.trim()) return;
     setBusyAction(action);
     setError((prev) => ({ ...prev, action: undefined }));
     try {
@@ -377,11 +527,199 @@ export function AIStudyLanding({ actor, courses, aiEnabled }: AIStudyLandingProp
                 selectedCourseId={selectedCourseId}
                 onChange={setSelectedCourseId}
               />
+
+              {selectedCourseId ? (
+                <div className="rounded-xl border border-line bg-canvas/30 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-navy">
+                        Course Materials (Optional)
+                      </h3>
+                      <p className="text-xs text-muted">
+                        Select an approved lecture file or specific page/slide, or leave unselected for independent topic study.
+                      </p>
+                    </div>
+                    {selectedMaterial ? (
+                      <button
+                        type="button"
+                        onClick={handleClearMaterial}
+                        className="cv-btn cv-btn-ghost px-2 py-1 text-xs text-danger"
+                      >
+                        <X size={13} /> Clear selection
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {selectedMaterial ? (
+                    <div className="rounded-lg border border-accent/40 bg-accent-soft/30 p-3 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="accent">Selected Material</Badge>
+                            <Badge tone="neutral">
+                              {fileTypeLabel(selectedMaterial.originalFilename, selectedMaterial.fileType)}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-sm font-semibold text-navy truncate">
+                            {selectedMaterial.title}
+                          </p>
+                          <p className="text-[11px] text-muted truncate">
+                            {selectedMaterial.courseName}
+                            {selectedMaterial.courseCode ? ` (${selectedMaterial.courseCode})` : ''}
+                            {' · '}
+                            {selectedMaterial.originalFilename}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearMaterial}
+                          className="cv-btn cv-btn-secondary px-2.5 py-1 text-xs shrink-0"
+                        >
+                          Change material
+                        </button>
+                      </div>
+
+                      {sectionsLoading ? (
+                        <p className="flex items-center gap-2 text-xs text-muted">
+                          <Loader2 size={13} className="animate-spin" /> Inspecting pages and slides…
+                        </p>
+                      ) : sectionsError ? (
+                        <Notice tone="danger" title="Could not inspect document">
+                          <p className="mt-1">{sectionsError}</p>
+                        </Notice>
+                      ) : sectionsData ? (
+                        !sectionsData.supported ? (
+                          <Notice tone="info" title="Unsupported file format">
+                            <p className="mt-1">{sectionsData.reason}</p>
+                          </Notice>
+                        ) : sectionsData.supportsSectionSelection ? (
+                          <div className="space-y-2 border-t border-line pt-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-xs font-medium text-navy">
+                                Target {sectionsData.sectionType === 'slide' ? 'Slide' : 'Page'} ({sectionsData.totalSections} available)
+                              </label>
+                              <span className="text-[11px] text-faint">
+                                {selectedSection === null
+                                  ? 'AI will use the entire document'
+                                  : `AI will focus on ${sectionsData.sectionType === 'slide' ? 'Slide' : 'Page'} ${selectedSection}`}
+                              </span>
+                            </div>
+                            <select
+                              className="cv-input w-full text-xs"
+                              value={selectedSection ?? ''}
+                              onChange={(e) =>
+                                setSelectedSection(e.target.value ? Number.parseInt(e.target.value, 10) : null)
+                              }
+                            >
+                              <option value="">Entire document (all {sectionsData.totalSections} {sectionsData.sectionType === 'slide' ? 'slides' : 'pages'})</option>
+                              {sectionsData.sections.map((sec) => (
+                                <option key={sec.number} value={sec.number}>
+                                  {sec.ref} — {sec.preview.slice(0, 70)}
+                                </option>
+                              ))}
+                            </select>
+                            {selectedSection !== null ? (
+                              <div className="rounded-md border border-line bg-surface p-2.5 text-xs text-muted">
+                                <p className="font-semibold text-navy">
+                                  Preview ({sectionsData.sectionType === 'slide' ? 'Slide' : 'Page'} {selectedSection}):
+                                </p>
+                                <p className="mt-1 leading-relaxed">
+                                  {sectionsData.sections.find((s) => s.number === selectedSection)?.preview || 'No text preview available.'}
+                                </p>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-muted border-t border-line pt-2">
+                            {sectionsData.reason ?? 'AI will use the entire document as context.'}
+                          </p>
+                        )
+                      ) : null}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <div className="relative flex-1">
+                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+                          <input
+                            type="text"
+                            className="cv-input w-full pl-8 text-xs"
+                            placeholder="Search approved materials by title…"
+                            value={materialSearch}
+                            onChange={(e) => setMaterialSearch(e.target.value)}
+                          />
+                        </div>
+                        <select
+                          className="cv-input text-xs sm:w-36"
+                          value={materialFileType}
+                          onChange={(e) => setMaterialFileType(e.target.value as typeof materialFileType)}
+                        >
+                          <option value="all">All formats</option>
+                          <option value="pdf">PDF</option>
+                          <option value="pptx">PPTX</option>
+                          <option value="ppt">PPT</option>
+                          <option value="docx">DOCX</option>
+                          <option value="xlsx">XLSX</option>
+                        </select>
+                      </div>
+
+                      {materialsLoading ? (
+                        <LoadingSkeleton lines={3} />
+                      ) : materialsError ? (
+                        <ErrorBanner message={materialsError} onRetry={loadCourseMaterials} />
+                      ) : materials.length === 0 ? (
+                        <p className="text-xs text-muted py-2">
+                          No approved materials found for this course. You can still study any topic independently below.
+                        </p>
+                      ) : (
+                        <div className="grid gap-2 max-h-60 overflow-y-auto pr-1 sm:grid-cols-2">
+                          {materials.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleSelectMaterial(item)}
+                              className="flex flex-col items-start gap-1 rounded-lg border border-line bg-surface p-3 text-left transition hover:border-accent/40 min-w-0"
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-xs font-semibold text-navy truncate">
+                                  <FileText size={13} className="shrink-0 text-accent" />
+                                  <span className="truncate">{item.title}</span>
+                                </span>
+                                <Badge tone="neutral">
+                                  {fileTypeLabel(item.originalFilename, item.fileType)}
+                                </Badge>
+                              </div>
+                              {item.description ? (
+                                <p className="text-[11px] text-muted line-clamp-2 w-full">
+                                  {item.description}
+                                </p>
+                              ) : null}
+                              <p className="text-[10px] text-faint">
+                                {new Date(item.createdAt).toLocaleDateString(undefined, {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : null}
+
               <TopicInput
                 value={topicInput}
                 onChange={setTopicInput}
                 onSubmit={handleStartTutor}
-                disabled={!aiEnabled}
+                disabled={!aiEnabled || Boolean(selectedMaterial)}
+                placeholder={
+                  selectedMaterial
+                    ? `Studying "${selectedMaterial.title}"${selectedSection ? ` (Section ${selectedSection})` : ''} — choose an AI option below.`
+                    : 'Enter a topic you want to study (e.g. "Big-O notation", "Photosynthesis", "French Revolution")'
+                }
               />
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-navy">Difficulty:</span>
@@ -411,34 +749,70 @@ export function AIStudyLanding({ actor, courses, aiEnabled }: AIStudyLandingProp
                 <ActionCard
                   icon={MessageCircleQuestion}
                   title="AI Tutor"
-                  description="Chat with an AI tutor about this topic. Ask follow-up questions and get step-by-step explanations."
+                  description={
+                    selectedMaterial
+                      ? `Ask questions grounded in "${selectedMaterial.title}"${selectedSection ? ` (Section ${selectedSection})` : ''}.`
+                      : 'Chat with an AI tutor about this topic. Ask follow-up questions and get step-by-step explanations.'
+                  }
                   onClick={handleStartTutor}
-                  disabled={!selectedCourseId || !topicInput.trim() || !aiEnabled}
+                  disabled={
+                    !selectedCourseId ||
+                    (!selectedMaterial && !topicInput.trim()) ||
+                    (Boolean(selectedMaterial) && sectionsData?.supported === false) ||
+                    !aiEnabled
+                  }
                   busy={busyAction === 'tutor'}
                   primary
                 />
                 <ActionCard
                   icon={Wand2}
                   title="Simplify Topic"
-                  description="Get a beginner-friendly explanation with key terms, examples, and exam points."
+                  description={
+                    selectedMaterial
+                      ? `Simplify "${selectedMaterial.title}"${selectedSection ? ` (Section ${selectedSection})` : ''} with key terms and exam points.`
+                      : 'Get a beginner-friendly explanation with key terms, examples, and exam points.'
+                  }
                   onClick={handleSimplify}
-                  disabled={!selectedCourseId || !topicInput.trim() || !aiEnabled}
+                  disabled={
+                    !selectedCourseId ||
+                    (!selectedMaterial && !topicInput.trim()) ||
+                    (Boolean(selectedMaterial) && sectionsData?.supported === false) ||
+                    !aiEnabled
+                  }
                   busy={busyAction === 'simplify'}
                 />
                 <ActionCard
                   icon={BookOpen}
                   title="Generate Flashcards"
-                  description="Create a deck of key terms and concepts for spaced-repetition revision."
+                  description={
+                    selectedMaterial
+                      ? `Create flashcards from "${selectedMaterial.title}"${selectedSection ? ` (Section ${selectedSection})` : ''}.`
+                      : 'Create a deck of key terms and concepts for spaced-repetition revision.'
+                  }
                   onClick={handleFlashcards}
-                  disabled={!selectedCourseId || !topicInput.trim() || !aiEnabled}
+                  disabled={
+                    !selectedCourseId ||
+                    (!selectedMaterial && !topicInput.trim()) ||
+                    (Boolean(selectedMaterial) && sectionsData?.supported === false) ||
+                    !aiEnabled
+                  }
                   busy={busyAction === 'flashcards'}
                 />
                 <ActionCard
                   icon={Target}
                   title="Practice Quiz"
-                  description="Generate a multiple-choice quiz to test your understanding."
+                  description={
+                    selectedMaterial
+                      ? `Generate a practice quiz from "${selectedMaterial.title}"${selectedSection ? ` (Section ${selectedSection})` : ''}.`
+                      : 'Generate a multiple-choice quiz to test your understanding.'
+                  }
                   onClick={handleQuiz}
-                  disabled={!selectedCourseId || !topicInput.trim() || !aiEnabled}
+                  disabled={
+                    !selectedCourseId ||
+                    (!selectedMaterial && !topicInput.trim()) ||
+                    (Boolean(selectedMaterial) && sectionsData?.supported === false) ||
+                    !aiEnabled
+                  }
                   busy={busyAction === 'quiz'}
                 />
               </div>

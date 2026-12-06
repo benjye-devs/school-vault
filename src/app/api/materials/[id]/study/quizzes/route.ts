@@ -15,6 +15,7 @@ const schema = z.object({
     .max(3)
     .default(['mcq']),
   topicId: z.string().uuid().nullable().optional(),
+  section: z.number().int().min(1).max(2_000).nullable().optional(),
 });
 
 export async function GET(
@@ -48,6 +49,7 @@ export async function POST(
       count: body.count,
       types: body.types,
       topicId: body.topicId ?? null,
+      section: body.section ?? null,
     });
     return json({ ok: true, attempt }, 201);
   } catch (error) {
