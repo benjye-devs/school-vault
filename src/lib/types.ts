@@ -528,8 +528,10 @@ export interface StudyExplanation {
 
 export interface StudySessionSummary {
   id: string;
-  materialId: string;
+  materialId: string | null;
   courseId: string;
+  topic: string | null;
+  difficulty: StudyDifficulty | null;
   sourceFingerprint: string | null;
   topicsGeneratedAt: string | null;
   lastActivityAt: string;

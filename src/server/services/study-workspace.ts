@@ -92,8 +92,10 @@ function number(value: unknown): number {
 
 interface SessionRow extends Timestamped {
   id: string;
-  material_id: string;
+  material_id: string | null;
   course_id: string;
+  topic: string | null;
+  difficulty: string;
   status: string;
   source_fingerprint: string | null;
   topics_generated_at: Date | string | null;
@@ -107,6 +109,8 @@ function mapSession(row: SessionRow): StudySessionSummary {
     id: row.id,
     materialId: row.material_id,
     courseId: row.course_id,
+    topic: row.topic,
+    difficulty: row.difficulty as StudyDifficulty | null,
     sourceFingerprint: row.source_fingerprint,
     topicsGeneratedAt: iso(row.topics_generated_at),
     lastActivityAt: isoRequired(row.last_activity_at),
@@ -1659,3 +1663,36 @@ export async function getStudyWorkspace(actor: Actor, materialId: string): Promi
     };
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/* Exported internals for independent study hub                               */
+/* -------------------------------------------------------------------------- */
+
+export {
+  mapSession,
+  ensureSessionTx,
+  loadSession,
+  listTopicsTx,
+  listDecksTx,
+  buildProgressTx,
+  mapExplanation,
+  mapDeck,
+  mapCard,
+  mapAttempt,
+  mapChat,
+  publicQuestion,
+  answeredQuestion,
+  syncProgressTx,
+  json,
+  number,
+};
+export type {
+  SessionRow,
+  TopicRow,
+  ExplanationRow,
+  DeckRow,
+  CardRow,
+  AttemptRow,
+  QuestionRow,
+  ChatRow,
+};

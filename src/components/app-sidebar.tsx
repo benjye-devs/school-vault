@@ -7,6 +7,7 @@ import {
   Bell,
   BookOpen,
   Bookmark,
+  Brain,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -25,6 +26,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserRound,
   Users,
   X,
@@ -60,6 +62,7 @@ function buildGroups(role: Role): NavGroup[] {
         { href: '/courses', label: 'My Courses', icon: GraduationCap, description: 'Courses in your scope' },
         { href: '/materials', label: 'Course Materials', icon: BookOpen, description: 'Browse learning resources' },
         { href: '/assignments', label: 'Assignments', icon: ClipboardList, description: 'Notices and deadlines' },
+        { href: '/ai-study', label: 'AI Study', icon: Sparkles, description: 'Your personal study space' },
       ],
     },
     {
