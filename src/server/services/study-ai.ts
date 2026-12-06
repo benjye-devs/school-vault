@@ -17,7 +17,7 @@ import type {
   StudyDifficulty,
   StudyExplanationKind,
 } from '@/lib/types';
-import { isAppError, notFound, serviceUnavailable } from '@/server/errors';
+import { isAppError, notFound, serviceUnavailable, badRequest } from '@/server/errors';
 import { logServerError } from '@/server/logging';
 import { withActor } from '@/server/db/client';
 import { getStorage } from '@/server/storage';
@@ -96,6 +96,124 @@ export async function loadStudySource(material: Material): Promise<LoadedSource>
 /** Drop a cached extraction (used when tests reset the database). */
 export function clearStudySourceCache(): void {
   sourceCache.clear();
+}
+
+export interface MaterialStudySection {
+  number: number;
+  ref: string;
+  preview: string;
+}
+
+export interface MaterialSectionsResult {
+  supported: boolean;
+  supportsSectionSelection: boolean;
+  sectionType: 'page' | 'slide' | 'full';
+  sections: MaterialStudySection[];
+  totalSections: number;
+  reason: string | null;
+}
+
+/**
+ * Isolate a single page or slide from an extracted text source.
+ * Rejects invalid numbers and formats without page/slide boundaries so we never
+ * silently pretend a page was isolated when only full-document text or media exists.
+ */
+export function isolateStudySourceSection(
+  source: StudySource,
+  sectionNumber?: number | null,
+): StudySource {
+  if (sectionNumber === undefined || sectionNumber === null) return source;
+  if (!Number.isInteger(sectionNumber) || sectionNumber < 1) {
+    throw badRequest('Page or slide number must be a positive integer.');
+  }
+  if (source.kind !== 'text') {
+    throw badRequest('Individual page or slide selection is not supported for this file.');
+  }
+
+  const prefix = source.slideCount !== null ? `Slide ${sectionNumber}` : `Page ${sectionNumber}`;
+  const matching = source.chunks.filter(
+    (chunk) => chunk.ref === prefix || chunk.ref.startsWith(`${prefix} (`),
+  );
+  if (matching.length === 0) {
+    throw badRequest(`${prefix} was not found in this document.`);
+  }
+
+  return {
+    ...source,
+    chunks: matching,
+    totalChars: matching.reduce((sum, chunk) => sum + chunk.text.length, 0),
+    truncated: false,
+  };
+}
+
+/**
+ * Inspect a material's extractable pages or slides for the AI Study Hub selector.
+ */
+export async function listMaterialSections(material: Material): Promise<MaterialSectionsResult> {
+  try {
+    const { source } = await loadStudySource(material);
+    if (source.kind === 'media') {
+      return {
+        supported: true,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: source.reason,
+      };
+    }
+
+    const sectionMap = new Map<number, MaterialStudySection>();
+    const isSlides = source.slideCount !== null;
+    const pattern = isSlides ? /^Slide (\d+)(?:\s+\(part \d+\))?$/ : /^Page (\d+)(?:\s+\(part \d+\))?$/;
+
+    for (const chunk of source.chunks) {
+      const match = chunk.ref.match(pattern);
+      if (!match) continue;
+      const num = Number.parseInt(match[1], 10);
+      if (!sectionMap.has(num)) {
+        const preview = chunk.text.replace(/\s+/g, ' ').trim().slice(0, 220);
+        sectionMap.set(num, {
+          number: num,
+          ref: isSlides ? `Slide ${num}` : `Page ${num}`,
+          preview: preview.length === 220 ? `${preview}…` : preview,
+        });
+      }
+    }
+
+    const sections = [...sectionMap.values()].sort((a, b) => a.number - b.number);
+    if (sections.length === 0) {
+      return {
+        supported: true,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: 'This file is studied as a complete document because it has no page or slide boundaries.',
+      };
+    }
+
+    return {
+      supported: true,
+      supportsSectionSelection: true,
+      sectionType: isSlides ? 'slide' : 'page',
+      sections,
+      totalSections: sections.length,
+      reason: null,
+    };
+  } catch (error) {
+    if (isAppError(error) && error.status === 400) {
+      return {
+        supported: false,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: error.message,
+      };
+    }
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -299,13 +417,17 @@ export interface GeneratedTopicMap {
 export async function generateTopicMap(
   actor: Actor,
   material: Material,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedTopicMap> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const key = cacheKeyFor(material, fingerprint, 'topics', null);
+  const key = cacheKeyFor(material, fingerprint, 'topics', {
+    section: options.section ?? null,
+    difficulty: options.difficulty ?? null,
+  });
 
   if (!options.refresh) {
     const cached = await readCache(actor, material.id, key, parseTopicsPayload);
@@ -313,11 +435,20 @@ export async function generateTopicMap(
   }
 
   const instructions = [
-    'Analyse this lecture and identify its main topics.',
-    'Return between 3 and 8 main topics in teaching order.',
+    options.section
+      ? `Analyse the selected section (${allowed.join(', ')}) of this lecture and identify its main topics.`
+      : 'Analyse this lecture and identify its main topics.',
+    options.section
+      ? 'Return between 1 and 5 main topics in teaching order.'
+      : 'Return between 3 and 8 main topics in teaching order.',
+    options.difficulty
+      ? `Target difficulty level for explanations: ${options.difficulty}.`
+      : null,
     'For each topic include: a clear title, a 2-4 sentence beginner-friendly description, a difficulty, 2-4 learning objectives, 2-5 subtopics with short descriptions and source references, and the source references for the topic itself.',
     'Use only the allowed references provided above. Do not invent page or slide numbers.',
-  ].join('\n');
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
 
   const result = await runGeminiInteraction(
     {
@@ -571,13 +702,18 @@ export async function generateExplanation(
   material: Material,
   topic: { title: string; description: string; learningObjectives: string[]; subtopics: unknown },
   kind: StudyExplanationKind,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedExplanation> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const key = cacheKeyFor(material, fingerprint, `explanation:${kind}`, topic);
+  const key = cacheKeyFor(material, fingerprint, `explanation:${kind}`, {
+    topic,
+    section: options.section ?? null,
+    difficulty: options.difficulty ?? null,
+  });
 
   if (!options.refresh) {
     const cached = await readCache(actor, material.id, key, parseExplanationPayload);
@@ -590,6 +726,8 @@ export async function generateExplanation(
     topic.learningObjectives.length > 0
       ? `Learning objectives:\n- ${topic.learningObjectives.join('\n- ')}`
       : null,
+    options.section ? `Focus specifically on ${allowed.join(', ')}.` : null,
+    options.difficulty ? `Target difficulty level: ${options.difficulty}.` : null,
     '',
     EXPLANATION_FOCUS[kind],
     'Also return: key terminology with definitions, one or two real-world examples, 2-4 likely exam points, a one-sentence summary, and the source references you used.',
@@ -712,14 +850,21 @@ export async function generateFlashcards(
     count: number;
     difficulty: StudyDifficulty;
     refresh?: boolean;
+    section?: number | null;
   },
 ): Promise<{ cards: GeneratedFlashcard[]; cached: boolean }> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 4), 30);
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const params = { topic: options.topic ?? null, count, difficulty: options.difficulty };
+  const params = {
+    topic: options.topic ?? null,
+    count,
+    difficulty: options.difficulty,
+    section: options.section ?? null,
+  };
   const key = cacheKeyFor(material, fingerprint, 'flashcards', params);
 
   if (!options.refresh) {
@@ -846,6 +991,7 @@ export async function generateQuiz(
     count: number;
     difficulty: StudyDifficulty;
     types: QuizQuestionKind[];
+    section?: number | null;
   },
 ): Promise<GeneratedQuizQuestion[]> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
@@ -857,7 +1003,8 @@ export async function generateQuiz(
   );
   const chosenTypes = types.length > 0 ? types : ['mcq'];
 
-  const { source } = await loadStudySource(material);
+  const { source: fullSource } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
 
   const instructions = [
@@ -985,10 +1132,12 @@ export async function answerStudyQuestion(
   material: Material,
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   question: string,
+  options: { section?: number | null } = {},
 ): Promise<GeneratedChatAnswer> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source } = await loadStudySource(material);
+  const { source: fullSource } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
   const recent = history.slice(-8);
 

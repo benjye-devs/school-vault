@@ -8,6 +8,8 @@ export const maxDuration = 60;
 
 const schema = z.object({
   refresh: z.boolean().optional().default(false),
+  section: z.number().int().min(1).max(2_000).nullable().optional(),
+  difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
 });
 
 /** Extract the main topics and subtopics of a lecture. */
@@ -22,7 +24,11 @@ export async function POST(
     if (limited) return limited;
 
     const body = await parseBody(request, schema);
-    const result = await refreshTopicMap(actor, id, { refresh: body.refresh });
+    const result = await refreshTopicMap(actor, id, {
+      refresh: body.refresh,
+      section: body.section ?? null,
+      difficulty: body.difficulty,
+    });
     return json({ ok: true, ...result });
   } catch (error) {
     return errorResponse(error);
