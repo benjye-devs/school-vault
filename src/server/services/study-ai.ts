@@ -17,7 +17,7 @@ import type {
   StudyDifficulty,
   StudyExplanationKind,
 } from '@/lib/types';
-import { isAppError, notFound, serviceUnavailable } from '@/server/errors';
+import { isAppError, notFound, serviceUnavailable, badRequest } from '@/server/errors';
 import { logServerError } from '@/server/logging';
 import { withActor } from '@/server/db/client';
 import { getStorage } from '@/server/storage';
@@ -96,6 +96,124 @@ export async function loadStudySource(material: Material): Promise<LoadedSource>
 /** Drop a cached extraction (used when tests reset the database). */
 export function clearStudySourceCache(): void {
   sourceCache.clear();
+}
+
+export interface MaterialStudySection {
+  number: number;
+  ref: string;
+  preview: string;
+}
+
+export interface MaterialSectionsResult {
+  supported: boolean;
+  supportsSectionSelection: boolean;
+  sectionType: 'page' | 'slide' | 'full';
+  sections: MaterialStudySection[];
+  totalSections: number;
+  reason: string | null;
+}
+
+/**
+ * Isolate a single page or slide from an extracted text source.
+ * Rejects invalid numbers and formats without page/slide boundaries so we never
+ * silently pretend a page was isolated when only full-document text or media exists.
+ */
+export function isolateStudySourceSection(
+  source: StudySource,
+  sectionNumber?: number | null,
+): StudySource {
+  if (sectionNumber === undefined || sectionNumber === null) return source;
+  if (!Number.isInteger(sectionNumber) || sectionNumber < 1) {
+    throw badRequest('Page or slide number must be a positive integer.');
+  }
+  if (source.kind !== 'text') {
+    throw badRequest('Individual page or slide selection is not supported for this file.');
+  }
+
+  const prefix = source.slideCount !== null ? `Slide ${sectionNumber}` : `Page ${sectionNumber}`;
+  const matching = source.chunks.filter(
+    (chunk) => chunk.ref === prefix || chunk.ref.startsWith(`${prefix} (`),
+  );
+  if (matching.length === 0) {
+    throw badRequest(`${prefix} was not found in this document.`);
+  }
+
+  return {
+    ...source,
+    chunks: matching,
+    totalChars: matching.reduce((sum, chunk) => sum + chunk.text.length, 0),
+    truncated: false,
+  };
+}
+
+/**
+ * Inspect a material's extractable pages or slides for the AI Study Hub selector.
+ */
+export async function listMaterialSections(material: Material): Promise<MaterialSectionsResult> {
+  try {
+    const { source } = await loadStudySource(material);
+    if (source.kind === 'media') {
+      return {
+        supported: true,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: source.reason,
+      };
+    }
+
+    const sectionMap = new Map<number, MaterialStudySection>();
+    const isSlides = source.slideCount !== null;
+    const pattern = isSlides ? /^Slide (\d+)(?:\s+\(part \d+\))?$/ : /^Page (\d+)(?:\s+\(part \d+\))?$/;
+
+    for (const chunk of source.chunks) {
+      const match = chunk.ref.match(pattern);
+      if (!match) continue;
+      const num = Number.parseInt(match[1], 10);
+      if (!sectionMap.has(num)) {
+        const preview = chunk.text.replace(/\s+/g, ' ').trim().slice(0, 220);
+        sectionMap.set(num, {
+          number: num,
+          ref: isSlides ? `Slide ${num}` : `Page ${num}`,
+          preview: preview.length === 220 ? `${preview}…` : preview,
+        });
+      }
+    }
+
+    const sections = [...sectionMap.values()].sort((a, b) => a.number - b.number);
+    if (sections.length === 0) {
+      return {
+        supported: true,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: 'This file is studied as a complete document because it has no page or slide boundaries.',
+      };
+    }
+
+    return {
+      supported: true,
+      supportsSectionSelection: true,
+      sectionType: isSlides ? 'slide' : 'page',
+      sections,
+      totalSections: sections.length,
+      reason: null,
+    };
+  } catch (error) {
+    if (isAppError(error) && error.status === 400) {
+      return {
+        supported: false,
+        supportsSectionSelection: false,
+        sectionType: 'full',
+        sections: [],
+        totalSections: 0,
+        reason: error.message,
+      };
+    }
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -299,13 +417,17 @@ export interface GeneratedTopicMap {
 export async function generateTopicMap(
   actor: Actor,
   material: Material,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedTopicMap> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const key = cacheKeyFor(material, fingerprint, 'topics', null);
+  const key = cacheKeyFor(material, fingerprint, 'topics', {
+    section: options.section ?? null,
+    difficulty: options.difficulty ?? null,
+  });
 
   if (!options.refresh) {
     const cached = await readCache(actor, material.id, key, parseTopicsPayload);
@@ -313,11 +435,20 @@ export async function generateTopicMap(
   }
 
   const instructions = [
-    'Analyse this lecture and identify its main topics.',
-    'Return between 3 and 8 main topics in teaching order.',
+    options.section
+      ? `Analyse the selected section (${allowed.join(', ')}) of this lecture and identify its main topics.`
+      : 'Analyse this lecture and identify its main topics.',
+    options.section
+      ? 'Return between 1 and 5 main topics in teaching order.'
+      : 'Return between 3 and 8 main topics in teaching order.',
+    options.difficulty
+      ? `Target difficulty level for explanations: ${options.difficulty}.`
+      : null,
     'For each topic include: a clear title, a 2-4 sentence beginner-friendly description, a difficulty, 2-4 learning objectives, 2-5 subtopics with short descriptions and source references, and the source references for the topic itself.',
     'Use only the allowed references provided above. Do not invent page or slide numbers.',
-  ].join('\n');
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
 
   const result = await runGeminiInteraction(
     {
@@ -351,6 +482,120 @@ export async function generateTopicMap(
 
   await writeCache(actor, material.id, key, topics);
   return { topics, cached: false };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Independent Study — Topic Generation                                        */
+/* -------------------------------------------------------------------------- */
+
+const INDEPENDENT_TOPICS_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    topics: {
+      type: 'array',
+      description: 'The main topics for an independent study session.',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          description: { type: 'string', description: 'Two to four beginner-friendly sentences.' },
+          difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
+          learningObjectives: { type: 'array', items: { type: 'string' } },
+          subtopics: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                description: { type: 'string' },
+                sourceRefs: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['title', 'description'],
+            },
+          },
+          sourceRefs: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['title', 'description', 'difficulty', 'learningObjectives', 'subtopics', 'sourceRefs'],
+      },
+      minItems: 3,
+      maxItems: 8,
+    },
+  },
+  required: ['topics'],
+};
+
+export interface IndependentGeneratedTopic {
+  title: string;
+  description: string;
+  difficulty: StudyDifficulty;
+  learningObjectives: string[];
+  subtopics: Array<{ title: string; description: string; sourceRefs: string[] }>;
+  sourceRefs: string[];
+}
+
+/**
+ * Generate a topic map for an independent study session (no material).
+ * Runs outside any database transaction; persistence is handled by `ai-study-hub.ts`.
+ */
+export async function generateTopicsForIndependent(
+  actor: Actor,
+  course: { id: string; courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  topicTitle: string,
+  difficulty: StudyDifficulty,
+): Promise<GeneratedTopic[]> {
+  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+
+  const systemInstruction = [
+    "You are ClassVault's AI Learning System helping a university student study independently.",
+    'The student has not uploaded lecture material; you are generating a study guide from your training knowledge.',
+    'Ground the content in standard university-level curriculum for the given course and topic.',
+    'Return only valid JSON that matches the requested schema. Do not wrap it in markdown fences.',
+    '',
+    'Course context:',
+    `Course: ${course.courseName}${course.courseCode ? ` (${course.courseCode})` : ''}`,
+    `Academic year: ${course.academicYear}, Semester ${course.semester}`,
+    `Study topic: ${topicTitle}`,
+    `Target difficulty: ${difficulty}`,
+  ].join('\n');
+
+  const instructions = [
+    `Create a structured topic map for "${topicTitle}" at ${difficulty} difficulty.`,
+    'Return between 3 and 6 main subtopics in logical teaching order.',
+    'For each subtopic include: a clear title, a 2-4 sentence beginner-friendly description, a difficulty, 2-4 learning objectives, 2-4 sub-subtopics with short descriptions, and generic source references (e.g. "Textbook", "Standard curriculum").',
+    'Use only generic academic references. Do not invent specific page or slide numbers from a non-existent lecture.',
+  ].join('\n');
+
+  const result = await runGeminiInteraction(
+    {
+      actor,
+      materialId: undefined,
+      operation: 'independent_topics',
+      systemInstruction,
+      input: [{ type: 'text', text: instructions }],
+      responseSchema: INDEPENDENT_TOPICS_JSON_SCHEMA,
+    },
+    `independent:${actor.id}:${course.id}:${topicTitle}:${difficulty}`,
+  );
+
+  const parsed = parseStructuredOutput(result, (value) => topicsSchema.parse(value));
+  const topics = parsed.topics.slice(0, 6).map((topic) => ({
+    title: text(topic.title, 200),
+    description: text(topic.description, 2_000),
+    difficulty: normaliseDifficulty(topic.difficulty),
+    learningObjectives: stringList(topic.learningObjectives, 8, 300),
+    subtopics: topic.subtopics.slice(0, 8).map((subtopic) => ({
+      title: text(subtopic.title, 200),
+      description: text(subtopic.description, 1_500),
+      sourceRefs: stringList(subtopic.sourceRefs, 6, 80),
+    })),
+    sourceRefs: stringList(topic.sourceRefs, 8, 80),
+  }));
+
+  if (topics.length === 0) {
+    throw serviceUnavailable('The AI Study Assistant could not generate a topic map for this subject.');
+  }
+
+  return topics;
 }
 
 function parseTopicsPayload(value: unknown): GeneratedTopic[] {
@@ -457,13 +702,18 @@ export async function generateExplanation(
   material: Material,
   topic: { title: string; description: string; learningObjectives: string[]; subtopics: unknown },
   kind: StudyExplanationKind,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedExplanation> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const key = cacheKeyFor(material, fingerprint, `explanation:${kind}`, topic);
+  const key = cacheKeyFor(material, fingerprint, `explanation:${kind}`, {
+    topic,
+    section: options.section ?? null,
+    difficulty: options.difficulty ?? null,
+  });
 
   if (!options.refresh) {
     const cached = await readCache(actor, material.id, key, parseExplanationPayload);
@@ -476,6 +726,8 @@ export async function generateExplanation(
     topic.learningObjectives.length > 0
       ? `Learning objectives:\n- ${topic.learningObjectives.join('\n- ')}`
       : null,
+    options.section ? `Focus specifically on ${allowed.join(', ')}.` : null,
+    options.difficulty ? `Target difficulty level: ${options.difficulty}.` : null,
     '',
     EXPLANATION_FOCUS[kind],
     'Also return: key terminology with definitions, one or two real-world examples, 2-4 likely exam points, a one-sentence summary, and the source references you used.',
@@ -598,14 +850,21 @@ export async function generateFlashcards(
     count: number;
     difficulty: StudyDifficulty;
     refresh?: boolean;
+    section?: number | null;
   },
 ): Promise<{ cards: GeneratedFlashcard[]; cached: boolean }> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 4), 30);
-  const { source, fingerprint } = await loadStudySource(material);
+  const { source: fullSource, fingerprint } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
-  const params = { topic: options.topic ?? null, count, difficulty: options.difficulty };
+  const params = {
+    topic: options.topic ?? null,
+    count,
+    difficulty: options.difficulty,
+    section: options.section ?? null,
+  };
   const key = cacheKeyFor(material, fingerprint, 'flashcards', params);
 
   if (!options.refresh) {
@@ -732,6 +991,7 @@ export async function generateQuiz(
     count: number;
     difficulty: StudyDifficulty;
     types: QuizQuestionKind[];
+    section?: number | null;
   },
 ): Promise<GeneratedQuizQuestion[]> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
@@ -743,7 +1003,8 @@ export async function generateQuiz(
   );
   const chosenTypes = types.length > 0 ? types : ['mcq'];
 
-  const { source } = await loadStudySource(material);
+  const { source: fullSource } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
 
   const instructions = [
@@ -871,10 +1132,12 @@ export async function answerStudyQuestion(
   material: Material,
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   question: string,
+  options: { section?: number | null } = {},
 ): Promise<GeneratedChatAnswer> {
   if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
-  const { source } = await loadStudySource(material);
+  const { source: fullSource } = await loadStudySource(material);
+  const source = isolateStudySourceSection(fullSource, options.section);
   const allowed = allowedSourceRefs(source);
   const recent = history.slice(-8);
 
@@ -920,6 +1183,307 @@ export async function answerStudyQuestion(
     extraContext: extraContext || null,
     sourceRefs: sanitiseSourceRefs(parsed.sourceRefs, allowed),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Independent Study — Chat                                                    */
+/* -------------------------------------------------------------------------- */
+
+export async function answerIndependentStudyQuestion(
+  actor: Actor,
+  course: { courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  topic: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  question: string,
+): Promise<GeneratedChatAnswer> {
+  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+
+  const systemInstruction = [
+    "You are ClassVault's AI Learning System helping a university student study independently.",
+    'The student has not uploaded lecture material; you are answering from your training knowledge.',
+    'Ground the content in standard university-level curriculum for the given course and topic.',
+    'Put the direct answer in lectureAnswer. If you\'re uncertain, say so.',
+    'Put optional broader knowledge in extraContext and begin it with "Outside the standard curriculum:". Leave it empty when it adds nothing.',
+    'Use generic academic references like "Textbook", "Lecture notes", "Standard curriculum". Do not invent specific page or slide numbers.',
+    'Return only valid JSON that matches the requested schema.',
+    '',
+    'Course context:',
+    `Course: ${course.courseName}${course.courseCode ? ` (${course.courseCode})` : ''}`,
+    `Academic year: ${course.academicYear}, Semester ${course.semester}`,
+    `Study topic: ${topic}`,
+  ].join('\n');
+
+  const recent = history.slice(-8);
+
+  const instructions = [
+    `Answer the student's question about "${topic}".`,
+    'Provide a clear, accurate explanation suitable for a university student.',
+    'If the topic is not in standard curriculum, acknowledge this in lectureAnswer.',
+    'Add relevant context in extraContext starting with "Outside the standard curriculum:".',
+    '',
+    recent.length > 0
+      ? `Recent conversation:\n${recent
+          .map((turn) => `${turn.role === 'user' ? 'Student' : 'Assistant'}: ${turn.content}`)
+          .join('\n')}`
+      : '',
+    '',
+    `Student question: ${question}`,
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+
+  const result = await runGeminiInteraction(
+    {
+      actor,
+      materialId: undefined,
+      operation: 'independent_chat',
+      systemInstruction,
+      input: [{ type: 'text', text: instructions }],
+      responseSchema: CHAT_JSON_SCHEMA,
+    },
+    undefined,
+  );
+
+  const parsed = parseStructuredOutput(result, (value) => chatSchema.parse(value));
+  const lectureAnswer = text(parsed.lectureAnswer, 8_000);
+  const extraContext = text(parsed.extraContext, 6_000);
+
+  if (!lectureAnswer) {
+    throw serviceUnavailable('The AI Study Assistant did not return an answer. Please try again.');
+  }
+
+  return {
+    lectureAnswer,
+    extraContext: extraContext || null,
+    sourceRefs: stringList(parsed.sourceRefs, 6, 80),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Independent Study — Explanations, Flashcards & Quizzes                      */
+/* -------------------------------------------------------------------------- */
+
+function independentSystemInstruction(
+  course: { courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  studyTopic: string,
+): string {
+  return [
+    "You are ClassVault's AI Learning System helping a university student study independently.",
+    'The student has not uploaded lecture material; ground your content in standard university-level curriculum for this course and topic.',
+    'Use only generic academic references such as "Standard curriculum" or "Textbook". Never invent specific slide or page numbers.',
+    'Return only valid JSON that matches the requested schema. Do not wrap it in markdown fences.',
+    '',
+    'Course context:',
+    `Course: ${course.courseName}${course.courseCode ? ` (${course.courseCode})` : ''}`,
+    `Academic year: ${course.academicYear}, Semester ${course.semester}`,
+    `Study topic: ${studyTopic}`,
+  ].join('\n');
+}
+
+export async function generateIndependentExplanation(
+  actor: Actor,
+  course: { courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  studyTopic: string,
+  subtopic: { title: string; description: string; learningObjectives: string[] },
+  kind: StudyExplanationKind,
+): Promise<Omit<GeneratedExplanation, 'cached'>> {
+  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+
+  const instructions = [
+    `Subtopic: ${subtopic.title}`,
+    subtopic.description ? `Description: ${subtopic.description}` : null,
+    subtopic.learningObjectives.length > 0
+      ? `Learning objectives:\n- ${subtopic.learningObjectives.join('\n- ')}`
+      : null,
+    '',
+    EXPLANATION_FOCUS[kind],
+    'Also return: key terminology with definitions, one or two real-world examples, 2-4 likely exam points, a one-sentence summary, and generic academic source references.',
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+
+  const result = await runGeminiInteraction(
+    {
+      actor,
+      materialId: undefined,
+      operation: `independent_explanation:${kind}`,
+      systemInstruction: independentSystemInstruction(course, studyTopic),
+      input: [{ type: 'text', text: instructions }],
+      responseSchema: EXPLANATION_JSON_SCHEMA,
+    },
+    undefined,
+  );
+
+  const parsed = parseStructuredOutput(result, (value) => explanationSchema.parse(value));
+  return {
+    content: text(parsed.content, 12_000),
+    terminology: parsed.terminology.slice(0, 15).map((item) => ({
+      term: text(item.term, 200),
+      definition: text(item.definition, 1_000),
+    })),
+    realWorldExamples: parsed.realWorldExamples.slice(0, 5).map((item) => ({
+      title: text(item.title, 200),
+      explanation: text(item.explanation, 2_000),
+      sourceRef: text(item.sourceRef, 80) || null,
+    })),
+    examPoints: stringList(parsed.examPoints, 8, 500),
+    summary: text(parsed.summary, 1_000) || null,
+    sourceRefs: stringList(parsed.sourceRefs, 8, 80),
+  };
+}
+
+export async function generateIndependentFlashcards(
+  actor: Actor,
+  course: { courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  studyTopic: string,
+  options: {
+    subtopic?: { title: string; description: string } | null;
+    count: number;
+    difficulty: StudyDifficulty;
+  },
+): Promise<GeneratedFlashcard[]> {
+  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+
+  const count = Math.min(Math.max(Math.round(options.count), 4), 30);
+  const instructions = [
+    options.subtopic
+      ? `Focus on this subtopic of "${studyTopic}": ${options.subtopic.title}. ${options.subtopic.description}`
+      : `Cover the core concepts of "${studyTopic}".`,
+    `Create exactly ${count} flashcards at ${options.difficulty} difficulty.`,
+    'Each card must have a short front (a question or term) and a concise back (the answer or definition). Add a short example when helpful.',
+    'Do not create two cards that test the same fact.',
+  ].join('\n');
+
+  const result = await runGeminiInteraction(
+    {
+      actor,
+      materialId: undefined,
+      operation: 'independent_flashcards',
+      systemInstruction: independentSystemInstruction(course, studyTopic),
+      input: [{ type: 'text', text: instructions }],
+      responseSchema: FLASHCARDS_JSON_SCHEMA,
+    },
+    undefined,
+  );
+
+  const parsed = parseStructuredOutput(result, (value) => flashcardsSchema.parse(value));
+  const cards = parsed.cards.slice(0, count).map((card) => ({
+    front: text(card.front, 500),
+    back: text(card.back, 2_000),
+    example: text(card.example, 1_000) || null,
+    sourceRef: text(card.sourceRef, 80) || null,
+  }));
+
+  if (cards.length === 0) {
+    throw serviceUnavailable('The AI Study Assistant could not create flashcards for this topic.');
+  }
+
+  return cards;
+}
+
+export async function generateIndependentQuiz(
+  actor: Actor,
+  course: { courseName: string; courseCode: string | null; academicYear: string; semester: number },
+  studyTopic: string,
+  options: {
+    subtopic?: { title: string; description: string } | null;
+    count: number;
+    difficulty: StudyDifficulty;
+    types: QuizQuestionKind[];
+  },
+): Promise<GeneratedQuizQuestion[]> {
+  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+
+  const count = Math.min(Math.max(Math.round(options.count), 3), 20);
+  const types = [...new Set(options.types)].filter(
+    (type): type is QuizQuestionKind =>
+      type === 'mcq' || type === 'true_false' || type === 'short_answer',
+  );
+  const chosenTypes = types.length > 0 ? types : ['mcq'];
+
+  const instructions = [
+    options.subtopic
+      ? `Focus on this subtopic of "${studyTopic}": ${options.subtopic.title}. ${options.subtopic.description}`
+      : `Cover "${studyTopic}" broadly.`,
+    `Create exactly ${count} questions at ${options.difficulty} difficulty.`,
+    `Use only these question types: ${chosenTypes.join(', ')}.`,
+    'For mcq: exactly four distinct options and a zero-based correctOptionIndex.',
+    'For true_false: options must be ["True","False"] and correctOptionIndex must be 0 or 1.',
+    'For short_answer: options must be [], and acceptedAnswers must contain 1-4 acceptable answers.',
+    'Every question needs a concise explanation.',
+  ].join('\n');
+
+  const result = await runGeminiInteraction(
+    {
+      actor,
+      materialId: undefined,
+      operation: 'independent_quiz',
+      systemInstruction: independentSystemInstruction(course, studyTopic),
+      input: [{ type: 'text', text: instructions }],
+      responseSchema: QUIZ_JSON_SCHEMA,
+    },
+    undefined,
+  );
+
+  const parsed = parseStructuredOutput(result, (value) => quizSchema.parse(value));
+  const questions: GeneratedQuizQuestion[] = [];
+
+  for (const item of parsed.questions) {
+    if (questions.length >= count) break;
+    const kind = item.kind;
+    if (!chosenTypes.includes(kind)) continue;
+
+    const question = text(item.question, 2_000);
+    if (!question) continue;
+
+    if (kind === 'mcq') {
+      const opts = item.options.map((option) => text(option, 500)).filter(Boolean).slice(0, 4);
+      if (opts.length < 2) continue;
+      const index = Math.min(Math.max(0, item.correctOptionIndex ?? 0), opts.length - 1);
+      questions.push({
+        kind,
+        question,
+        options: opts,
+        correctAnswer: { index },
+        explanation: text(item.explanation, 2_000),
+        sourceRef: text(item.sourceRef, 80) || null,
+      });
+      continue;
+    }
+
+    if (kind === 'true_false') {
+      const index = item.correctOptionIndex === 1 ? 1 : 0;
+      questions.push({
+        kind,
+        question,
+        options: ['True', 'False'],
+        correctAnswer: { index },
+        explanation: text(item.explanation, 2_000),
+        sourceRef: text(item.sourceRef, 80) || null,
+      });
+      continue;
+    }
+
+    const accepted = item.acceptedAnswers
+      .map((answer) => text(answer, 500))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (accepted.length === 0) continue;
+    questions.push({
+      kind: 'short_answer',
+      question,
+      options: [],
+      correctAnswer: { accepted },
+      explanation: text(item.explanation, 2_000),
+      sourceRef: text(item.sourceRef, 80) || null,
+    });
+  }
+
+  if (questions.length === 0) {
+    throw serviceUnavailable('The AI Study Assistant could not create a quiz for this topic.');
+  }
+
+  return questions;
 }
 
 /* -------------------------------------------------------------------------- */

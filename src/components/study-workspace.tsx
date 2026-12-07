@@ -145,6 +145,26 @@ export function StudyWorkspace({
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [explanations, setExplanations] = useState<Record<string, StudyExplanation>>({});
   const [denied, setDenied] = useState(aiEnabled ? false : true);
+  const [focusedSection, setFocusedSection] = useState<number | null>(null);
+  const [initialDifficulty, setInitialDifficulty] = useState<StudyDifficulty>('medium');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get('tab');
+    if (t === 'simplify' || t === 'topics' || t === 'flashcards' || t === 'chat' || t === 'quiz' || t === 'progress') {
+      setTab(t);
+    }
+    const sec = params.get('section');
+    if (sec) {
+      const parsed = Number.parseInt(sec, 10);
+      if (Number.isInteger(parsed) && parsed > 0) setFocusedSection(parsed);
+    }
+    const diff = params.get('difficulty');
+    if (diff === 'easy' || diff === 'medium' || diff === 'hard') {
+      setInitialDifficulty(diff);
+    }
+  }, []);
 
   const base = `/api/materials/${materialId}/study`;
 
@@ -246,6 +266,21 @@ export function StudyWorkspace({
 
       {!denied ? (
         <>
+          {focusedSection !== null ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent-soft/30 px-3 py-2 text-xs text-navy">
+              <span>
+                Focusing on <strong>Page / Slide {focusedSection}</strong> as primary AI context.
+              </span>
+              <button
+                type="button"
+                className="cv-btn cv-btn-secondary px-2 py-1 text-[11px]"
+                onClick={() => setFocusedSection(null)}
+              >
+                Use full document
+              </button>
+            </div>
+          ) : null}
+
           <div
             className="mt-4 flex gap-1.5 overflow-x-auto pb-1"
             role="tablist"
@@ -288,6 +323,8 @@ export function StudyWorkspace({
                 setError={setError}
                 refresh={refresh}
                 onStudyTopic={() => setTab('topics')}
+                focusedSection={focusedSection}
+                difficulty={initialDifficulty}
               />
             ) : null}
 
@@ -303,6 +340,8 @@ export function StudyWorkspace({
                 refresh={refresh}
                 setError={setError}
                 base={base}
+                focusedSection={focusedSection}
+                difficulty={initialDifficulty}
               />
             ) : null}
 
@@ -312,10 +351,12 @@ export function StudyWorkspace({
                 workspace={workspace}
                 refresh={refresh}
                 setError={setError}
+                focusedSection={focusedSection}
+                initialDifficulty={initialDifficulty}
               />
             ) : null}
 
-            {tab === 'chat' ? <ChatPanel base={base} setError={setError} /> : null}
+            {tab === 'chat' ? <ChatPanel base={base} setError={setError} focusedSection={focusedSection} /> : null}
 
             {tab === 'quiz' ? (
               <QuizPanel
@@ -323,6 +364,8 @@ export function StudyWorkspace({
                 workspace={workspace}
                 refresh={refresh}
                 setError={setError}
+                focusedSection={focusedSection}
+                initialDifficulty={initialDifficulty}
               />
             ) : null}
 
@@ -349,6 +392,8 @@ function SimplifyPanel({
   setError,
   refresh,
   onStudyTopic,
+  focusedSection,
+  difficulty,
 }: {
   base: string;
   workspace: StudyWorkspace | null;
@@ -360,6 +405,8 @@ function SimplifyPanel({
   setError: (message: string | null) => void;
   refresh: () => Promise<void>;
   onStudyTopic: () => void;
+  focusedSection: number | null;
+  difficulty: StudyDifficulty;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [activeKind, setActiveKind] = useState<StudyExplanationKind>('overview');
@@ -375,7 +422,7 @@ function SimplifyPanel({
       setError(null);
       const result = await apiPost<{ explanation: StudyExplanation }>(
         `${base}/topics/${topicId}/explanations`,
-        { kind, refresh: force },
+        { kind, refresh: force, section: focusedSection, difficulty },
       );
       setBusy(null);
       if (!result.ok || !result.data) {
@@ -384,7 +431,7 @@ function SimplifyPanel({
       }
       setExplanations((current) => ({ ...current, [cacheKey]: result.data!.explanation }));
     },
-    [base, explanations, setError, setExplanations],
+    [base, difficulty, explanations, focusedSection, setError, setExplanations],
   );
 
   useEffect(() => {
@@ -394,7 +441,11 @@ function SimplifyPanel({
   async function generateTopics(force: boolean) {
     setBusy('topics');
     setError(null);
-    const result = await apiPost<{ topics: StudyTopic[] }>(`${base}/topics`, { refresh: force });
+    const result = await apiPost<{ topics: StudyTopic[] }>(`${base}/topics`, {
+      refresh: force,
+      section: focusedSection,
+      difficulty,
+    });
     setBusy(null);
     if (!result.ok) {
       setError(result.error ?? 'Could not analyse this lecture.');
@@ -708,6 +759,8 @@ function TopicExplorerPanel({
   refresh,
   setError,
   base,
+  focusedSection,
+  difficulty,
 }: {
   workspace: StudyWorkspace | null;
   selectedTopicId: string | null;
@@ -716,13 +769,19 @@ function TopicExplorerPanel({
   refresh: () => Promise<void>;
   setError: (message: string | null) => void;
   base: string;
+  focusedSection: number | null;
+  difficulty: StudyDifficulty;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
 
   async function generate() {
     setBusy('generate');
     setError(null);
-    const result = await apiPost(`${base}/topics`, { refresh: false });
+    const result = await apiPost(`${base}/topics`, {
+      refresh: false,
+      section: focusedSection,
+      difficulty,
+    });
     setBusy(null);
     if (!result.ok) {
       setError(result.error ?? 'Could not build the topic map.');
@@ -851,18 +910,22 @@ function FlashcardsPanel({
   workspace,
   refresh,
   setError,
+  focusedSection,
+  initialDifficulty,
 }: {
   base: string;
   workspace: StudyWorkspace | null;
   refresh: () => Promise<void>;
   setError: (message: string | null) => void;
+  focusedSection: number | null;
+  initialDifficulty: StudyDifficulty;
 }) {
   const [config, setConfig] = useState<{
     topicId: string;
     count: number;
     difficulty: StudyDifficulty;
     name: string;
-  }>({ topicId: '', count: 10, difficulty: 'medium', name: '' });
+  }>({ topicId: '', count: 10, difficulty: initialDifficulty, name: '' });
   const [preview, setPreview] = useState<PreviewCard[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [activeDeck, setActiveDeck] = useState<FlashcardDeck | null>(null);
@@ -878,6 +941,7 @@ function FlashcardsPanel({
       difficulty: config.difficulty,
       topicId: config.topicId || null,
       count: config.count,
+      section: focusedSection,
     });
     setBusy(null);
     if (!result.ok || !result.data) {
@@ -1468,9 +1532,11 @@ function FlashcardsPanel({
 function ChatPanel({
   base,
   setError,
+  focusedSection,
 }: {
   base: string;
   setError: (message: string | null) => void;
+  focusedSection: number | null;
 }) {
   const [messages, setMessages] = useState<StudyChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1513,7 +1579,7 @@ function ChatPanel({
 
     const result = await apiPost<{ messages: StudyChatMessage[]; answer: StudyChatMessage }>(
       `${base}/chat`,
-      { question: trimmed },
+      { question: trimmed, section: focusedSection },
     );
     setBusy(false);
     if (!result.ok || !result.data) {
@@ -1641,18 +1707,22 @@ function QuizPanel({
   workspace,
   refresh,
   setError,
+  focusedSection,
+  initialDifficulty,
 }: {
   base: string;
   workspace: StudyWorkspace | null;
   refresh: () => Promise<void>;
   setError: (message: string | null) => void;
+  focusedSection: number | null;
+  initialDifficulty: StudyDifficulty;
 }) {
   const [config, setConfig] = useState<{
     topicId: string;
     count: number;
     difficulty: StudyDifficulty;
     types: QuizQuestionKind[];
-  }>({ topicId: '', count: 5, difficulty: 'medium', types: ['mcq'] });
+  }>({ topicId: '', count: 5, difficulty: initialDifficulty, types: ['mcq'] });
   const [attempts, setAttempts] = useState<QuizAttemptSummary[]>([]);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, { index?: number; text?: string }>>({});
@@ -1700,6 +1770,7 @@ function QuizPanel({
       count: config.count,
       types: config.types,
       topicId: config.topicId || null,
+      section: focusedSection,
     });
     if (!result.ok || !result.data) {
       setBusy(null);

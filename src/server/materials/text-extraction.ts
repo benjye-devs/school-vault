@@ -8,8 +8,6 @@
  *
  * No macro, external relationship or embedded object is ever executed.
  */
-import ExcelJS from 'exceljs';
-import { PDFParse } from 'pdf-parse';
 import { env } from '@/lib/env';
 import type { Material } from '@/lib/types';
 import { badRequest } from '@/server/errors';
@@ -127,7 +125,12 @@ function mediaSource(bytes: Buffer, extension: string, reason: string): StudySou
 }
 
 async function readPdf(bytes: Buffer): Promise<StudySource> {
-  let parser: PDFParse | null = null;
+  if (!bytes.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+    throw badRequest('This file is not a valid PDF or is corrupted.');
+  }
+
+  const { PDFParse } = await import('pdf-parse');
+  let parser: InstanceType<typeof PDFParse> | null = null;
   try {
     parser = new PDFParse({ data: new Uint8Array(bytes) });
     const result = await parser.getText();
@@ -177,6 +180,7 @@ function readOffice(bytes: Buffer, extension: 'pptx' | 'docx'): StudySource {
 }
 
 async function readSpreadsheet(bytes: Buffer): Promise<StudySource> {
+  const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   // ExcelJS declares its own Buffer interface, which conflicts with the Node
   // Buffer type on recent TypeScript versions. The runtime value is a Buffer.

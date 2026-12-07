@@ -5,6 +5,7 @@ import type { Actor, Course, CourseOverview } from '@/lib/types';
 import { withActor } from '@/server/db/client';
 import { toNumber } from '@/server/db/values';
 import { badRequest, forbidden, notFound } from '@/server/errors';
+import { logServerError } from '@/server/logging';
 import { getStorage } from '@/server/storage';
 
 interface CourseRow {
@@ -366,7 +367,7 @@ export async function deleteCourse(
   for (const objectPath of paths) {
     await storage
       .remove(objectPath)
-      .catch((error) => console.error('[classvault] failed to remove stored object:', error));
+      .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'course_delete' }));
   }
 }
 

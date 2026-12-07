@@ -92,8 +92,10 @@ function number(value: unknown): number {
 
 interface SessionRow extends Timestamped {
   id: string;
-  material_id: string;
+  material_id: string | null;
   course_id: string;
+  topic: string | null;
+  difficulty: string;
   status: string;
   source_fingerprint: string | null;
   topics_generated_at: Date | string | null;
@@ -107,6 +109,8 @@ function mapSession(row: SessionRow): StudySessionSummary {
     id: row.id,
     materialId: row.material_id,
     courseId: row.course_id,
+    topic: row.topic,
+    difficulty: row.difficulty as StudyDifficulty | null,
     sourceFingerprint: row.source_fingerprint,
     topicsGeneratedAt: iso(row.topics_generated_at),
     lastActivityAt: isoRequired(row.last_activity_at),
@@ -320,7 +324,7 @@ async function persistTopicsTx(
 export async function refreshTopicMap(
   actor: Actor,
   materialId: string,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<{ topics: StudyTopic[]; generated: boolean }> {
   const material = await authoriseMaterialRead(actor, materialId);
 
@@ -330,25 +334,19 @@ export async function refreshTopicMap(
     return { session, topics };
   });
 
-  if (existing.topics.length > 0 && !options.refresh) {
+  if (existing.topics.length > 0 && !options.refresh && !options.section) {
     return { topics: existing.topics, generated: false };
   }
 
-  if (existing.topics.length === 0) {
-    // The AI call runs outside a transaction: it can take a minute and the
-    // connection must not be pinned to a network round-trip.
-    const map = await generateTopicMap(actor, material, { refresh: true });
-    await withActor(actor.id, async (tx) => {
-      const session = await ensureSessionTx(tx, actor, material);
-      await persistTopicsTx(tx, actor, material, session, map.topics);
-    });
-  } else {
-    const map = await generateTopicMap(actor, material, { refresh: true });
-    await withActor(actor.id, async (tx) => {
-      const session = await ensureSessionTx(tx, actor, material);
-      await persistTopicsTx(tx, actor, material, session, map.topics);
-    });
-  }
+  const map = await generateTopicMap(actor, material, {
+    refresh: options.refresh ?? Boolean(options.section),
+    section: options.section ?? null,
+    difficulty: options.difficulty,
+  });
+  await withActor(actor.id, async (tx) => {
+    const session = await ensureSessionTx(tx, actor, material);
+    await persistTopicsTx(tx, actor, material, session, map.topics);
+  });
 
   const topics = await withActor(actor.id, async (tx) => {
     const session = await loadSession(tx, actor, materialId);
@@ -387,11 +385,11 @@ export async function saveExplanation(
   materialId: string,
   topicId: string,
   kind: StudyExplanationKind,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<{ explanation: StudyExplanation; cached: boolean }> {
   const material = await authoriseMaterialRead(actor, materialId);
 
-  if (!options.refresh) {
+  if (!options.refresh && !options.section) {
     const stored = await withActor(actor.id, async (tx) => {
       const { topic } = await requireTopic(tx, actor, materialId, topicId);
       const result = await tx.query<ExplanationRow>(
@@ -424,7 +422,11 @@ export async function saveExplanation(
     material,
     topicInput,
     kind,
-    { refresh: true },
+    {
+      refresh: options.refresh ?? true,
+      section: options.section ?? null,
+      difficulty: options.difficulty,
+    },
   );
 
   const explanation = await withActor(actor.id, async (tx) => {
@@ -627,6 +629,7 @@ export interface CreateDeckInput {
   difficulty: StudyDifficulty;
   topicId?: string | null;
   count: number;
+  section?: number | null;
   /** Save a previewed deck verbatim instead of generating new cards. */
   cards?: Array<{ front: string; back: string; example?: string | null; sourceRef?: string | null }>;
 }
@@ -635,7 +638,7 @@ export interface CreateDeckInput {
 export async function previewFlashcards(
   actor: Actor,
   materialId: string,
-  options: { difficulty: StudyDifficulty; topicId?: string | null; count: number },
+  options: { difficulty: StudyDifficulty; topicId?: string | null; count: number; section?: number | null },
 ): Promise<Array<{ front: string; back: string; example: string | null; sourceRef: string | null }>> {
   const material = await authoriseMaterialRead(actor, materialId);
 
@@ -651,6 +654,7 @@ export async function previewFlashcards(
     count: options.count,
     difficulty: options.difficulty,
     refresh: true,
+    section: options.section ?? null,
   });
 
   return generated.cards;
@@ -680,6 +684,7 @@ export async function createDeck(
       count: input.count,
       difficulty: input.difficulty,
       refresh: true,
+      section: input.section ?? null,
     });
     cards = generated.cards.map((card) => ({
       front: card.front,
@@ -1096,6 +1101,7 @@ export interface CreateQuizInput {
   count: number;
   types: QuizQuestionKind[];
   topicId?: string | null;
+  section?: number | null;
 }
 
 export async function createQuizAttempt(
@@ -1117,6 +1123,7 @@ export async function createQuizAttempt(
     count: input.count,
     difficulty: input.difficulty,
     types: input.types,
+    section: input.section ?? null,
   });
 
   const usedTypes = [...new Set(questions.map((question) => question.kind))];
@@ -1412,6 +1419,7 @@ export async function askStudyChat(
   actor: Actor,
   materialId: string,
   question: string,
+  options: { section?: number | null } = {},
 ): Promise<{ messages: StudyChatMessage[]; answer: StudyChatMessage }> {
   const material = await authoriseMaterialRead(actor, materialId);
 
@@ -1429,7 +1437,9 @@ export async function askStudyChat(
       .map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content }));
   });
 
-  const generated = await answerStudyQuestion(actor, material, history, question);
+  const generated = await answerStudyQuestion(actor, material, history, question, {
+    section: options.section ?? null,
+  });
 
   return withActor(actor.id, async (tx) => {
     const session = await ensureSessionTx(tx, actor, material);
@@ -1659,3 +1669,36 @@ export async function getStudyWorkspace(actor: Actor, materialId: string): Promi
     };
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/* Exported internals for independent study hub                               */
+/* -------------------------------------------------------------------------- */
+
+export {
+  mapSession,
+  ensureSessionTx,
+  loadSession,
+  listTopicsTx,
+  listDecksTx,
+  buildProgressTx,
+  mapExplanation,
+  mapDeck,
+  mapCard,
+  mapAttempt,
+  mapChat,
+  publicQuestion,
+  answeredQuestion,
+  syncProgressTx,
+  json,
+  number,
+};
+export type {
+  SessionRow,
+  TopicRow,
+  ExplanationRow,
+  DeckRow,
+  CardRow,
+  AttemptRow,
+  QuestionRow,
+  ChatRow,
+};

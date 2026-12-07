@@ -72,12 +72,16 @@ class PgDb implements Db {
       connectionString,
       max: env.dbPoolMax,
       // Release Supabase pooler slots quickly between bursts of requests.
-      idleTimeoutMillis: 5_000,
+      idleTimeoutMillis: env.isProduction ? 2_500 : 5_000,
       // With transactions queued below, this only bounds a real handshake.
       connectionTimeoutMillis: 10_000,
+      statement_timeout: 30_000,
       ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
         ? undefined
         : { rejectUnauthorized: false },
+    });
+    this.pool.on('error', (error) => {
+      logDatabase('pool_error', safeErrorSummary(error));
     });
   }
 
@@ -165,7 +169,7 @@ class PgDb implements Db {
     };
 
     try {
-      await client.query('BEGIN');
+      await run(() => client.query('BEGIN'));
       const tx: Db = {
         query: async <R = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) => {
           return run(async () => {
@@ -180,7 +184,7 @@ class PgDb implements Db {
         close: async () => {},
       };
       const value = await fn(tx);
-      await client.query('COMMIT');
+      await run(() => client.query('COMMIT'));
       return value;
     } catch (error) {
       logDatabase('transaction_failed', {
@@ -188,7 +192,7 @@ class PgDb implements Db {
         ...safeErrorSummary(error),
       });
       try {
-        await client.query('ROLLBACK');
+        await run(() => client.query('ROLLBACK'));
       } catch {
         /* the connection is already broken; the pool will discard it */
       }
@@ -277,7 +281,10 @@ async function createDb(): Promise<Db> {
 
 export function getDb(): Promise<Db> {
   if (!globalForDb.__classvaultDb) {
-    globalForDb.__classvaultDb = createDb();
+    globalForDb.__classvaultDb = createDb().catch((error) => {
+      globalForDb.__classvaultDb = undefined;
+      throw error;
+    });
   }
   return globalForDb.__classvaultDb;
 }

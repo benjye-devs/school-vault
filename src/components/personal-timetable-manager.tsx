@@ -43,6 +43,10 @@ export function PersonalTimetableManager({ initialEntries, initialUpload, lastUp
       setError('Please choose a timetable file.');
       return;
     }
+    if (file.size > 4 * 1024 * 1024) {
+      setError('Timetable file is too large (maximum 4 MB). Please compress the file or add classes manually.');
+      return;
+    }
     setPhase('uploading');
     setError(null);
     const body = new FormData();
@@ -59,10 +63,26 @@ export function PersonalTimetableManager({ initialEntries, initialUpload, lastUp
       return;
     }
     window.clearTimeout(timeout);
-    const data = await response.json();
+    let data: { ok?: boolean; error?: string; upload?: PersonalTimetableUpload; entries?: ExtractedTimetableEntry[]; warnings?: string[] } = {};
+    try {
+      const text = await response.text();
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = {};
+    }
     if (!response.ok) {
       setPhase('failed');
-      setError(data.error ?? 'Could not process this timetable.');
+      setError(
+        data.error ??
+          (response.status === 413
+            ? 'Timetable file is too large for automatic processing (maximum 4 MB).'
+            : 'Could not process this timetable.'),
+      );
+      return;
+    }
+    if (!data.upload || !Array.isArray(data.entries)) {
+      setPhase('failed');
+      setError('Received an unexpected response while processing this timetable.');
       return;
     }
     setUpload(data.upload);

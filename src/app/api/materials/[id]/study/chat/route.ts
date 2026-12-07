@@ -4,12 +4,15 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { askStudyChat, listChatMessages } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const schema = z.object({
   question: z
     .string()
     .trim()
     .min(1, 'Please write a question.')
     .max(2_000, 'Your question must be 2,000 characters or fewer.'),
+  section: z.number().int().min(1).max(2_000).nullable().optional(),
 });
 
 export async function GET(
@@ -38,7 +41,9 @@ export async function POST(
     if (limited) return limited;
 
     const body = await parseBody(request, schema);
-    const result = await askStudyChat(actor, id, body.question);
+    const result = await askStudyChat(actor, id, body.question, {
+      section: body.section ?? null,
+    });
     return json({ ok: true, ...result });
   } catch (error) {
     return errorResponse(error);

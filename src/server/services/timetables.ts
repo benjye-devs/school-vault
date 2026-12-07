@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Role, Timetable, TimetableStatus } from '@/lib/types';
 import { withActor } from '@/server/db/client';
+import { logServerError } from '@/server/logging';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { buildTimetablePath, getStorage } from '@/server/storage';
@@ -552,5 +553,5 @@ export async function deleteTimetable(actor: Actor, timetableId: string): Promis
 
   await getStorage()
     .remove(timetable.storagePath)
-    .catch((error) => console.error('[classvault] failed to remove stored object:', error));
+    .catch((error) => logServerError(error, { event: 'storage_remove_failed', context: 'timetable_delete' }));
 }

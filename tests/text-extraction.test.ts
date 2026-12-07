@@ -171,4 +171,10 @@ describe('lecture text extraction', () => {
     expect(context).toContain('First point');
     expect(context).toContain('[Slide 10]');
   });
+
+  it('rejects a corrupted or non-PDF file with a .pdf extension', async () => {
+    await expect(
+      extractStudySource(material('corrupted.pdf'), Buffer.from('not-a-pdf-header')),
+    ).rejects.toThrow(/valid PDF/i);
+  });
 });

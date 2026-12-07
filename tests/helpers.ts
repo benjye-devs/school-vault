@@ -41,6 +41,11 @@ export async function createTestDatabase(): Promise<void> {
 export async function clearDatabase(): Promise<void> {
   await withOwner(async (tx) => {
     await tx.exec(`
+      DELETE FROM public.independent_study_topics;
+      DELETE FROM public.telegram_processed_updates;
+      DELETE FROM public.telegram_bot_states;
+      DELETE FROM public.telegram_link_codes;
+      DELETE FROM public.telegram_account_links;
       DELETE FROM public.attendance_records;
       DELETE FROM public.attendance_qr_tokens;
       DELETE FROM public.attendance_sessions;

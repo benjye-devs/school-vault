@@ -4,6 +4,8 @@ import { errorResponse, json, parseBody } from '@/server/http';
 import { enforceAiStudyLimit } from '@/server/study-guard';
 import { createDeck, listDecks } from '@/server/services/study-workspace';
 
+export const maxDuration = 60;
+
 const card = z.object({
   front: z.string().trim().min(1).max(500),
   back: z.string().trim().min(1).max(2_000),
@@ -16,6 +18,7 @@ const schema = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   topicId: z.string().uuid().nullable().optional(),
   count: z.number().int().min(4).max(30).default(10),
+  section: z.number().int().min(1).max(2_000).nullable().optional(),
   /** When present the previewed cards are saved exactly as shown. */
   cards: z.array(card).min(1).max(50).optional(),
 });
@@ -56,6 +59,7 @@ export async function POST(
       difficulty: body.difficulty,
       topicId: body.topicId ?? null,
       count: body.count,
+      section: body.section ?? null,
       cards: body.cards,
     });
     return json({ ok: true, deck }, 201);

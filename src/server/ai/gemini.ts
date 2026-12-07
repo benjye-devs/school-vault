@@ -51,7 +51,10 @@ function client(): GoogleGenAI {
       'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY on the server.',
     );
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { apiVersion: 'v1beta' },
+  });
 }
 
 function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {

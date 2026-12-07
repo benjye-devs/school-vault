@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
 import { requireActor } from '@/server/auth/guards';
 import { extractPersonalTimetable } from '@/server/services/student-timetables';
 import { errorResponse, json } from '@/server/http';
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit';
+
+export const maxDuration = 60;
 
 export async function POST(request: Request): Promise<Response> {
   try {

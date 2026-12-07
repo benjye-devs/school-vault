@@ -7,7 +7,9 @@ import {
   Bell,
   BookOpen,
   Bookmark,
+  Brain,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +26,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserRound,
   Users,
   X,
@@ -59,13 +62,14 @@ function buildGroups(role: Role): NavGroup[] {
         { href: '/courses', label: 'My Courses', icon: GraduationCap, description: 'Courses in your scope' },
         { href: '/materials', label: 'Course Materials', icon: BookOpen, description: 'Browse learning resources' },
         { href: '/assignments', label: 'Assignments', icon: ClipboardList, description: 'Notices and deadlines' },
+        { href: '/ai-study', label: 'AI Study', icon: Sparkles, description: 'Your personal study space' },
       ],
     },
     {
       title: 'Classroom',
       items: [
         { href: '/attendance', label: 'Attendance', icon: CalendarCheck, description: 'Sessions and records' },
-        { href: '/timetable', label: 'My Timetable', icon: CalendarDays, description: 'Your weekly schedule' },
+        { href: '/my-timetable', label: 'My Timetable', icon: CalendarClock, description: 'Your weekly schedule' },
         { href: '/timetable/published', label: 'Published Timetable', icon: CalendarDays, description: 'Official class schedule' },
       ],
     },
@@ -127,7 +131,7 @@ function buildGroups(role: Role): NavGroup[] {
 }
 
 function isActive(pathname: string, href: string) {
-  if (href === '/admin') return pathname === '/admin';
+  if (href === '/admin' || href === '/timetable') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
