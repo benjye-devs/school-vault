@@ -16,7 +16,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir } from 'node:fs/promises';
 import { env } from '@/lib/env';
-import { logDatabase, requestCorrelationId, safeErrorSummary } from '@/server/logging';
+import { logDatabase } from '@/server/logging';
+import { getDatabaseModeDiagnostics } from '@/lib/env';
 
 export interface QueryResult<T> {
   rows: T[];
@@ -72,6 +73,14 @@ class PgDb implements Db {
     this.pool = new Pool({
       connectionString,
       max: env.dbPoolMax,
+    });
+    // Safe diagnostics — never logs DATABASE_URL, hostname, username, password, or query string.
+    const mode = getDatabaseModeDiagnostics();
+    logDatabase('database_config', {
+      transactionMode: mode.transactionMode,
+      poolPort: mode.poolPort,
+      pgbouncer: mode.pgbouncer,
+    });
       // Release Supabase pooler slots quickly between bursts of requests.
       // On Session Mode (max=1), keep idle timeout shorter than the 1.85s
       // connect retry window so waiting serverless instances can claim freed

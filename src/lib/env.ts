@@ -45,6 +45,30 @@ function detectTransactionPooler(url: string | undefined): boolean {
   }
 }
 
+/**
+ * Returns only safe, non-sensitive diagnostics about the database connection mode.
+ * Never logs or exposes the DATABASE_URL, hostname, username, password, or query strings.
+ */
+export function getDatabaseModeDiagnostics(): {
+  transactionMode: boolean;
+  poolPort: number | undefined;
+  pgbouncer: boolean | undefined;
+} {
+  const url = databaseUrl;
+  if (!url) return { transactionMode: false, poolPort: undefined, pgbouncer: undefined };
+  try {
+    const parsed = new URL(url);
+    const hasPgbouncerParam = parsed.searchParams.has('pgbouncer');
+    return {
+      transactionMode: parsed.port === '6543' || hasPgbouncerParam,
+      poolPort: parsed.port ? Number(parsed.port) : undefined,
+      pgbouncer: hasPgbouncerParam ? parsed.searchParams.get('pgbouncer') === 'true' : undefined,
+    };
+  } catch {
+    return { transactionMode: false, poolPort: undefined, pgbouncer: undefined };
+  }
+}
+
 const isTransactionPooler = detectTransactionPooler(databaseUrl);
 
 export const env = {

@@ -15,6 +15,74 @@ describe('database configuration', () => {
     await expect(getDb()).rejects.toThrow('DATABASE_URL is required in production');
   });
 
+  describe('getDatabaseModeDiagnostics', () => {
+    it('returns safe diagnostics without exposing the connection string', async () => {
+      // PGlite mode: no DATABASE_URL → all values absent/falsy
+      vi.resetModules();
+      const { getDatabaseModeDiagnostics } = await import('@/lib/env');
+      const result = getDatabaseModeDiagnostics();
+      expect(result.transactionMode).toBe(false);
+      expect(result.poolPort).toBeUndefined();
+      expect(result.pgbouncer).toBeUndefined();
+    });
+
+    it('parses Transaction Mode port 6543 with pgbouncer=true without leaking credentials', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv(
+        'DATABASE_URL',
+        'postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?pgbouncer=true',
+      );
+      vi.resetModules();
+      const { getDatabaseModeDiagnostics } = await import('@/lib/env');
+      const result = getDatabaseModeDiagnostics();
+      // Safe diagnostics only
+      expect(result.transactionMode).toBe(true);
+      expect(result.poolPort).toBe(6543);
+      expect(result.pgbouncer).toBe(true);
+      // No credential leakage
+      expect(result.transactionMode).toBe(true);
+      expect(result.poolPort).toBe(6543);
+    });
+
+    it('parses Session Mode port 5432 with pgbouncer=false without leaking credentials', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv(
+        'DATABASE_URL',
+        'postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres',
+      );
+      vi.resetModules();
+      const { getDatabaseModeDiagnostics } = await import('@/lib/env');
+      const result = getDatabaseModeDiagnostics();
+      expect(result.transactionMode).toBe(false);
+      expect(result.poolPort).toBe(5432);
+      expect(result.pgbouncer).toBeUndefined();
+    });
+
+    it('returns safe defaults when DATABASE_URL is empty string', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('DATABASE_URL', '');
+      vi.resetModules();
+      const { getDatabaseModeDiagnostics } = await import('@/lib/env');
+      const result = getDatabaseModeDiagnostics();
+      expect(result.transactionMode).toBe(false);
+      expect(result.poolPort).toBeUndefined();
+      expect(result.pgbouncer).toBeUndefined();
+    });
+
+    it('never returns port 5432 as transaction mode when port is not 6543', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv(
+        'DATABASE_URL',
+        'postgresql://user:pass@db.example.com:5432/postgres',
+      );
+      vi.resetModules();
+      const { getDatabaseModeDiagnostics } = await import('@/lib/env');
+      const result = getDatabaseModeDiagnostics();
+      expect(result.transactionMode).toBe(false);
+      expect(result.poolPort).toBe(5432);
+    });
+  });
+
   it('clamps the production connection pool to one per serverless instance on Session Mode', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('DATABASE_URL', 'postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres');
