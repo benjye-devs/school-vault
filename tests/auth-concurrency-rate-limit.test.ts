@@ -179,6 +179,41 @@ describe('concurrent login & rate-limit resilience', () => {
     expect(seenA.roleA).toBe('classvault_app');
     expect(userB).toBe(studentB.id);
 
+    // Nested mismatched actor or allowAuth inside withActorSession must fail fast
+    // instead of deadlocking or sharing studentA's RLS context.
+    await expect(
+      withActorSession(studentA.id, async () =>
+        withActor(studentB.id, async (tx) => {
+          const r = await tx.query<{ uid: string }>("SELECT current_setting('app.user_id', true) AS uid");
+          return r.rows[0].uid;
+        }),
+      ),
+    ).rejects.toThrow('Cannot open a nested transaction for a different actor or allowAuth inside withActorSession.');
+
+    await expect(
+      withActorSession(studentA.id, async () =>
+        withActor(null, async (tx) => tx.query('SELECT 1'), { allowAuth: true }),
+      ),
+    ).rejects.toThrow('Cannot open a nested transaction for a different actor or allowAuth inside withActorSession.');
+
+    // Concurrent withActorSession scopes for different users must remain isolated.
+    const [concurrentA, concurrentB] = await Promise.all([
+      withActorSession(studentA.id, () =>
+        withActor(studentA.id, async (tx) => {
+          const r = await tx.query<{ uid: string }>("SELECT current_setting('app.user_id', true) AS uid");
+          return r.rows[0].uid;
+        }),
+      ),
+      withActorSession(studentB.id, () =>
+        withActor(studentB.id, async (tx) => {
+          const r = await tx.query<{ uid: string }>("SELECT current_setting('app.user_id', true) AS uid");
+          return r.rows[0].uid;
+        }),
+      ),
+    ]);
+    expect(concurrentA).toBe(studentA.id);
+    expect(concurrentB).toBe(studentB.id);
+
     // Verify rollback on error inside withActorSession leaves no partial state.
     await expect(
       withActorSession(studentA.id, async () => {

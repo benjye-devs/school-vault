@@ -375,7 +375,12 @@ export async function withActor<T>(
   options: { allowAuth?: boolean } = {},
 ): Promise<T> {
   const scoped = actorScopeStorage.getStore();
-  if (scoped && actorId && scoped.actorId === actorId && !options.allowAuth) {
+  if (scoped) {
+    if (actorId !== scoped.actorId || options.allowAuth) {
+      throw new Error(
+        'Cannot open a nested transaction for a different actor or allowAuth inside withActorSession.',
+      );
+    }
     return fn(scoped.tx);
   }
 
