@@ -32,6 +32,9 @@ export function errorResponse(error: unknown, correlationId?: string): NextRespo
       logServerError(error, { correlationId, event: 'request_failed' });
     }
     response = fail(error.message, error.status, error.code);
+    if (error.status === 429 && error.retryAfterSeconds) {
+      response.headers.set('Retry-After', String(error.retryAfterSeconds));
+    }
   } else if (error instanceof ZodError) {
     const first = error.issues[0];
     response = fail(first?.message ?? 'Invalid request.', 400, 'validation_error');

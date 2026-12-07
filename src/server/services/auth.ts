@@ -9,8 +9,13 @@
 import type { Actor } from '@/lib/types';
 import { withActor, withOwner } from '@/server/db/client';
 import { toBoolean, toIsoOrNull } from '@/server/db/values';
-import { badRequest, isAppError, unauthorized } from '@/server/errors';
+import { badRequest, isAppError, tooManyRequests, unauthorized } from '@/server/errors';
 import { hashPassword, normaliseIndexNumber, validatePasswordStrength, verifyPassword } from '@/server/auth/password';
+import {
+  checkRateLimitsReadOnly,
+  rateLimitMany,
+  type RateLimitCheck,
+} from '@/server/rate-limit';
 import {
   createSession,
   destroyAllSessions,
@@ -169,6 +174,7 @@ export interface LoginInput {
   password: string;
   ip?: string | null;
   userAgent?: string | null;
+  rateLimitChecks?: RateLimitCheck[];
 }
 
 export interface LoginResult {
@@ -184,27 +190,57 @@ export async function login(input: LoginInput): Promise<LoginResult> {
   logAuth('login_started', { correlationId, indexNumber: maskedIndex });
 
   try {
-    const rows = await withActor(
+    // Combine read-only rate-limit check and profile lookup into one
+    // transaction so legitimate logins avoid extra DB round-trips and never
+    // acquire row locks on `rate_limits`.
+    const { rows, rateOutcomes } = await withActor(
       null,
       async (tx) => {
+        const outcomes = input.rateLimitChecks?.length
+          ? await checkRateLimitsReadOnly(input.rateLimitChecks, tx)
+          : [];
+        if (outcomes.some((o) => !o.allowed)) {
+          return { rows: [] as LoginRecordRow[], rateOutcomes: outcomes };
+        }
         const result = await tx.query<LoginRecordRow>(
           `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
                   registration_status, rejection_reason, must_change_password
              FROM public.fetch_login_record($1)`,
           [indexNumber],
         );
-        return result.rows;
+        return { rows: result.rows, rateOutcomes: outcomes };
       },
       { allowAuth: true },
     );
 
+    const blockedIndex = rateOutcomes.findIndex((o) => !o.allowed);
+    if (blockedIndex !== -1) {
+      const retryAfter = rateOutcomes[blockedIndex]?.retryAfterSeconds ?? 60;
+      const scope = input.rateLimitChecks?.[blockedIndex]?.key.startsWith('login:ip:')
+        ? 'address'
+        : 'account';
+      logAuth('login_rate_limited', {
+        correlationId,
+        indexNumber: maskedIndex,
+        scope,
+      });
+      throw tooManyRequests(
+        'Too many sign-in attempts. Please wait a few minutes and try again.',
+        retryAfter,
+      );
+    }
+
     const record = rows[0];
     // Always run a hash comparison so that a missing account and a wrong
-    // password take a comparable amount of time.
+    // password take a comparable amount of time. Argon2id runs strictly outside
+    // any database transaction.
     const storedHash = record?.password_hash ?? '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHR2YWx1ZQ$0000000000000000000000000000000000000000000';
     const passwordOk = await verifyPassword(storedHash, input.password ?? '');
 
     if (!record || !passwordOk) {
+      if (input.rateLimitChecks?.length) {
+        await rateLimitMany(input.rateLimitChecks);
+      }
       logAuth('login_failed', {
         correlationId,
         indexNumber: maskedIndex,

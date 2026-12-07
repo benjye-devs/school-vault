@@ -134,7 +134,6 @@ export function LoginForm() {
     }
 
     router.push(result.data?.user?.registrationStatus === 'approved' ? '/dashboard' : '/pending');
-    router.refresh();
   }
 
   return (

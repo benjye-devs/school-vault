@@ -1,7 +1,7 @@
 import { z, ZodError } from 'zod';
 import { login } from '@/server/services/auth';
 import { clientIp, errorResponse, json, parseBody, userAgent } from '@/server/http';
-import { RATE_LIMITS, rateLimitMany } from '@/server/rate-limit';
+import { RATE_LIMITS, type RateLimitCheck } from '@/server/rate-limit';
 import { SESSION_COOKIE_OPTIONS } from '@/server/auth/session';
 import { isAppError, serviceUnavailable } from '@/server/errors';
 import {
@@ -12,6 +12,8 @@ import {
   safeErrorSummary,
 } from '@/server/logging';
 import { env } from '@/lib/env';
+
+export const maxDuration = 30;
 
 const schema = z.object({
   indexNumber: z.string().min(1, 'Enter your index number.'),
@@ -26,44 +28,32 @@ export async function POST(request: Request): Promise<Response> {
     const body = await parseBody(request, schema);
     const maskedIndex = maskIndexNumber(body.indexNumber);
 
-    // Limit per account and per address, so one attacker cannot lock a whole
-    // campus out and a single account cannot be brute-forced from many hosts.
-    // Both counters are checked in one transaction: on Supabase's small
-    // session pool, two separate transactions doubled the chance of hitting
-    // EMAXCONNSESSION before the password was even verified.
-    const [perAccount, perAddress] = await rateLimitMany([
+    // Rate-limit failed logins per account and (when a trusted client IP is
+    // available) per IP. Missing/untrusted proxy headers do not collapse all
+    // users into a shared `unknown` IP bucket.
+    const rateLimitChecks: RateLimitCheck[] = [
       {
         key: `login:account:${body.indexNumber.trim().toUpperCase()}`,
         limit: RATE_LIMITS.login.limit,
         windowSeconds: RATE_LIMITS.login.windowSeconds,
       },
-      {
-        key: `login:ip:${ip ?? 'unknown'}`,
-        limit: RATE_LIMITS.loginIp.limit,
-        windowSeconds: RATE_LIMITS.loginIp.windowSeconds,
-      },
-    ]);
-
-    if (!perAccount.allowed || !perAddress.allowed) {
-      logAuth('login_rate_limited', {
-        correlationId,
-        indexNumber: maskedIndex,
-        scope: !perAccount.allowed ? 'account' : 'address',
-      });
-      return attachCorrelationId(
-        json(
-          { ok: false, error: 'Too many sign-in attempts. Please wait a few minutes and try again.' },
-          { status: 429 },
-        ),
-        correlationId,
-      );
-    }
+      ...(ip
+        ? [
+            {
+              key: `login:ip:${ip}`,
+              limit: RATE_LIMITS.loginIp.limit,
+              windowSeconds: RATE_LIMITS.loginIp.windowSeconds,
+            },
+          ]
+        : []),
+    ];
 
     const result = await login({
       indexNumber: body.indexNumber,
       password: body.password,
       ip,
       userAgent: userAgent(request),
+      rateLimitChecks,
     });
 
     const response = json({

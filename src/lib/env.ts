@@ -35,6 +35,18 @@ const databaseUrl = str('DATABASE_URL');
 const supabaseUrl = str('SUPABASE_URL');
 const supabaseServiceKey = str('SUPABASE_SERVICE_ROLE_KEY');
 
+function detectTransactionPooler(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.port === '6543' || parsed.searchParams.get('pgbouncer') === 'true';
+  } catch {
+    return false;
+  }
+}
+
+const isTransactionPooler = detectTransactionPooler(databaseUrl);
+
 export const env = {
   nodeEnv,
   isProduction,
@@ -47,6 +59,9 @@ export const env = {
   get usePglite(): boolean {
     return databaseUrl === undefined;
   },
+  get isTransactionPooler(): boolean {
+    return isTransactionPooler;
+  },
   get pgliteDataDir(): string {
     return str('PGLITE_DATA_DIR') ?? '.data/pgdata';
   },
@@ -55,19 +70,19 @@ export const env = {
     return bool('PGLITE_MEMORY', false);
   },
   /**
-   * Keep one connection per serverless instance.
+   * Connections per serverless instance.
    *
-   * Supabase's session pooler caps concurrent clients (15 on the current
-   * plan). A per-instance pool of 3 lets five warm Vercel instances consume
-   * the entire allowance, which surfaces as `(EMAXCONNSESSION) max clients
-   * reached in session mode` and was causing login/dashboard failures.
-   *
-   * Production is clamped to one connection even if an old deployment set a
-   * larger value. Local development and tests may override it freely.
+   * On Supabase Session Mode (port 5432, 15-client cap), production is clamped
+   * to 1 connection per instance so warm instances cannot exhaust the pool.
+   * On Supabase Transaction Mode (port 6543 / ?pgbouncer=true), production
+   * defaults to 3 connections (clamped to 1..4) so concurrent dashboard and
+   * login transactions do not serialize behind a single socket.
    */
   get dbPoolMax(): number {
-    const configured = num('DB_POOL_MAX', 1);
-    return isProduction ? Math.min(configured, 1) : configured;
+    const fallback = isProduction && isTransactionPooler ? 3 : 1;
+    const configured = Math.max(1, num('DB_POOL_MAX', fallback));
+    if (!isProduction) return configured;
+    return isTransactionPooler ? Math.min(configured, 4) : Math.min(configured, 1);
   },
 
   get supabaseUrl(): string | undefined {

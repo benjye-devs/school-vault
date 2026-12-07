@@ -5,7 +5,7 @@
  * across serverless instances. The `upsert` is atomic, so concurrent requests
  * cannot race past the limit.
  */
-import { withActor } from '@/server/db/client';
+import { type Db, withActor } from '@/server/db/client';
 
 export interface RateLimitOutcome {
   allowed: boolean;
@@ -20,20 +20,100 @@ export interface RateLimitCheck {
   windowSeconds: number;
 }
 
+interface RateLimitRow {
+  key: string;
+  hits: number;
+  window_started_at: string | Date;
+  blocked_until: string | Date | null;
+}
+
 /**
- * Check several counters in one transaction.
+ * Read-only check of rate-limit counters without mutating or locking rows.
  *
- * Login previously opened two separate transactions just for its account and
- * address counters. On a small Supabase session pool that doubled the chance
- * of `EMAXCONNSESSION` before the password was even checked.
+ * Used before authentication so legitimate logins never contend on a shared
+ * campus IP row or consume the failed-login threshold.
  */
-export async function rateLimitMany(checks: RateLimitCheck[]): Promise<RateLimitOutcome[]> {
+export async function checkRateLimitsReadOnly(
+  checks: RateLimitCheck[],
+  tx?: Db,
+): Promise<RateLimitOutcome[]> {
   if (checks.length === 0) return [];
 
-  const rows = await withActor(null, async (tx) => {
-    const results: Array<{ hits: number; blocked_until: string | null }> = [];
+  const run = async (db: Db) => {
+    const keys = checks.map((c) => c.key);
+    const result = await db.query<RateLimitRow>(
+      `SELECT key, hits, window_started_at, blocked_until
+         FROM rate_limits
+        WHERE key = ANY($1::text[])`,
+      [keys],
+    );
+    return result.rows;
+  };
+
+  const rows = tx ? await run(tx) : await withActor(null, run);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const nowMs = Date.now();
+
+  return checks.map((check) => {
+    const row = byKey.get(check.key);
+    if (!row) {
+      return {
+        allowed: true,
+        hits: 0,
+        limit: check.limit,
+        retryAfterSeconds: 0,
+      };
+    }
+
+    const blockedUntilMs = row.blocked_until ? new Date(row.blocked_until).getTime() : 0;
+    if (blockedUntilMs > nowMs) {
+      return {
+        allowed: false,
+        hits: row.hits,
+        limit: check.limit,
+        retryAfterSeconds: Math.max(1, Math.ceil((blockedUntilMs - nowMs) / 1000)),
+      };
+    }
+
+    const windowStartMs = new Date(row.window_started_at).getTime();
+    const windowEndMs = windowStartMs + check.windowSeconds * 1000;
+    const inWindow = windowEndMs > nowMs;
+    const effectiveHits = inWindow ? row.hits : 0;
+    const allowed = effectiveHits < check.limit;
+
+    return {
+      allowed,
+      hits: effectiveHits,
+      limit: check.limit,
+      retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((windowEndMs - nowMs) / 1000)),
+    };
+  });
+}
+
+/**
+ * Check and increment several counters in one transaction.
+ *
+ * Login only calls this when credentials are invalid, so successful logins
+ * never contend on a shared IP row or lock out a campus NAT address.
+ */
+export async function rateLimitMany(
+  checks: RateLimitCheck[],
+  tx?: Db,
+): Promise<RateLimitOutcome[]> {
+  if (checks.length === 0) return [];
+
+  const run = async (db: Db) => {
+    const results: Array<{
+      hits: number;
+      window_started_at: string | Date;
+      blocked_until: string | Date | null;
+    }> = [];
     for (const check of checks) {
-      const result = await tx.query<{ hits: number; blocked_until: string | null }>(
+      const result = await db.query<{
+        hits: number;
+        window_started_at: string | Date;
+        blocked_until: string | Date | null;
+      }>(
         `INSERT INTO rate_limits (key, hits, window_started_at)
          VALUES ($1, 1, now())
          ON CONFLICT (key) DO UPDATE SET
@@ -47,28 +127,33 @@ export async function rateLimitMany(checks: RateLimitCheck[]): Promise<RateLimit
                THEN now()
              ELSE rate_limits.window_started_at
            END
-         RETURNING hits, blocked_until`,
+         RETURNING hits, window_started_at, blocked_until`,
         [check.key, check.windowSeconds],
       );
-      results.push(result.rows[0] ?? { hits: 0, blocked_until: null });
+      results.push(
+        result.rows[0] ?? { hits: 0, window_started_at: new Date(), blocked_until: null },
+      );
     }
     return results;
-  });
+  };
+
+  const rows = tx ? await run(tx) : await withActor(null, run);
+  const nowMs = Date.now();
 
   return rows.map((row, index) => {
     const check = checks[index];
-    const blocked = row.blocked_until
-      ? new Date(row.blocked_until).getTime() > Date.now()
-      : false;
+    const blockedUntilMs = row.blocked_until ? new Date(row.blocked_until).getTime() : 0;
+    const blocked = blockedUntilMs > nowMs;
     const allowed = !blocked && row.hits <= check.limit;
+    const windowEndMs = new Date(row.window_started_at).getTime() + check.windowSeconds * 1000;
 
     return {
       allowed,
       hits: row.hits,
       limit: check.limit,
       retryAfterSeconds: blocked
-        ? Math.max(1, Math.ceil((new Date(row.blocked_until as string).getTime() - Date.now()) / 1000))
-        : check.windowSeconds,
+        ? Math.max(1, Math.ceil((blockedUntilMs - nowMs) / 1000))
+        : Math.max(1, Math.ceil((windowEndMs - nowMs) / 1000)),
     };
   });
 }

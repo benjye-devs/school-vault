@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
+import { withActorSession } from '@/server/db/client';
 import { listMaterials, listOwnSubmissions } from '@/server/services/materials';
 import { listRequests } from '@/server/services/requests';
 import { getAdminStats, listAuditLogs } from '@/server/services/admin';
@@ -73,20 +74,22 @@ export default async function DashboardPage({
     latestMaterials,
     studentAttendance,
     adminActivity,
-  ] = await Promise.all([
-    getDashboardInsights(actor, { days, academicYear, semester }),
-    isAdmin ? getAdminStats(actor) : Promise.resolve(null),
-    isAdmin || isRep ? listOwnSubmissions(actor) : Promise.resolve([]),
-    listRequests(actor, {}),
-    listUpcomingAssignments(actor, 20),
-    listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
-    listMaterials(actor, { pageSize: 50 }),
-    actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
-    isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
-  ]);
-  const storage = isAdmin || isRep
-    ? await getDashboardStorage(actor)
-    : null;
+    storage,
+  ] = await withActorSession(actor.id, async () => {
+    const results = await Promise.all([
+      getDashboardInsights(actor, { days, academicYear, semester }),
+      isAdmin ? getAdminStats(actor) : Promise.resolve(null),
+      isAdmin || isRep ? listOwnSubmissions(actor) : Promise.resolve([]),
+      listRequests(actor, {}),
+      listUpcomingAssignments(actor, 20),
+      listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
+      listMaterials(actor, { pageSize: 50 }),
+      actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
+      isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
+    ]);
+    const storageResult = isAdmin || isRep ? await getDashboardStorage(actor) : null;
+    return [...results, storageResult] as const;
+  });
 
   const approvedMaterials = dashboard.courses.reduce((total, course) => total + course.materials, 0);
   const activeAssignments = dashboard.courses.reduce((total, course) => total + course.assignments, 0);
