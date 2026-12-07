@@ -560,7 +560,7 @@ describe('Attendance Management System', () => {
     ).rejects.toMatchObject({ code: '23505' });
   });
 
-  it('refuses to finalize while any student is still pending', async () => {
+  it('automatically marks pending students absent when finalized', async () => {
     const f = await fixture();
     await signIn('REP/2021/001', PASSWORD);
 
@@ -584,23 +584,28 @@ describe('Attendance Management System', () => {
       ),
       sessionParams(session.id),
     );
-    expect(updateRes.status).toBe(400);
+    expect(updateRes.status).toBe(200);
     const updateData = await updateRes.json();
-    expect(updateData.error).toMatch(/pending/i);
+    expect(updateData.summary).toMatchObject({
+      presentCount: 1,
+      absentCount: 1,
+      autoAbsentCount: 1,
+      alreadyFinalized: false,
+    });
 
     const getRes = await getSessionRoute(
       new Request(`http://localhost/api/attendance/sessions/${session.id}`),
       sessionParams(session.id),
     );
     const getData = await getRes.json();
-    expect(getData.session.status).toBe('draft');
+    expect(getData.session.status).toBe('finalized');
 
     const unmarked = getData.session.records.find(
       (record: any) => record.studentId === f.studentBId,
     );
-    expect(unmarked.status).toBe('pending');
-    expect(unmarked.markedBy).toBeNull();
-    expect(unmarked.markedAt).toBeNull();
+    expect(unmarked.status).toBe('absent');
+    expect(unmarked.markedBy).toBeTruthy();
+    expect(unmarked.markedAt).toBeTruthy();
   });
 
   it('excludes pending records from the percentage and clears their markers', async () => {

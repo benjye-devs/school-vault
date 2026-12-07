@@ -131,13 +131,38 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
       }
 
       if (finalize) {
+        setStatuses((prev) => {
+          const next = { ...prev };
+          for (const r of session.records) {
+            if ((next[r.studentId] || r.status) === 'pending') {
+              next[r.studentId] = 'absent';
+            }
+          }
+          return next;
+        });
         setSessionStatus('finalized');
       }
+
+      const summary = data.summary as
+        | {
+            presentCount?: number;
+            lateCount?: number;
+            absentCount?: number;
+            autoAbsentCount?: number;
+          }
+        | undefined;
+      const finalizeMessage = summary
+        ? `Attendance finalized: ${summary.presentCount ?? 0} Present, ${summary.lateCount ?? 0} Late, ${summary.absentCount ?? 0} Absent${
+            summary.autoAbsentCount && summary.autoAbsentCount > 0
+              ? ` (${summary.autoAbsentCount} automatically marked Absent)`
+              : ''
+          }.`
+        : 'Attendance finalized and saved successfully.';
 
       setFeedback({
         tone: 'success',
         message: finalize
-          ? 'Attendance finalized and saved successfully.'
+          ? finalizeMessage
           : 'Attendance records saved successfully.',
       });
       setSaveModalOpen(false);
@@ -418,19 +443,25 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             {sessionStatus !== 'finalized' ? (
               <button
                 type="button"
-                disabled={isSaving || (!session.hasAttendanceCode && counts.pending > 0)}
-                title={
-                  !session.hasAttendanceCode && counts.pending > 0
-                    ? `Mark all ${counts.pending} pending students before finalizing.`
-                    : 'Finalize this session'
-                }
+                disabled={isSaving}
+                title="Finalize this session"
                 onClick={() => setFinalizeModalOpen(true)}
                 className="cv-btn cv-btn-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Lock size={15} />
                 Finalize Session
               </button>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="Session is already finalized"
+                className="cv-btn cv-btn-secondary cursor-not-allowed opacity-60"
+              >
+                <Lock size={15} />
+                Finalized
+              </button>
+            )}
           </div>
         </div>
       ) : null}
@@ -469,9 +500,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
             <p><strong>Pending:</strong> {counts.pending}</p>
           </div>
           <p className="text-xs text-faint">
-            {session.hasAttendanceCode
-              ? 'Students who have not checked in will be marked Absent when the session is finalized.'
-              : 'Every student must be marked before finalizing. Pending records are never counted as absences.'}
+            Students who remain unmarked or pending will automatically be marked Absent when the session is finalized.
           </p>
           {hasCorrections && !isAdmin ? (
             <label className="block space-y-1 text-xs font-medium text-muted">
@@ -510,7 +539,6 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                 onClick={() => persistChanges(true)}
                 disabled={
                   isSaving ||
-                  (!session.hasAttendanceCode && counts.pending > 0) ||
                   (hasCorrections && !isAdmin && !correctionReason.trim())
                 }
               >
@@ -520,15 +548,14 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
           }
         >
           <div className="rounded-lg border border-warn/30 bg-warn-soft/20 p-3 text-xs space-y-2 text-muted">
-            <p className="font-semibold text-warn">Session Summary:</p>
-            <p>• {counts.present} Present</p>
-            <p>• {counts.absent} Absent</p>
-            <p>• {counts.late} Late</p>
+            <p className="font-semibold text-warn">Finalization Summary:</p>
+            <p>• Enrolled students: {counts.total}</p>
+            <p>• Marked Present: {counts.present}</p>
+            <p>• Marked Late: {counts.late}</p>
+            <p>• Will be marked Absent: {counts.absent + counts.pending}</p>
             {counts.pending > 0 ? (
-              <p className={session.hasAttendanceCode ? '' : 'font-semibold text-danger'}>
-                • {counts.pending} students remain unmarked and will be marked{' '}
-                {session.hasAttendanceCode ? 'Absent' : 'Pending'}.
-                {!session.hasAttendanceCode ? ' Mark every student before finalizing.' : ''}
+              <p className="font-medium text-ink">
+                • {counts.pending} unmarked student{counts.pending === 1 ? '' : 's'} will automatically be marked Absent.
               </p>
             ) : null}
           </div>

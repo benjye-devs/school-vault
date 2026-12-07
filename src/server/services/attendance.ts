@@ -447,13 +447,26 @@ export interface UpdateRecordItem {
   status: AttendanceRecordStatus;
 }
 
+export interface FinalizeAttendanceSummary {
+  alreadyFinalized: boolean;
+  totalEnrolled: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  autoAbsentCount: number;
+}
+
 export async function updateAttendanceRecords(
   actor: Actor,
   sessionId: string,
   records: UpdateRecordItem[],
   finalize = false,
   reason?: string,
-): Promise<{ updatedCount: number; status: AttendanceSessionStatus }> {
+): Promise<{
+  updatedCount: number;
+  status: AttendanceSessionStatus;
+  summary?: FinalizeAttendanceSummary;
+}> {
   if (actor.role === 'student') {
     throw forbidden('Students cannot create or manage attendance.');
   }
@@ -483,6 +496,7 @@ export async function updateAttendanceRecords(
   );
 
   let updatedCount = 0;
+  let finalizeSummary: FinalizeAttendanceSummary | undefined;
   const correctionReason = reason?.trim() || null;
   if (correctionReason && correctionReason.length > 500) {
     throw badRequest('The correction reason must be 500 characters or fewer.');
@@ -494,6 +508,13 @@ export async function updateAttendanceRecords(
   }> = [];
 
   await withActor(actor.id, async (tx) => {
+    // Lock session row to serialize against concurrent check-ins and finalization.
+    const lockedSession = await tx.query<{ status: AttendanceSessionStatus }>(
+      `SELECT status FROM public.attendance_sessions WHERE id = $1 FOR UPDATE`,
+      [sessionId],
+    );
+    const currentSessionStatus = lockedSession.rows[0]?.status ?? sessionRow.status;
+
     const existing = await tx.query<{
       student_id: string;
       status: AttendanceRecordStatus;
@@ -516,6 +537,8 @@ export async function updateAttendanceRecords(
     for (const rec of validRecords) {
       const from = previous.get(rec.studentId);
       const isPending = rec.status === 'pending';
+      // Never overwrite an already-finalized session's records to pending.
+      if (finalize && isPending) continue;
       const res = await tx.query(
         `UPDATE public.attendance_records
             SET status = $1,
@@ -531,65 +554,84 @@ export async function updateAttendanceRecords(
     }
 
     if (finalize) {
-      if (sessionRow.has_attendance_code) {
-        // Code sessions leave unchecked-in students pending; finalising is the
-        // moment they become official absences.
-        const absent = await tx.query(
-          `UPDATE public.attendance_records
-              SET status = 'absent',
-                  marked_by = $2,
-                  marked_at = clock_timestamp()
-            WHERE session_id = $1 AND status = 'pending'`,
-          [sessionId, actor.id],
-        );
-        updatedCount += absent.rowCount;
-      } else {
-        // Manually marked sessions may only be finalised once every record has
-        // a real status. Pending is never silently treated as an absence.
-        const pending = await tx.query<{ count: number | string }>(
-          `SELECT count(*)::int AS count
-             FROM public.attendance_records
-            WHERE session_id = $1 AND status = 'pending'`,
-          [sessionId],
-        );
-        const pendingCount = toNumber(pending.rows[0]?.count ?? 0);
-        if (pendingCount > 0) {
-          throw badRequest(
-            `Cannot finalize: ${pendingCount} ${pendingCount === 1 ? 'student is' : 'students are'} still pending. Mark every student first.`,
-          );
-        }
-      }
-      await tx.query(
-        `UPDATE public.attendance_sessions
-            SET status = 'finalized'
-          WHERE id = $1`,
-        [sessionId],
-      );
+      const finalized = await tx.query<{
+        already_finalized: boolean;
+        total_enrolled: number;
+        present_count: number;
+        late_count: number;
+        absent_count: number;
+        auto_absent_count: number;
+      }>(`SELECT * FROM public.finalize_attendance_session($1)`, [sessionId]);
+      const row = finalized.rows[0];
+      finalizeSummary = {
+        alreadyFinalized: Boolean(row?.already_finalized),
+        totalEnrolled: toNumber(row?.total_enrolled ?? 0),
+        presentCount: toNumber(row?.present_count ?? 0),
+        lateCount: toNumber(row?.late_count ?? 0),
+        absentCount: toNumber(row?.absent_count ?? 0),
+        autoAbsentCount: toNumber(row?.auto_absent_count ?? 0),
+      };
+      updatedCount += finalizeSummary.autoAbsentCount;
     }
 
-    // Write audit log
-    await tx.query(
-      `SELECT public.write_audit(
-        $1, 'attendance_session', $2, $3, $4
-      )`,
-      [
-        finalize ? 'attendance.session_finalized' : 'attendance.records_updated',
-        sessionId,
-        JSON.stringify({
-          updatedCount,
-          finalize,
-          modifiedStudentIds: records.map((r) => r.studentId),
-          correctedStudentIds: corrections.map((record) => record.studentId),
-          correctionReason: correctionReason ?? undefined,
-          changes,
-        }),
-        actor.id,
-      ],
-    );
+    if (!finalize || !finalizeSummary?.alreadyFinalized || changes.length > 0) {
+      await tx.query(
+        `SELECT public.write_audit(
+          $1, 'attendance_session', $2, $3, $4
+        )`,
+        [
+          finalize && !finalizeSummary?.alreadyFinalized
+            ? 'attendance.session_finalized'
+            : 'attendance.records_updated',
+          sessionId,
+          JSON.stringify({
+            updatedCount,
+            finalize,
+            finalizedBy: finalize ? actor.id : undefined,
+            finalizedAt: finalize ? new Date().toISOString() : undefined,
+            totalEnrolled: finalizeSummary?.totalEnrolled,
+            presentCount: finalizeSummary?.presentCount,
+            lateCount: finalizeSummary?.lateCount,
+            absentCount: finalizeSummary?.absentCount,
+            autoAbsentCount: finalizeSummary?.autoAbsentCount,
+            modifiedStudentIds: records.map((r) => r.studentId),
+            correctedStudentIds: corrections.map((record) => record.studentId),
+            correctionReason: correctionReason ?? undefined,
+            changes,
+          }),
+          actor.id,
+        ],
+      );
+    } else if (currentSessionStatus === 'finalized') {
+      // Idempotent repeat finalization with no record changes: no duplicate audit write.
+    }
   });
 
   const nextStatus = finalize ? 'finalized' : sessionRow.status;
-  return { updatedCount, status: nextStatus };
+  return { updatedCount, status: nextStatus, summary: finalizeSummary };
+}
+
+export async function finalizeAttendanceSession(
+  actor: Actor,
+  sessionId: string,
+): Promise<{
+  updatedCount: number;
+  status: AttendanceSessionStatus;
+  summary: FinalizeAttendanceSummary;
+}> {
+  const result = await updateAttendanceRecords(actor, sessionId, [], true);
+  return {
+    updatedCount: result.updatedCount,
+    status: result.status,
+    summary: result.summary ?? {
+      alreadyFinalized: false,
+      totalEnrolled: 0,
+      presentCount: 0,
+      lateCount: 0,
+      absentCount: 0,
+      autoAbsentCount: 0,
+    },
+  };
 }
 
 export async function deleteAttendanceSession(

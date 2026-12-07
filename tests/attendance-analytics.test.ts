@@ -132,19 +132,6 @@ async function finalizeSession(
     startTime: '09:00',
   });
 
-  // A test can remove a student's seeded record entirely when it needs that
-  // student to have no attendance data at all (for example, to check that a
-  // null percentage is excluded from the low-attendance count).
-  if (options.excludeStudents?.length) {
-    await withOwner(async (tx) => {
-      await tx.query(
-        `DELETE FROM public.attendance_records
-          WHERE session_id = $1 AND student_id = ANY($2::uuid[])`,
-        [session.id, options.excludeStudents],
-      );
-    });
-  }
-
   // Hardened sessions require every seeded record to be marked. Callers pass
   // deliberately marked records; everyone else on the enrollment roster is
   // marked absent so the session can be finalized.
@@ -162,6 +149,20 @@ async function finalizeSession(
   }));
 
   await updateAttendanceRecords(actor, session.id, records, true);
+
+  // A test can remove a student's record after finalization when it needs that
+  // student to have no attendance data at all (for example, to check that a
+  // null percentage is excluded from the low-attendance count).
+  if (options.excludeStudents?.length) {
+    await withOwner(async (tx) => {
+      await tx.query(
+        `DELETE FROM public.attendance_records
+          WHERE session_id = $1 AND student_id = ANY($2::uuid[])`,
+        [session.id, options.excludeStudents],
+      );
+    });
+  }
+
   return session;
 }
 
