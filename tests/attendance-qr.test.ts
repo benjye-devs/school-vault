@@ -153,7 +153,7 @@ describe('QR code attendance', () => {
     sessionSequence = 0;
   });
 
-  it('generates a short-lived QR token for a session', async () => {
+  it('generates a session-bound QR token that stays valid while the session is open', async () => {
     const data = await fixture();
     const session = await createCodeSession(data.rep, data.course);
 
@@ -161,9 +161,12 @@ describe('QR code attendance', () => {
     expect(token.token).toMatch(/^[0-9a-f]{64}$/);
     expect(token.expiresAt).toBeTruthy();
 
+    // Validity is tied to the attendance session/check-in window, not a 30s timer.
+    expect(Date.parse(token.expiresAt)).toBeGreaterThan(Date.now() + 60_000);
+
     const stored = await withOwner(async (tx) => {
-      const result = await tx.query<{ token_hash: string }>(
-        'SELECT token_hash FROM public.attendance_qr_tokens WHERE session_id = $1',
+      const result = await tx.query<{ token_hash: string; expires_at: unknown }>(
+        'SELECT token_hash, expires_at FROM public.attendance_qr_tokens WHERE session_id = $1',
         [session.id],
       );
       return result.rows;
@@ -171,6 +174,7 @@ describe('QR code attendance', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].token_hash).toBe(tokenHash(token.token));
     expect(stored[0].token_hash).not.toBe(token.token);
+    expect(Date.parse(String(stored[0].expires_at))).toBeGreaterThan(Date.now() + 60_000);
 
     // The displayed token must work for every student during its lifetime.
     const first = await qrCheckIn(data.student, token.token, CLASSROOM);
@@ -196,22 +200,83 @@ describe('QR code attendance', () => {
     expect(result.status).toBe(400);
   });
 
-  it('rejects check-in with an expired QR token', async () => {
+  it('accepts QR check-in after 30 seconds and after 2 minutes while session is open', async () => {
     const data = await fixture();
     const session = await createCodeSession(data.rep, data.course);
+    const { token, expiresAt } = await generateQRToken(session.id);
+    expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now() + 2 * 60 * 1000);
 
-    // Generate a token, then manually expire it in the database.
-    const { token } = await generateQRToken(session.id);
+    // Simulate time passing by moving token creation back; expiry remains session-bound.
     await withOwner(async (tx) => {
       await tx.query(
-        `UPDATE public.attendance_qr_tokens SET expires_at = now() - interval '1 second'
-          WHERE token_hash = $1`,
-        [tokenHash(token)],
+        `UPDATE public.attendance_qr_tokens
+            SET created_at = now() - interval '31 seconds'
+          WHERE session_id = $1 AND invalidated_at IS NULL`,
+        [session.id],
       );
     });
 
+    const after30s = await qrCheckIn(data.student, token, CLASSROOM);
+    expect(after30s.status).toBe(200);
+
+    // A different student scans the same still-open session token after 2+ minutes.
+    const student2 = await registerTestStudent({
+      indexNumber: 'QR/STUDENT3',
+      password: PASSWORD,
+      displayName: 'QR Student Three',
+    });
+    await enrollTestStudent(student2.id, data.course);
+    await withOwner(async (tx) => {
+      await tx.query(
+        `UPDATE public.attendance_qr_tokens
+            SET created_at = now() - interval '121 seconds'
+          WHERE session_id = $1 AND invalidated_at IS NULL`,
+        [session.id],
+      );
+    });
+
+    const after2Min = await qrCheckInAs('QR/STUDENT3', token, CLASSROOM);
+    expect(after2Min.status).toBe(200);
+  });
+
+  it('rejects QR check-in immediately after the session is closed', async () => {
+    const data = await fixture();
+    const session = await createCodeSession(data.rep, data.course);
+    const { token } = await generateQRToken(session.id);
+
+    await signIn('QR/REP', PASSWORD);
+    const revoke = await manageCodeRoute(jsonRequest(
+      `http://localhost/api/attendance/sessions/${session.id}/code`,
+      { action: 'revoke' },
+    ), routeParams(session.id));
+    expect(revoke.status).toBe(200);
+
     const result = await qrCheckIn(data.student, token, CLASSROOM);
     expect(result.status).toBe(400);
+  });
+
+  it('rejects a QR token from a previously closed session', async () => {
+    const data = await fixture();
+    const session = await createCodeSession(data.rep, data.course);
+    const { token } = await generateQRToken(session.id);
+
+    await signIn('QR/REP', PASSWORD);
+    const revoke = await manageCodeRoute(jsonRequest(
+      `http://localhost/api/attendance/sessions/${session.id}/code`,
+      { action: 'revoke' },
+    ), routeParams(session.id));
+    expect(revoke.status).toBe(200);
+
+    // Re-open attendance for a new session in the same course; old token must remain invalid.
+    const newSession = await createCodeSession(data.rep, data.course);
+    const newToken = await generateQRToken(newSession.id);
+    expect(newToken.token).not.toBe(token);
+
+    const stale = await qrCheckIn(data.student, token, CLASSROOM);
+    expect(stale.status).toBe(400);
+
+    const fresh = await qrCheckIn(data.student, newToken.token, CLASSROOM);
+    expect(fresh.status).toBe(200);
   });
 
   it('invalidates QR token when the attendance code is revoked', async () => {

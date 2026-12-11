@@ -952,8 +952,10 @@ export async function generateQRToken(
 
   const row = await withActor(actor.id, async (tx) => {
     const result = await tx.query<{ expires_at: unknown }>(
-      `SELECT public.generate_attendance_qr_token($1, $2, 30) AS expires_at`,
-      [sessionId, tokenHash],
+      // QR validity is bound to the attendance session/check-in window on the server.
+      // Keep the legacy ttl argument for DB signature compatibility; the DB ignores it.
+      `SELECT public.generate_attendance_qr_token($1, $2, $3) AS expires_at`,
+      [sessionId, tokenHash, 86400],
     );
     return result.rows[0];
   });
