@@ -29,6 +29,7 @@ import {
   Sparkles,
   UserRound,
   Users,
+  Workflow,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -102,17 +103,15 @@ function buildGroups(role: Role): NavGroup[] {
     groups.push({
       title: 'Administration',
       items: [
-        { href: '/admin', label: 'Admin Overview', icon: ShieldCheck, description: 'Platform overview' },
-        { href: '/admin/registrations', label: 'Registrations', icon: Users, description: 'Approve accounts' },
-        { href: '/admin/students', label: 'Students', icon: Users, description: 'Approved index numbers' },
-        { href: '/admin/courses', label: 'Courses', icon: GraduationCap, description: 'Manage courses' },
-        { href: '/admin/uploads', label: 'Review Uploads', icon: FileStack, description: 'Moderate submissions' },
-        { href: '/admin/representatives', label: 'Representatives', icon: UserRound, description: 'Assign reps' },
-        { href: '/admin/materials', label: 'Materials', icon: BookOpen, description: 'All library materials' },
-        { href: '/admin/requests', label: 'Manage Requests', icon: FileClock, description: 'Student requests' },
-        { href: '/admin/password-resets', label: 'Password Resets', icon: Settings, description: 'Account recovery' },
-        { href: '/admin/audit-logs', label: 'Activity Log', icon: ShieldCheck, description: 'Audit trail' },
-        { href: '/admin/settings', label: 'Settings', icon: Settings, description: 'Site options' },
+        { href: '/admin', label: 'Overview', icon: ShieldCheck, description: 'Control centre overview' },
+        { href: '/admin/users', label: 'User Management', icon: Users, description: 'Accounts, roles, access' },
+        { href: '/admin/academic', label: 'Academic', icon: GraduationCap, description: 'Courses and assignments' },
+        { href: '/admin/attendance', label: 'Attendance', icon: CalendarCheck, description: 'Sessions and reports' },
+        { href: '/admin/announcements', label: 'Announcements', icon: Bell, description: 'Platform notices' },
+        { href: '/admin/content', label: 'Content & Storage', icon: FileStack, description: 'Materials and files' },
+        { href: '/admin/integrations', label: 'AI & Integrations', icon: Workflow, description: 'Configured services' },
+        { href: '/admin/security', label: 'Security & Audit', icon: ShieldCheck, description: 'Logs and security' },
+        { href: '/admin/settings', label: 'Settings', icon: Settings, description: 'Platform controls' },
       ],
     });
   }
