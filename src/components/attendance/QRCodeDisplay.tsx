@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, ShieldAlert, Timer } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { QrCode, RefreshCw, ShieldAlert } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Notice } from '@/components/ui';
 
@@ -18,6 +18,13 @@ interface RegenerateState {
   error: string | null;
 }
 
+function formatSessionWindow(value: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString();
+}
+
 export function QRCodeDisplay({
   sessionId,
   sessionStatus,
@@ -28,23 +35,10 @@ export function QRCodeDisplay({
   const [token, setToken] = useState<string | null>(initialToken);
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [, setTick] = useState(0);
   const [regenerateState, setRegenerateState] = useState<RegenerateState>({
     generating: false,
     error: null,
   });
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return clearTimer;
-  }, [clearTimer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,47 +67,30 @@ export function QRCodeDisplay({
     };
   }, [token, sessionStatus]);
 
-  const remainingSeconds = useCallback((): number => {
-    if (!expiresAt) return 0;
-    return Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000));
-  }, [expiresAt]);
-
-  useEffect(() => {
-    if (!token || sessionStatus === 'finalized') {
-      clearTimer();
-      return;
-    }
-    timerRef.current = setInterval(() => {
-      if (remainingSeconds() <= 0) {
-        clearTimer();
-        setToken(null);
-        setExpiresAt(null);
-      } else {
-        setTick((tick) => tick + 1);
-      }
-    }, 1000);
-    return clearTimer;
-  }, [token, expiresAt, sessionStatus, clearTimer, remainingSeconds]);
-
   const generateToken = async () => {
     setRegenerateState({ generating: true, error: null });
     try {
       const response = await fetch(`/api/attendance/sessions/${sessionId}/qr`, {
         method: 'POST',
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to generate QR code.');
-      setToken(data.token);
-      setExpiresAt(data.expiresAt);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : 'Failed to generate QR code.',
+        );
+      }
+      setToken(typeof data.token === 'string' ? data.token : null);
+      setExpiresAt(typeof data.expiresAt === 'string' ? data.expiresAt : null);
     } catch (err) {
-      setRegenerateState((prev) => ({
-        ...prev,
+      setRegenerateState({
         generating: false,
         error: err instanceof Error ? err.message : 'Failed to generate QR code.',
-      }));
-    } finally {
-      setRegenerateState((prev) => ({ ...prev, generating: false }));
+      });
+      return;
     }
+    setRegenerateState({ generating: false, error: null });
   };
 
   if (sessionStatus === 'finalized') {
@@ -121,14 +98,13 @@ export function QRCodeDisplay({
       <div className="rounded-lg border border-line bg-surface-2 p-4 text-center">
         <ShieldAlert size={24} className="mx-auto text-muted" />
         <p className="mt-2 text-xs font-medium text-muted">
-          Session finalized — QR code is no longer valid.
+          Session finalized - QR code is no longer valid.
         </p>
       </div>
     );
   }
 
-  const remaining = remainingSeconds();
-  const expired = remaining <= 0;
+  const sessionWindowLabel = formatSessionWindow(expiresAt);
 
   return (
     <div className="space-y-3">
@@ -138,16 +114,15 @@ export function QRCodeDisplay({
 
       <div className="rounded-lg border border-line bg-surface p-5 text-center">
         <div className="flex items-start gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
-          <Timer size={14} className="shrink-0" />
+          <QrCode size={14} className="shrink-0" />
           <span>QR Code Attendance</span>
         </div>
 
-        {!token || expired ? (
+        {!token ? (
           <div className="mt-6 space-y-3">
             <p className="text-sm text-muted">
-              {expired
-                ? 'QR code has expired.'
-                : 'No active QR code. Generate one to let students scan and check in.'}
+              No QR code shown. Generate one to let students scan and check in while this
+              attendance session is open.
             </p>
             {canEdit && !regenerateState.generating ? (
               <button
@@ -163,16 +138,16 @@ export function QRCodeDisplay({
                 disabled
                 className="cv-btn cv-btn-primary opacity-60 cursor-not-allowed"
               >
-                Generating…
+                Generating...
               </button>
             ) : null}
           </div>
         ) : (
           <div className="mt-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-medium text-navy">Scan to check in</p>
-              <span className={`text-xs font-mono font-bold ${expired ? 'text-danger' : 'text-navy'}`}>
-                {remaining}s remaining
+              <span className="text-xs font-semibold text-green-700">
+                Valid while attendance is open
               </span>
             </div>
 
@@ -193,7 +168,7 @@ export function QRCodeDisplay({
                     className="flex h-[240px] w-[240px] items-center justify-center rounded border border-line bg-surface-2 text-xs text-muted"
                     role="status"
                   >
-                    Rendering QR code…
+                    Rendering QR code...
                   </div>
                 )}
               </div>
@@ -201,15 +176,17 @@ export function QRCodeDisplay({
 
             <div className="flex flex-col sm:flex-row gap-2 items-center justify-center">
               <p className="text-xs text-muted">
-                Token expires in <span className="font-mono font-semibold">{remaining}s</span>.
+                {sessionWindowLabel
+                  ? `Valid until the attendance check-in window closes (${sessionWindowLabel}).`
+                  : 'Valid until the attendance session is closed.'}
               </p>
-              {canEdit && !regenerateState.generating && remaining <= 10 ? (
+              {canEdit && !regenerateState.generating ? (
                 <button
                   type="button"
                   onClick={generateToken}
                   className="cv-btn cv-btn-outline text-xs"
                 >
-                  <RefreshCw size={14} /> Refresh
+                  <RefreshCw size={14} /> New QR
                 </button>
               ) : null}
             </div>
@@ -217,11 +194,11 @@ export function QRCodeDisplay({
         )}
       </div>
 
-      {token && !expired && canEdit ? (
+      {token && canEdit ? (
         <Notice tone="info">
-          Share this screen with students. They scan the QR code and verify their location
-          before attendance is recorded. The code expires after 30 seconds; generate a new
-          one when the countdown reaches zero.
+          Share this screen with students while attendance is open. Students scan the QR
+          code and verify their location before attendance is recorded. The QR becomes
+          invalid when the attendance session is closed, revoked, or finalized.
         </Notice>
       ) : null}
     </div>
