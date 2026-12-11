@@ -92,10 +92,13 @@ export function ChangeIndexNumberButton({
 export function DeleteProfileButton({
   profileId,
   label,
+  isSelf,
 }: {
   profileId: string;
   label: string;
+  isSelf?: boolean;
 }) {
+  if (isSelf) return null;
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

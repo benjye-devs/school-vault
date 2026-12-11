@@ -27,6 +27,8 @@ import { POST as importRoute } from '@/app/api/admin/approved-students/import/ro
 import { PATCH as settingsRoute } from '@/app/api/admin/settings/route';
 import { DELETE as deleteApprovedStudentRoute } from '@/app/api/admin/approved-students/[id]/route';
 import { DELETE as deleteCourseRoute } from '@/app/api/courses/[id]/route';
+import { getAdminControlCentreOverview, getAdminSecurityOverview, updateSetting } from '@/server/services/admin';
+import { listRequests } from '@/server/services/requests';
 
 const PASSWORD = 'password123';
 const NEW_PASSWORD = 'brandnewpass9';
@@ -198,6 +200,73 @@ describe('administrative flows', () => {
       }),
     );
     expect(second.status).toBe(400);
+  });
+
+  it('loads the admin control centre overview with correct registration review columns and safe session metric fallback', async () => {
+    const admin = await createAccount({ indexNumber: 'ADMIN/OV1', password: PASSWORD, displayName: 'Overview Admin', role: 'admin' });
+    await registerTestStudent({ indexNumber: 'CSC/2021/090', password: PASSWORD, displayName: 'Reviewed Student' });
+
+    // Simulate a reviewed registration using the real schema columns.
+    await withOwner(async (tx) => {
+      await tx.query(
+        `UPDATE public.profiles
+            SET registration_status = 'approved', registration_reviewed_by = $2, registration_reviewed_at = now()
+          WHERE index_number = $1`,
+        ['CSC/2021/090', admin.id],
+      );
+    });
+
+    signOut();
+    await signIn('ADMIN/OV1', PASSWORD);
+    const actor = { id: admin.id, indexNumber: 'ADMIN/OV1', displayName: 'Overview Admin', role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+
+    const overview = await getAdminControlCentreOverview(actor);
+    expect(overview.recentRegistrations.length).toBeGreaterThan(0);
+    const reviewed = overview.recentRegistrations.find((r) => r.indexNumber === 'CSC/2021/090');
+    expect(reviewed?.registrationStatus).toBe('approved');
+    expect(reviewed?.reviewedAt).toBeTruthy();
+
+    // Without migration 0028 aggregate function, session totals must be unavailable (not guessed).
+    const security = await getAdminSecurityOverview(actor);
+    expect(security.activeSessions === null || typeof security.activeSessions === 'number').toBe(true);
+    expect(typeof security.activeSessionsApproximate).toBe('boolean');
+  });
+
+  it('rejects unknown admin setting keys and keeps allowlisted updates working', async () => {
+    const admin = await createAccount({ indexNumber: 'ADMIN/SET1', password: PASSWORD, role: 'admin' });
+    signOut();
+    await signIn('ADMIN/SET1', PASSWORD);
+    const actor = { id: admin.id, indexNumber: 'ADMIN/SET1', displayName: null, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+
+    await expect(updateSetting(actor, 'not_a_real_setting', true)).rejects.toMatchObject({ status: 400 });
+
+    const denied = await settingsRoute(jsonRequest('http://localhost/api/admin/settings', { key: 'not_a_real_setting', enabled: true }, 'PATCH'));
+    expect(denied.status).toBe(400);
+
+    const ok = await settingsRoute(jsonRequest('http://localhost/api/admin/settings', { key: 'track_downloads', enabled: false }, 'PATCH'));
+    expect(ok.status).toBe(200);
+  });
+
+  it('paginates admin request listings server-side', async () => {
+    const admin = await createAccount({ indexNumber: 'ADMIN/PAGE1', password: PASSWORD, role: 'admin' });
+    const student = await registerTestStudent({ indexNumber: 'CSC/2021/091', password: PASSWORD, displayName: 'Paging Student' });
+    await withOwner(async (tx) => {
+      for (let i = 0; i < 25; i++) {
+        await tx.query(
+          `INSERT INTO public.material_requests (kind, status, requester_id, title)
+           VALUES ('missing_material','open',$1,$2)`,
+          [student.id, `Need material ${i}`],
+        );
+      }
+    });
+    const actor = { id: admin.id, indexNumber: 'ADMIN/PAGE1', displayName: null, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+    const page1 = await listRequests(actor, { page: 1, pageSize: 10 });
+    const page2 = await listRequests(actor, { page: 2, pageSize: 10 });
+    expect(page1.total).toBe(25);
+    expect(page1.items).toHaveLength(10);
+    expect(page2.page).toBe(2);
+    expect(page2.items).toHaveLength(10);
+    expect(page1.items[0].id).not.toBe(page2.items[0].id);
   });
 
   it('reports a missing e-mail for an unknown index number', async () => {

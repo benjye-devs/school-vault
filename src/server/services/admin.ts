@@ -15,13 +15,15 @@ import type {
   RegistrationSummary,
   Role,
 } from '@/lib/types';
-import { withActor } from '@/server/db/client';
+import { withActor, type Db } from '@/server/db/client';
 import { destroyAllSessions } from '@/server/auth/session';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
 import { badRequest, conflict, forbidden, notFound } from '@/server/errors';
 import { isValidIndexNumber } from '@/server/services/auth';
 import { enrollStudentInTransaction } from '@/server/services/course-enrollments';
 import { normaliseIndexNumber } from '@/server/auth/password';
+import { env } from '@/lib/env';
+import { getStorage } from '@/server/storage';
 
 /* -------------------------------------------------------------------------- */
 /* Approved index numbers                                                      */
@@ -1027,6 +1029,15 @@ export interface AuditQuery {
   pageSize?: number;
 }
 
+export interface AdminSecurityOverview {
+  activeSessions: number | null;
+  activeSessionsApproximate: boolean;
+  suspendedAccounts: number;
+  disabledAccounts: number;
+  adminCount: number;
+}
+
+
 export async function listAuditLogs(actor: Actor, query: AuditQuery = {}): Promise<Paged<AuditEntry>> {
   if (actor.role !== 'admin') throw forbidden('Only an administrator can read the activity log.');
 
@@ -1040,7 +1051,7 @@ export async function listAuditLogs(actor: Actor, query: AuditQuery = {}): Promi
     return `$${params.length}`;
   };
 
-  if (query.action?.trim()) conditions.push(`a.action = ${push(query.action.trim())}`);
+  if (query.action?.trim()) conditions.push(`a.action ILIKE ${push(`%${query.action.trim()}%`)}`);
   if (query.actorId) conditions.push(`a.actor_id = ${push(query.actorId)}`);
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -1113,6 +1124,26 @@ export interface AdminStats {
   openRequests: number;
 }
 
+export interface AdminStorageOverview {
+  materialCount: number;
+  materialBytes: number;
+  timetableCount: number;
+  timetableBytes: number;
+  assignmentFileCount: number;
+  assignmentBytes: number;
+  totalBytes: number;
+}
+
+export interface AdminControlCentreOverview {
+  stats: AdminStats & { activeStudents: number; suspendedAccounts: number; activeSessions: number | null; activeSessionsApproximate: boolean };
+  pendingMaterials: Array<{ id: string; title: string; courseName: string; uploaderName: string | null; createdAt: string }>;
+  openRequests: Array<{ id: string; title: string; kind: string; courseName: string | null; requesterName: string | null; createdAt: string }>;
+  recentAudit: AuditEntry[];
+  recentRegistrations: RegistrationSummary[];
+  storage: AdminStorageOverview;
+  attendance: { totalSessions: number; finalizedSessions: number; openSessions: number; records: number };
+}
+
 export async function getAdminStats(actor: Actor): Promise<AdminStats> {
   if (actor.role !== 'admin') throw forbidden('Only an administrator can view statistics.');
 
@@ -1162,6 +1193,183 @@ export async function getAdminStats(actor: Actor): Promise<AdminStats> {
   };
 }
 
+const ALLOWED_ADMIN_SETTINGS = new Set(['cr_auto_publish', 'allow_admin_self_approval', 'track_downloads']);
+
+function assertAllowedSettingKey(key: string): void {
+  if (!ALLOWED_ADMIN_SETTINGS.has(key)) {
+    throw badRequest('That setting cannot be changed from the admin interface.');
+  }
+}
+
+async function countActiveSessions(tx: Db): Promise<number | null> {
+  // Preferred: tightly scoped SECURITY DEFINER function (no row data, admin-only) added by migration 0028.
+  try {
+    const res = await tx.query<{ count: number | string | null }>('SELECT public.count_active_sessions()::bigint AS count');
+    const value = res.rows[0]?.count;
+    return value === null || value === undefined ? null : toNumber(value);
+  } catch {
+    // Without the admin-only aggregate function, RLS prevents an accurate platform-wide count.
+    // Return null rather than showing a misleading owner-scoped count.
+    return null;
+  }
+}
+
+export async function getAdminControlCentreOverview(actor: Actor): Promise<AdminControlCentreOverview> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can view the admin overview.');
+
+  return withActor(actor.id, async (tx) => {
+    const statsRes = await tx.query<Record<string, number | string>>(
+      `SELECT
+        (SELECT count(*) FROM public.profiles WHERE role = 'student')                        AS students,
+        (SELECT count(*) FROM public.profiles WHERE role = 'course_rep')                     AS representatives,
+        (SELECT count(*) FROM public.profiles WHERE role = 'admin')                          AS admins,
+        (SELECT count(*) FROM public.profiles)                                             AS registered_profiles,
+        (SELECT count(*) FROM public.profiles WHERE role = 'student' AND account_status = 'active' AND registration_status = 'approved') AS active_students,
+        (SELECT count(*) FROM public.profiles WHERE account_status = 'suspended')           AS suspended_accounts,
+        (SELECT count(*) FROM public.profiles WHERE registration_status = 'pending')        AS pending_registrations,
+        (SELECT count(*) FROM public.materials WHERE status = 'approved')                   AS approved_materials,
+        (SELECT count(*) FROM public.materials WHERE status = 'pending')                    AS pending_materials,
+        (SELECT count(*) FROM public.materials WHERE status = 'rejected')                   AS rejected_materials,
+        (SELECT count(*) FROM public.courses WHERE status = 'active')                       AS active_courses,
+        (SELECT count(*) FROM public.download_events)                                       AS downloads,
+        (SELECT count(*) FROM public.material_requests WHERE status IN ('open','in_progress')) AS open_requests,
+        (SELECT count(*) FROM public.materials)                                             AS material_count,
+        (SELECT coalesce(sum(file_size),0)::bigint FROM public.materials)                   AS material_bytes,
+        (SELECT count(*) FROM public.timetables)                                           AS timetable_count,
+        (SELECT coalesce(sum(file_size),0)::bigint FROM public.timetables)                 AS timetable_bytes,
+        (SELECT count(*) FROM public.assignment_attachments)                               AS assignment_file_count,
+        (SELECT coalesce(sum(file_size),0)::bigint FROM public.assignment_attachments)      AS assignment_bytes,
+        (SELECT count(*) FROM public.student_timetable_uploads WHERE storage_path IS NOT NULL) AS personal_timetable_count,
+        (SELECT coalesce(sum(file_size),0)::bigint FROM public.student_timetable_uploads WHERE storage_path IS NOT NULL) AS personal_timetable_bytes,
+        (SELECT count(*) FROM public.attendance_sessions)                                  AS attendance_sessions,
+        (SELECT count(*) FROM public.attendance_sessions WHERE status = 'finalized')        AS attendance_finalized,
+        (SELECT count(*) FROM public.attendance_sessions WHERE status <> 'finalized')       AS attendance_open,
+        (SELECT count(*) FROM public.attendance_records)                                   AS attendance_records`,
+    );
+    const row = statsRes.rows[0] ?? {};
+
+    const [pendingMaterialsRes, openRequestsRes, auditRes, registrationsRes, activeSessions] = await Promise.all([
+      tx.query<{ id: string; title: string; course_name: string; uploader_name: string | null; created_at: unknown }>(
+        `SELECT m.id, m.title, c.course_name, d.display_name AS uploader_name, m.created_at
+           FROM public.materials m
+           JOIN public.courses c ON c.id = m.course_id
+           LEFT JOIN public.profile_directory d ON d.id = m.uploaded_by
+          WHERE m.status = 'pending'
+          ORDER BY m.created_at DESC
+          LIMIT 8`,
+      ),
+      tx.query<{ id: string; title: string; kind: string; course_name: string | null; requester_name: string | null; created_at: unknown }>(
+        `SELECT r.id, r.title, r.kind, c.course_name, d.display_name AS requester_name, r.created_at
+           FROM public.material_requests r
+           LEFT JOIN public.courses c ON c.id = r.course_id
+           LEFT JOIN public.profile_directory d ON d.id = r.requester_id
+          WHERE r.status IN ('open','in_progress')
+          ORDER BY r.created_at DESC
+          LIMIT 8`,
+      ),
+      tx.query<{ id: string; actor_id: string | null; actor_name: string | null; actor_role: Role | null; action: string; entity_type: string | null; entity_id: string | null; details: Record<string, unknown>; ip_address: string | null; created_at: unknown }>(
+        `SELECT a.id, a.actor_id, d.display_name AS actor_name, a.actor_role, a.action,
+                a.entity_type, a.entity_id, a.details, a.ip_address, a.created_at
+           FROM public.audit_logs a
+           LEFT JOIN public.profile_directory d ON d.id = a.actor_id
+          ORDER BY a.created_at DESC
+          LIMIT 10`,
+      ),
+      tx.query<{ id: string; index_number: string; display_name: string | null; email: string | null; programme: string | null; level: string | null; registration_status: RegistrationStatus; requested_at: unknown; reviewed_at: unknown; rejection_reason: string | null; reviewer_name: string | null }>(
+        `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+                p.registration_status, p.created_at AS requested_at, p.registration_reviewed_at AS reviewed_at,
+                p.rejection_reason, r.display_name AS reviewer_name
+           FROM public.profiles p
+           LEFT JOIN public.profile_directory r ON r.id = p.registration_reviewed_by
+          ORDER BY p.created_at DESC
+          LIMIT 8`,
+      ),
+      countActiveSessions(tx),
+    ]);
+
+    const materialBytes = toNumber(row.material_bytes ?? 0);
+    const timetableBytes = toNumber(row.timetable_bytes ?? 0);
+    const assignmentBytes = toNumber(row.assignment_bytes ?? 0);
+    const personalTimetableBytes = toNumber(row.personal_timetable_bytes ?? 0);
+
+    return {
+      stats: {
+        students: toNumber(row.students ?? 0),
+        representatives: toNumber(row.representatives ?? 0),
+        admins: toNumber(row.admins ?? 0),
+        registeredProfiles: toNumber(row.registered_profiles ?? 0),
+        pendingRegistrations: toNumber(row.pending_registrations ?? 0),
+        approvedMaterials: toNumber(row.approved_materials ?? 0),
+        pendingMaterials: toNumber(row.pending_materials ?? 0),
+        rejectedMaterials: toNumber(row.rejected_materials ?? 0),
+        activeCourses: toNumber(row.active_courses ?? 0),
+        downloads: toNumber(row.downloads ?? 0),
+        openRequests: toNumber(row.open_requests ?? 0),
+        activeStudents: toNumber(row.active_students ?? 0),
+        suspendedAccounts: toNumber(row.suspended_accounts ?? 0),
+        activeSessions,
+        activeSessionsApproximate: activeSessions === null,
+      },
+      pendingMaterials: pendingMaterialsRes.rows.map((m) => ({
+        id: m.id,
+        title: m.title,
+        courseName: m.course_name,
+        uploaderName: m.uploader_name,
+        createdAt: toIso(m.created_at),
+      })),
+      openRequests: openRequestsRes.rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        kind: r.kind,
+        courseName: r.course_name,
+        requesterName: r.requester_name,
+        createdAt: toIso(r.created_at),
+      })),
+      recentAudit: auditRes.rows.map((entry) => ({
+        id: entry.id,
+        actorId: entry.actor_id,
+        actorName: entry.actor_name,
+        actorRole: entry.actor_role,
+        action: entry.action,
+        entityType: entry.entity_type,
+        entityId: entry.entity_id,
+        details: entry.details ?? {},
+        ipAddress: entry.ip_address,
+        createdAt: toIso(entry.created_at),
+      })),
+      recentRegistrations: registrationsRes.rows.map((r) => ({
+        id: r.id,
+        indexNumber: r.index_number,
+        displayName: r.display_name,
+        email: r.email,
+        programme: r.programme,
+        level: r.level,
+        role: 'student' as Role,
+        registrationStatus: r.registration_status,
+        requestedAt: toIso(r.requested_at),
+        reviewedAt: toIsoOrNull(r.reviewed_at),
+        rejectionReason: r.rejection_reason,
+        reviewerName: r.reviewer_name,
+      })),
+      storage: {
+        materialCount: toNumber(row.material_count ?? 0),
+        materialBytes,
+        timetableCount: toNumber(row.timetable_count ?? 0),
+        timetableBytes,
+        assignmentFileCount: toNumber(row.assignment_file_count ?? 0),
+        assignmentBytes,
+        totalBytes: materialBytes + timetableBytes + assignmentBytes + personalTimetableBytes,
+      },
+      attendance: {
+        totalSessions: toNumber(row.attendance_sessions ?? 0),
+        finalizedSessions: toNumber(row.attendance_finalized ?? 0),
+        openSessions: toNumber(row.attendance_open ?? 0),
+        records: toNumber(row.attendance_records ?? 0),
+      },
+    };
+  });
+}
+
 export interface SettingEntry {
   key: string;
   value: Record<string, unknown>;
@@ -1202,6 +1410,8 @@ export async function updateSetting(
   enabled: boolean,
 ): Promise<void> {
   if (actor.role !== 'admin') throw forbidden('Only an administrator can manage settings.');
+  assertAllowedSettingKey(key);
+  if (typeof enabled !== 'boolean') throw badRequest('Setting value must be true or false.');
 
   await withActor(actor.id, async (tx) => {
     const result = await tx.query(
@@ -1218,5 +1428,152 @@ export async function updateSetting(
       `SELECT public.write_audit('settings.updated', 'setting', $1, $2, $3)`,
       [key, JSON.stringify({ enabled }), actor.id],
     );
+  });
+}
+
+export interface AdminIntegrationStatus {
+  ai: { configured: boolean; model: string | null; studySessions: number; quizAttempts: number };
+  telegram: { configured: boolean; botUsername: string | null; activeLinks: number; revokedLinks: number; pendingLinkCodes: number };
+  storage: { configured: boolean; driver: 'supabase' | 'local' | null; bucket: string | null };
+}
+
+export interface AdminStorageBreakdown {
+  dbTotals: { materialCount: number; materialBytes: number; timetableCount: number; timetableBytes: number; assignmentCount: number; assignmentBytes: number; personalTimetableCount: number; personalTimetableBytes: number; fileCount: number; bytes: number };
+  bucketObjects: { scanned: boolean; count: number; bytes: number; orphanCount: number; missingCount: number; error?: string };
+}
+
+
+export async function getAdminStorageBreakdown(actor: Actor, options: { scanBucket?: boolean } = {}): Promise<AdminStorageBreakdown> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can view storage details.');
+
+  const dbTotals = await withActor(actor.id, async (tx) => {
+    const [m, t, a, p] = await Promise.all([
+      tx.query<{ count: number | string; bytes: number | string }>(`SELECT count(*)::bigint AS count, coalesce(sum(file_size),0)::bigint AS bytes FROM public.materials`),
+      tx.query<{ count: number | string; bytes: number | string }>(`SELECT count(*)::bigint AS count, coalesce(sum(file_size),0)::bigint AS bytes FROM public.timetables`),
+      tx.query<{ count: number | string; bytes: number | string }>(`SELECT count(*)::bigint AS count, coalesce(sum(file_size),0)::bigint AS bytes FROM public.assignment_attachments`),
+      tx.query<{ count: number | string; bytes: number | string }>(`SELECT count(*)::bigint AS count, coalesce(sum(file_size),0)::bigint AS bytes FROM public.student_timetable_uploads WHERE storage_path IS NOT NULL`),
+    ]);
+    const materialCount = toNumber(m.rows[0]?.count ?? 0);
+    const materialBytes = toNumber(m.rows[0]?.bytes ?? 0);
+    const timetableCount = toNumber(t.rows[0]?.count ?? 0);
+    const timetableBytes = toNumber(t.rows[0]?.bytes ?? 0);
+    const assignmentCount = toNumber(a.rows[0]?.count ?? 0);
+    const assignmentBytes = toNumber(a.rows[0]?.bytes ?? 0);
+    const personalTimetableCount = toNumber(p.rows[0]?.count ?? 0);
+    const personalTimetableBytes = toNumber(p.rows[0]?.bytes ?? 0);
+    return {
+      materialCount,
+      materialBytes,
+      timetableCount,
+      timetableBytes,
+      assignmentCount,
+      assignmentBytes,
+      personalTimetableCount,
+      personalTimetableBytes,
+      fileCount: materialCount + timetableCount + assignmentCount + personalTimetableCount,
+      bytes: materialBytes + timetableBytes + assignmentBytes + personalTimetableBytes,
+    };
+  });
+
+  let bucket = { scanned: false, count: 0, bytes: 0, orphanCount: 0, missingCount: 0, error: undefined as string | undefined };
+  if (!options.scanBucket) {
+    return { dbTotals, bucketObjects: bucket };
+  }
+
+  try {
+    const refs = await withActor(actor.id, async (tx) => {
+      const rows = await tx.query<{ path: string }>(
+        `SELECT storage_path AS path FROM public.materials
+         UNION ALL SELECT storage_path FROM public.timetables
+         UNION ALL SELECT storage_path FROM public.assignment_attachments
+         UNION ALL SELECT storage_path FROM public.student_timetable_uploads WHERE storage_path IS NOT NULL`,
+      );
+      return new Set(rows.rows.map((r) => r.path));
+    });
+
+    const storage = getStorage();
+    const objects = await storage.listObjects();
+    const seen = new Set<string>();
+    let bytes = 0;
+    let orphanCount = 0;
+    for (const obj of objects) {
+      seen.add(obj.path);
+      bytes += obj.size ?? 0;
+      if (!refs.has(obj.path)) orphanCount += 1;
+    }
+    let missingCount = 0;
+    for (const ref of refs) if (!seen.has(ref)) missingCount += 1;
+    bucket = { scanned: true, count: objects.length, bytes, orphanCount, missingCount, error: undefined };
+  } catch (error) {
+    console.error('[admin/storage] bucket scan failed', { message: error instanceof Error ? error.message : String(error) });
+    bucket = { scanned: false, count: 0, bytes: 0, orphanCount: 0, missingCount: 0, error: 'Storage scan could not be completed. Check server logs and storage configuration.' };
+  }
+
+  return { dbTotals, bucketObjects: bucket };
+}
+
+export async function getAdminSecurityOverview(actor: Actor): Promise<AdminSecurityOverview> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can view security overview.');
+  return withActor(actor.id, async (tx) => {
+    const [activeSessions, res] = await Promise.all([
+      countActiveSessions(tx),
+      tx.query<{ suspended: number | string; disabled: number | string; admins: number | string }>(
+        `SELECT
+          (SELECT count(*)::bigint FROM public.profiles WHERE account_status = 'suspended') AS suspended,
+          (SELECT count(*)::bigint FROM public.profiles WHERE account_status = 'disabled') AS disabled,
+          (SELECT count(*)::bigint FROM public.profiles WHERE role = 'admin') AS admins`,
+      ),
+    ]);
+    const row = res.rows[0] ?? { suspended: 0, disabled: 0, admins: 0 };
+    return {
+      activeSessions,
+      activeSessionsApproximate: activeSessions === null,
+      suspendedAccounts: toNumber(row.suspended ?? 0),
+      disabledAccounts: toNumber(row.disabled ?? 0),
+      adminCount: toNumber(row.admins ?? 0),
+    };
+  });
+}
+
+export async function getAdminIntegrationStatus(actor: Actor): Promise<AdminIntegrationStatus> {
+  if (actor.role !== 'admin') throw forbidden('Only an administrator can view integration status.');
+
+  return withActor(actor.id, async (tx) => {
+    const [aiRes, tgRes] = await Promise.all([
+      tx.query<{ sessions: number | string; attempts: number | string }>(
+        `SELECT
+          (SELECT count(*)::bigint FROM public.ai_study_sessions) AS sessions,
+          (SELECT count(*)::bigint FROM public.ai_quiz_attempts) AS attempts`,
+      ).catch(() => ({ rows: [{ sessions: 0, attempts: 0 }] })),
+      tx.query<{ active_links: number | string; revoked_links: number | string; pending_codes: number | string }>(
+        `SELECT
+          (SELECT count(*)::bigint FROM public.telegram_account_links WHERE revoked_at IS NULL) AS active_links,
+          (SELECT count(*)::bigint FROM public.telegram_account_links WHERE revoked_at IS NOT NULL) AS revoked_links,
+          (SELECT count(*)::bigint FROM public.telegram_link_codes WHERE consumed_at IS NULL AND expires_at > now()) AS pending_codes`,
+      ).catch(() => ({ rows: [{ active_links: 0, revoked_links: 0, pending_codes: 0 }] })),
+    ]);
+    const ai = aiRes.rows[0] ?? { sessions: 0, attempts: 0 };
+    const tg = tgRes.rows[0] ?? { active_links: 0, revoked_links: 0, pending_codes: 0 };
+    const storage = getStorage();
+    return {
+      ai: {
+        configured: Boolean(env.geminiApiKey),
+        model: env.geminiModel || null,
+        studySessions: toNumber(ai.sessions ?? 0),
+        quizAttempts: toNumber(ai.attempts ?? 0),
+      },
+      telegram: {
+        configured: Boolean(env.telegramBotToken && env.telegramWebhookSecret),
+        botUsername: env.telegramBotUsername || null,
+        activeLinks: toNumber(tg.active_links ?? 0),
+        revokedLinks: toNumber(tg.revoked_links ?? 0),
+        pendingLinkCodes: toNumber(tg.pending_codes ?? 0),
+      },
+      storage: {
+        configured: storage.name === 'supabase' ? Boolean(env.supabaseUrl && env.supabaseServiceKey) : true,
+        driver: storage.name,
+        bucket: storage.name === 'supabase' ? storage.bucketName : null,
+      },
+    };
   });
 }

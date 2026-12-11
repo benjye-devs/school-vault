@@ -1,62 +1,50 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requirePageAdmin } from '@/server/auth/guards';
-import { getAdminStats, listAuditLogs } from '@/server/services/admin';
-import { listMaterials } from '@/server/services/materials';
-import { listRequests } from '@/server/services/requests';
+import { getAdminControlCentreOverview } from '@/server/services/admin';
 import { PageHeader, StatTile, StatusBadge } from '@/components/ui';
 import { DonutChart } from '@/components/donut-chart';
-import { formatDateTime, titleCase } from '@/lib/format';
+import { formatDateTime, roleLabel, titleCase } from '@/lib/format';
 
-export const metadata: Metadata = { title: 'Administration' };
+export const metadata: Metadata = { title: 'Admin Overview' };
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
 
 export default async function AdminPage() {
   const actor = await requirePageAdmin();
-
-  const [stats, pending, requests, audit] = await Promise.all([
-    getAdminStats(actor),
-    listMaterials(actor, { status: 'pending', pageSize: 8 }),
-    listRequests(actor, { status: 'open', pageSize: 8 }),
-    listAuditLogs(actor, { pageSize: 10 }),
-  ]);
+  const overview = await getAdminControlCentreOverview(actor);
+  const { stats, pendingMaterials, openRequests, recentAudit, recentRegistrations, storage, attendance } = overview;
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Administration"
-        title="Admin Overview"
-        description="Review submissions, manage accounts, and keep the ClassVault library running smoothly."
+        title="Control Centre Overview"
+        description="Real-time operational visibility across users, academics, attendance, content, and security."
       />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Registered accounts" value={stats.registeredProfiles} />
-        <StatTile label="Students" value={stats.students} />
-        <StatTile label="Representatives" value={stats.representatives} />
-        <StatTile label="Active courses" value={stats.activeCourses} />
-        <StatTile
-          label="Pending registrations"
-          value={stats.pendingRegistrations}
-          href="/admin/registrations"
-          hint="Awaiting approval"
-        />
-        <StatTile
-          label="Pending uploads"
-          value={stats.pendingMaterials}
-          href="/admin/uploads"
-          hint="Waiting for review"
-        />
-        <StatTile label="Approved material" value={stats.approvedMaterials} href="/admin/materials" />
-        <StatTile label="Rejected" value={stats.rejectedMaterials} />
-        <StatTile label="Downloads" value={stats.downloads} hint="Recorded events" />
+        <StatTile label="Registered accounts" value={stats.registeredProfiles} href="/admin/users" />
+        <StatTile label="Active students" value={stats.activeStudents} hint="Approved & active" href="/admin/users?role=student&status=active" />
+        <StatTile label="Course representatives" value={stats.representatives} href="/admin/users?role=course_rep" />
+        <StatTile label="Active courses" value={stats.activeCourses} href="/admin/academic" />
+        <StatTile label="Pending registrations" value={stats.pendingRegistrations} href="/admin/users?tab=registrations" hint="Needs review" />
+        <StatTile label="Pending uploads" value={stats.pendingMaterials} href="/admin/content?tab=uploads" hint="Needs moderation" />
+        <StatTile label="Open requests" value={stats.openRequests} href="/admin/content?tab=requests" />
+        <StatTile label="Attendance sessions" value={attendance.totalSessions} href="/admin/attendance" hint={`${attendance.finalizedSessions} finalized`} />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 xl:grid-cols-3">
         <section className="cv-card p-5">
           <h2 className="text-sm font-semibold">Accounts by role</h2>
-          <p className="mt-1 text-xs text-faint">
-            {stats.registeredProfiles} registered account{stats.registeredProfiles === 1 ? '' : 's'} in
-            total.
-          </p>
+          <p className="mt-1 text-xs text-faint">Live counts from registered profiles.</p>
           <div className="mt-4">
             <DonutChart
               ariaLabel={`Accounts by role: ${stats.students} students, ${stats.representatives} course representatives, ${stats.admins} administrators.`}
@@ -64,11 +52,7 @@ export default async function AdminPage() {
               centerLabel="accounts"
               slices={[
                 { label: 'Students', value: stats.students, color: 'var(--color-accent)' },
-                {
-                  label: 'Course reps',
-                  value: stats.representatives,
-                  color: 'var(--color-ok)',
-                },
+                { label: 'Course reps', value: stats.representatives, color: 'var(--color-ok)' },
                 { label: 'Administrators', value: stats.admins, color: 'var(--color-warn)' },
               ]}
             />
@@ -76,28 +60,18 @@ export default async function AdminPage() {
         </section>
 
         <section className="cv-card p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Waiting for review</h2>
-            <Link href="/admin/uploads" className="text-sm text-accent hover:underline">
-              Review all
-            </Link>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Pending uploads</h2>
+            <Link href="/admin/content?tab=uploads" className="text-sm text-accent hover:underline">Review</Link>
           </div>
-          {pending.items.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">Nothing is waiting for review.</p>
+          {pendingMaterials.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">No uploads are waiting for review.</p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {pending.items.map((material) => (
+              {pendingMaterials.map((material) => (
                 <li key={material.id} className="border-b border-line pb-2 last:border-b-0">
-                  <Link
-                    href={`/materials/${material.id}`}
-                    className="text-sm font-medium text-navy hover:text-accent hover:underline"
-                  >
-                    {material.title}
-                  </Link>
-                  <p className="text-xs text-faint">
-                    {material.courseName} · {material.uploaderName ?? 'Unknown'} ·{' '}
-                    {formatDateTime(material.createdAt)}
-                  </p>
+                  <Link href={`/materials/${material.id}`} className="text-sm font-medium text-navy hover:text-accent hover:underline">{material.title}</Link>
+                  <p className="text-xs text-faint">{material.courseName} ? {material.uploaderName ?? 'Unknown'} ? {formatDateTime(material.createdAt)}</p>
                 </li>
               ))}
             </ul>
@@ -105,79 +79,81 @@ export default async function AdminPage() {
         </section>
 
         <section className="cv-card p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Open requests</h2>
-            <Link href="/admin/requests" className="text-sm text-accent hover:underline">
-              View all
-            </Link>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Storage (database-tracked)</h2>
+            <Link href="/admin/content?tab=storage" className="text-sm text-accent hover:underline">Details</Link>
           </div>
-          {requests.items.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">There are no open requests.</p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {requests.items.map((request) => (
-                <li key={request.id} className="border-b border-line pb-2 last:border-b-0">
-                  <p className="text-sm font-medium text-navy">{request.title}</p>
-                  <p className="text-xs text-faint">
-                    {titleCase(request.kind)} · {request.courseName ?? 'General'} ·{' '}
-                    {request.requesterName ?? 'Unknown'}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
+          <dl className="mt-3 space-y-2 text-sm">
+            <div className="flex justify-between gap-3"><dt className="text-muted">Materials</dt><dd className="font-medium text-navy">{storage.materialCount} ({formatBytes(storage.materialBytes)})</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Timetables</dt><dd className="font-medium text-navy">{storage.timetableCount} ({formatBytes(storage.timetableBytes)})</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Assignment files</dt><dd className="font-medium text-navy">{storage.assignmentFileCount} ({formatBytes(storage.assignmentBytes)})</dd></div>
+            <div className="flex justify-between gap-3 border-t border-line pt-2"><dt className="text-muted">Tracked total</dt><dd className="font-semibold text-navy">{formatBytes(storage.totalBytes)}</dd></div>
+          </dl>
+          <p className="mt-3 text-xs text-faint">Totals are calculated from database-tracked file records; storage bucket objects are cross-checked in Content & Storage.</p>
+        </section>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <section className="cv-card p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-navy">Recent registrations</h2>
+              <p className="mt-1 text-sm text-muted">Latest account requests and decisions.</p>
+            </div>
+            <Link href="/admin/users?tab=registrations" className="cv-btn cv-btn-secondary">Manage</Link>
+          </div>
+          <div className="mt-4 space-y-3">
+            {recentRegistrations.length === 0 ? <p className="text-sm text-muted">No registrations yet.</p> : recentRegistrations.map((r) => (
+              <div key={r.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface-2/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-navy">{r.displayName ?? r.indexNumber}</p>
+                  <p className="mt-1 text-xs text-faint font-mono">{r.indexNumber} ? {r.email ?? 'No email'}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={r.registrationStatus} />
+                  <span className="text-xs text-faint">{formatDateTime(r.requestedAt)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="cv-card p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-navy">Open requests</h2>
+              <p className="mt-1 text-sm text-muted">Student requests requiring attention.</p>
+            </div>
+            <Link href="/admin/content?tab=requests" className="cv-btn cv-btn-secondary">View</Link>
+          </div>
+          <div className="mt-4 space-y-3">
+            {openRequests.length === 0 ? <p className="text-sm text-muted">No open requests.</p> : openRequests.map((request) => (
+              <div key={request.id} className="rounded-2xl border border-line bg-surface-2/20 p-4">
+                <p className="text-sm font-medium text-navy">{request.title}</p>
+                <p className="mt-1 text-xs text-faint">{titleCase(request.kind)} ? {request.courseName ?? 'General'} ? {request.requesterName ?? 'Unknown'}</p>
+              </div>
+            ))}
+          </div>
         </section>
       </div>
 
       <section className="cv-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-navy">Recent activity</h2>
-            <p className="mt-1 text-sm text-muted">A quick view of recent privileged actions across the platform.</p>
+            <h2 className="text-base font-semibold text-navy">Recent admin/security activity</h2>
+            <p className="mt-1 text-sm text-muted">Latest audited privileged actions.</p>
           </div>
-          <Link href="/admin/audit-logs" className="cv-btn cv-btn-secondary">
-            View full log
-          </Link>
+          <Link href="/admin/security" className="cv-btn cv-btn-secondary">Security & audit</Link>
         </div>
         <div className="mt-5 space-y-3">
-          {audit.items.length === 0 ? (
-            <p className="text-sm text-muted">No activity recorded yet.</p>
-          ) : (
-            audit.items.map((entry) => (
-              <div key={entry.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface-2/20 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="font-mono text-xs text-navy">{entry.action}</p>
-                  <p className="mt-1 text-sm text-muted">
-                    {entry.actorName ?? 'System'} · {entry.entityType ?? '—'}
-                  </p>
-                </div>
-                <p className="shrink-0 text-xs text-faint">{formatDateTime(entry.createdAt)}</p>
+          {recentAudit.length === 0 ? <p className="text-sm text-muted">No activity recorded yet.</p> : recentAudit.map((entry) => (
+            <div key={entry.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface-2/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-mono text-xs text-navy">{entry.action}</p>
+                <p className="mt-1 text-sm text-muted">{entry.actorName ?? 'System'}{entry.actorRole ? ` ? ${roleLabel(entry.actorRole)}` : ''} ? {entry.entityType ?? '?'}</p>
               </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section className="cv-card p-5 sm:p-6">
-        <div className="max-w-2xl">
-          <h2 className="text-base font-semibold text-navy">Quick actions</h2>
-          <p className="mt-1 text-sm text-muted">Jump directly to the administrative areas that need attention most often.</p>
-        </div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { href: '/admin/registrations', label: 'Review registrations', detail: 'Approve accounts and assign courses' },
-            { href: '/admin/uploads', label: 'Review uploads', detail: 'Moderate pending submissions' },
-            { href: '/admin/students', label: 'Manage students', detail: 'Accounts and approved index numbers' },
-            { href: '/admin/courses', label: 'Manage courses', detail: 'Course catalog and enrollment' },
-            { href: '/admin/representatives', label: 'Manage representatives', detail: 'Course rep assignments' },
-            { href: '/admin/requests', label: 'Manage requests', detail: 'Student requests and reports' },
-            { href: '/admin/password-resets', label: 'Password resets', detail: 'Issue one-time recovery links' },
-            { href: '/admin/settings', label: 'Settings', detail: 'Platform behavior controls' },
-          ].map((action) => (
-            <Link key={action.href} href={action.href} className="rounded-2xl border border-line bg-surface-2/20 p-4 transition hover:border-line-strong hover:bg-surface">
-              <p className="text-sm font-medium text-navy">{action.label}</p>
-              <p className="mt-1 text-xs leading-5 text-faint">{action.detail}</p>
-            </Link>
+              <p className="shrink-0 text-xs text-faint">{formatDateTime(entry.createdAt)}</p>
+            </div>
           ))}
         </div>
       </section>

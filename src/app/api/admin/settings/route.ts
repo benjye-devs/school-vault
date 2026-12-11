@@ -13,8 +13,9 @@ export async function GET(): Promise<Response> {
   }
 }
 
+const ALLOWED_SETTING_KEYS = ['cr_auto_publish', 'allow_admin_self_approval', 'track_downloads'] as const;
 const schema = z.object({
-  key: z.string().min(1),
+  key: z.enum(ALLOWED_SETTING_KEYS),
   enabled: z.boolean(),
 });
 
