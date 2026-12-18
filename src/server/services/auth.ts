@@ -48,6 +48,11 @@ interface LoginRecordRow {
   registration_status: Actor['registrationStatus'];
   rejection_reason: string | null;
   must_change_password: boolean;
+  school_id: string;
+  school_name: string;
+  school_short_name: string | null;
+  school_abbreviation: string | null;
+  school_logo_path: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -191,7 +196,8 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       async (tx) => {
         const result = await tx.query<LoginRecordRow>(
           `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
-                  registration_status, rejection_reason, must_change_password
+                  registration_status, rejection_reason, must_change_password,
+                  school_id, school_name, school_short_name, school_abbreviation, school_logo_path
              FROM public.fetch_login_record($1)`,
           [indexNumber],
         );
@@ -243,6 +249,14 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       token,
       actor: {
         id: record.profile_id,
+        schoolId: record.school_id,
+        school: {
+          id: record.school_id,
+          name: record.school_name,
+          shortName: record.school_short_name,
+          abbreviation: record.school_abbreviation,
+          logoPath: record.school_logo_path,
+        },
         indexNumber: record.index_number,
         displayName: record.display_name,
         role: record.role,

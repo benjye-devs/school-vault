@@ -130,8 +130,10 @@ UPDATE public.course_enrollments ce SET school_id = c.school_id FROM public.cour
 UPDATE public.materials m SET school_id = c.school_id FROM public.courses c WHERE m.course_id = c.id AND m.school_id IS NULL;
 UPDATE public.material_folders mf SET school_id = c.school_id FROM public.courses c WHERE mf.course_id = c.id AND mf.school_id IS NULL;
 UPDATE public.material_requests mr SET school_id = COALESCE(c.school_id, p.school_id, '00000000-0000-0000-0000-000000000001')
-  FROM public.profiles p LEFT JOIN public.courses c ON c.id = mr.course_id
-  WHERE p.id = mr.requester_id AND mr.school_id IS NULL;
+  FROM public.material_requests target
+  LEFT JOIN public.profiles p ON p.id = target.requester_id
+  LEFT JOIN public.courses c ON c.id = target.course_id
+  WHERE target.id = mr.id AND mr.school_id IS NULL;
 UPDATE public.material_questions q SET school_id = m.school_id FROM public.materials m WHERE q.material_id = m.id AND q.school_id IS NULL;
 UPDATE public.material_answers a SET school_id = q.school_id FROM public.material_questions q WHERE a.question_id = q.id AND a.school_id IS NULL;
 UPDATE public.timetables t SET school_id = COALESCE(p.school_id, '00000000-0000-0000-0000-000000000001') FROM public.profiles p WHERE t.uploaded_by = p.id AND t.school_id IS NULL;
@@ -148,24 +150,24 @@ UPDATE public.notifications n SET school_id = p.school_id FROM public.profiles p
 UPDATE public.download_events d SET school_id = m.school_id FROM public.materials m WHERE d.material_id = m.id AND d.school_id IS NULL;
 UPDATE public.material_views v SET school_id = m.school_id FROM public.materials m WHERE v.material_id = m.id AND v.school_id IS NULL;
 UPDATE public.bookmarks b SET school_id = m.school_id FROM public.materials m WHERE b.material_id = m.id AND b.school_id IS NULL;
-UPDATE public.whatsapp_material_submissions w SET school_id = c.school_id FROM public.courses c WHERE w.course_id = c.id AND w.school_id IS NULL;
+UPDATE public.whatsapp_material_submissions w SET school_id = c.school_id FROM public.courses c WHERE COALESCE(w.approved_course_id, w.proposed_course_id) = c.id AND w.school_id IS NULL;
 UPDATE public.telegram_account_links t SET school_id = p.school_id FROM public.profiles p WHERE t.profile_id = p.id AND t.school_id IS NULL;
 UPDATE public.telegram_link_codes t SET school_id = p.school_id FROM public.profiles p WHERE t.profile_id = p.id AND t.school_id IS NULL;
 UPDATE public.telegram_bot_states t SET school_id = p.school_id FROM public.profiles p WHERE t.profile_id = p.id AND t.school_id IS NULL;
-UPDATE public.study_sessions s SET school_id = p.school_id FROM public.profiles p WHERE s.user_id = p.id AND s.school_id IS NULL;
+UPDATE public.study_sessions s SET school_id = p.school_id FROM public.profiles p WHERE s.profile_id = p.id AND s.school_id IS NULL;
 UPDATE public.study_topics t SET school_id = s.school_id FROM public.study_sessions s WHERE t.session_id = s.id AND t.school_id IS NULL;
-UPDATE public.study_explanations e SET school_id = s.school_id FROM public.study_sessions s WHERE e.session_id = s.id AND e.school_id IS NULL;
+UPDATE public.study_explanations e SET school_id = t.school_id FROM public.study_topics t WHERE e.topic_id = t.id AND e.school_id IS NULL;
 UPDATE public.flashcard_decks d SET school_id = s.school_id FROM public.study_sessions s WHERE d.session_id = s.id AND d.school_id IS NULL;
 UPDATE public.flashcards f SET school_id = d.school_id FROM public.flashcard_decks d WHERE f.deck_id = d.id AND f.school_id IS NULL;
-UPDATE public.flashcard_reviews r SET school_id = p.school_id FROM public.profiles p WHERE r.user_id = p.id AND r.school_id IS NULL;
+UPDATE public.flashcard_reviews r SET school_id = p.school_id FROM public.profiles p WHERE r.profile_id = p.id AND r.school_id IS NULL;
 UPDATE public.quiz_attempts q SET school_id = s.school_id FROM public.study_sessions s WHERE q.session_id = s.id AND q.school_id IS NULL;
 UPDATE public.quiz_attempt_questions q SET school_id = a.school_id FROM public.quiz_attempts a WHERE q.attempt_id = a.id AND q.school_id IS NULL;
 UPDATE public.study_chat_messages m SET school_id = s.school_id FROM public.study_sessions s WHERE m.session_id = s.id AND m.school_id IS NULL;
-UPDATE public.study_topic_progress pgr SET school_id = s.school_id FROM public.study_sessions s WHERE pgr.session_id = s.id AND pgr.school_id IS NULL;
-UPDATE public.study_progress pgr SET school_id = p.school_id FROM public.profiles p WHERE pgr.user_id = p.id AND pgr.school_id IS NULL;
+UPDATE public.study_topic_progress pgr SET school_id = t.school_id FROM public.study_topics t WHERE pgr.topic_id = t.id AND pgr.school_id IS NULL;
+UPDATE public.study_progress pgr SET school_id = p.school_id FROM public.profiles p WHERE pgr.profile_id = p.id AND pgr.school_id IS NULL;
 UPDATE public.ai_study_cache c SET school_id = '00000000-0000-0000-0000-000000000001' WHERE c.school_id IS NULL;
-UPDATE public.ai_usage_events e SET school_id = p.school_id FROM public.profiles p WHERE e.user_id = p.id AND e.school_id IS NULL;
-UPDATE public.independent_study_topics t SET school_id = p.school_id FROM public.profiles p WHERE t.user_id = p.id AND t.school_id IS NULL;
+UPDATE public.ai_usage_events e SET school_id = p.school_id FROM public.profiles p WHERE e.profile_id = p.id AND e.school_id IS NULL;
+UPDATE public.independent_study_topics t SET school_id = p.school_id FROM public.profiles p WHERE t.profile_id = p.id AND t.school_id IS NULL;
 
 -- Enforce NOT NULL on core tenant tables.
 ALTER TABLE public.profiles ALTER COLUMN school_id SET NOT NULL;
@@ -224,6 +226,20 @@ $$;
 CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT public.is_school_admin()
+$$;
+
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_platform_admin boolean NOT NULL DEFAULT false;
+
+-- Platform administrators are created only by the provisioning script and can
+-- never be self-assigned through the web. School admins are not platform admins.
+CREATE OR REPLACE FUNCTION public.is_platform_admin() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT COALESCE(
+    (SELECT p.is_platform_admin
+       FROM public.profiles p
+      WHERE p.id = public.current_user_id()),
+    false
+  )
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_approved_user() RETURNS boolean
@@ -340,7 +356,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 GRANT EXECUTE ON FUNCTION public.is_eligible_for_code_attendance(uuid) TO classvault_app;
 
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_platform_admin boolean NOT NULL DEFAULT false;
 ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS school_id uuid REFERENCES public.schools(id);
 
 -- Backfill settings to GCTU school and make per-school unique.
@@ -442,7 +457,11 @@ RETURNS TABLE (
   registration_status   public.registration_status,
   rejection_reason      text,
   must_change_password  boolean,
-  school_id             uuid
+  school_id             uuid,
+  school_name           text,
+  school_short_name     text,
+  school_abbreviation   text,
+  school_logo_path      text
 )
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
@@ -453,8 +472,10 @@ BEGIN
   RETURN QUERY
   SELECT p.id, p.index_number, p.display_name, p.password_hash, p.role,
          p.account_status, p.registration_status, p.rejection_reason,
-         p.must_change_password, p.school_id
+         p.must_change_password, p.school_id, s.name, s.short_name,
+         s.abbreviation, s.logo_path
     FROM public.profiles p
+    JOIN public.schools s ON s.id = p.school_id
    WHERE p.index_number = upper(btrim(p_index_number));
 END $$;
 
@@ -835,8 +856,9 @@ BEGIN
   IF NEW.school_id IS NOT NULL THEN RETURN NEW; END IF;
   v_school := public.current_school_id();
   IF v_school IS NULL THEN
-    -- allow trusted server/owner flows that set explicit school later
-    RETURN NEW;
+    -- Trusted provisioning/owner flows that do not supply a school are
+    -- backfilled to the legacy GCTU tenant for compatibility.
+    v_school := '00000000-0000-0000-0000-000000000001'::uuid;
   END IF;
   NEW.school_id := v_school;
   RETURN NEW;
@@ -852,7 +874,7 @@ BEGIN
     'telegram_link_codes','telegram_bot_states','study_sessions','study_topics','study_explanations',
     'flashcard_decks','flashcards','flashcard_reviews','quiz_attempts','quiz_attempt_questions',
     'study_chat_messages','study_topic_progress','study_progress','ai_usage_events','independent_study_topics',
-    'course_enrollments','course_representatives','approved_students'
+    'course_enrollments','course_representatives','approved_students','profiles','courses'
   ] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t AND column_name='school_id') THEN
       EXECUTE format('DROP TRIGGER IF EXISTS %I_fill_school_id ON public.%I', t, t);
@@ -868,3 +890,115 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT value FROM public.settings WHERE school_id = public.current_school_id() AND key = p_key
 $$;
 GRANT EXECUTE ON FUNCTION public.read_setting(text) TO classvault_app;
+
+-- ---------------------------------------------------------------------------
+-- Tenant-scoped replacements for the core RLS policies.
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS profiles_select_self_or_admin ON public.profiles;
+CREATE POLICY profiles_select_self_or_admin ON public.profiles
+  FOR SELECT USING (
+    id = public.current_user_id()
+    OR (public.is_admin() AND school_id = public.current_school_id())
+    OR (public.is_course_rep() AND school_id = public.current_school_id() AND role = 'student' AND account_status = 'active' AND registration_status = 'approved')
+  );
+DROP POLICY IF EXISTS profiles_update_self_or_admin ON public.profiles;
+CREATE POLICY profiles_update_self_or_admin ON public.profiles
+  FOR UPDATE USING (id = public.current_user_id() OR (public.is_admin() AND school_id = public.current_school_id()))
+  WITH CHECK (id = public.current_user_id() OR (public.is_admin() AND school_id = public.current_school_id()));
+DROP POLICY IF EXISTS profiles_insert_admin ON public.profiles;
+CREATE POLICY profiles_insert_admin ON public.profiles
+  FOR INSERT WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS profiles_delete_admin ON public.profiles;
+CREATE POLICY profiles_delete_admin ON public.profiles
+  FOR DELETE USING (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS approved_students_select_admin ON public.approved_students;
+CREATE POLICY approved_students_select_admin ON public.approved_students
+  FOR SELECT USING (public.is_admin() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS approved_students_write_admin ON public.approved_students;
+CREATE POLICY approved_students_write_admin ON public.approved_students
+  FOR ALL USING (public.is_admin() AND school_id = public.current_school_id())
+  WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS courses_select_authenticated ON public.courses;
+CREATE POLICY courses_select_authenticated ON public.courses
+  FOR SELECT USING (public.is_approved_user() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS courses_write_admin ON public.courses;
+CREATE POLICY courses_write_admin ON public.courses
+  FOR ALL USING (public.is_admin() AND school_id = public.current_school_id())
+  WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS course_reps_select ON public.course_representatives;
+CREATE POLICY course_reps_select ON public.course_representatives
+  FOR SELECT USING (public.is_approved_user() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS course_reps_write_admin ON public.course_representatives;
+CREATE POLICY course_reps_write_admin ON public.course_representatives
+  FOR ALL USING (public.is_admin() AND school_id = public.current_school_id())
+  WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS course_enrollments_select ON public.course_enrollments;
+CREATE POLICY course_enrollments_select ON public.course_enrollments FOR SELECT USING (
+  school_id = public.current_school_id() AND (
+    public.is_admin() OR (public.is_course_rep() AND public.is_representative_for(course_id)) OR student_id = public.current_user_id()
+  )
+);
+DROP POLICY IF EXISTS course_enrollments_insert_admin ON public.course_enrollments;
+CREATE POLICY course_enrollments_insert_admin ON public.course_enrollments FOR INSERT WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS course_enrollments_update_admin ON public.course_enrollments;
+CREATE POLICY course_enrollments_update_admin ON public.course_enrollments FOR UPDATE USING (public.is_admin() AND school_id = public.current_school_id()) WITH CHECK (public.is_admin() AND school_id = public.current_school_id());
+DROP POLICY IF EXISTS course_enrollments_delete_admin ON public.course_enrollments;
+CREATE POLICY course_enrollments_delete_admin ON public.course_enrollments FOR DELETE USING (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS attendance_sessions_select ON public.attendance_sessions;
+CREATE POLICY attendance_sessions_select ON public.attendance_sessions FOR SELECT USING (
+  public.is_approved_user() AND school_id = public.current_school_id() AND (
+    public.is_admin() OR (public.is_course_rep() AND public.is_representative_for(course_id)) OR public.has_own_attendance_record(id)
+  )
+);
+DROP POLICY IF EXISTS attendance_sessions_insert ON public.attendance_sessions;
+CREATE POLICY attendance_sessions_insert ON public.attendance_sessions FOR INSERT WITH CHECK (
+  public.current_user_id() IS NOT NULL AND school_id = public.current_school_id() AND public.can_manage_course_attendance(course_id)
+);
+DROP POLICY IF EXISTS attendance_sessions_update ON public.attendance_sessions;
+CREATE POLICY attendance_sessions_update ON public.attendance_sessions FOR UPDATE USING (school_id = public.current_school_id() AND public.can_manage_course_attendance(course_id)) WITH CHECK (school_id = public.current_school_id() AND public.can_manage_course_attendance(course_id));
+DROP POLICY IF EXISTS attendance_sessions_delete ON public.attendance_sessions;
+CREATE POLICY attendance_sessions_delete ON public.attendance_sessions FOR DELETE USING (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS attendance_records_select ON public.attendance_records;
+CREATE POLICY attendance_records_select ON public.attendance_records FOR SELECT USING (
+  public.is_approved_user() AND school_id = public.current_school_id() AND (
+    public.is_admin() OR student_id = public.current_user_id() OR public.can_manage_attendance_record(session_id)
+  )
+);
+DROP POLICY IF EXISTS attendance_records_insert ON public.attendance_records;
+CREATE POLICY attendance_records_insert ON public.attendance_records FOR INSERT WITH CHECK (
+  public.current_user_id() IS NOT NULL AND school_id = public.current_school_id() AND public.can_manage_attendance_record(session_id)
+);
+DROP POLICY IF EXISTS attendance_records_update ON public.attendance_records;
+CREATE POLICY attendance_records_update ON public.attendance_records FOR UPDATE USING (school_id = public.current_school_id() AND public.can_manage_attendance_record(session_id)) WITH CHECK (school_id = public.current_school_id() AND public.can_manage_attendance_record(session_id));
+DROP POLICY IF EXISTS attendance_records_delete ON public.attendance_records;
+CREATE POLICY attendance_records_delete ON public.attendance_records FOR DELETE USING (public.is_admin() AND school_id = public.current_school_id());
+
+DROP POLICY IF EXISTS attendance_qr_tokens_select ON public.attendance_qr_tokens;
+CREATE POLICY attendance_qr_tokens_select ON public.attendance_qr_tokens FOR SELECT USING (
+  public.is_approved_user() AND school_id = public.current_school_id() AND (
+    public.is_admin() OR (public.is_course_rep() AND public.is_representative_for((SELECT course_id FROM public.attendance_sessions WHERE id = session_id)))
+  )
+);
+DROP POLICY IF EXISTS attendance_qr_tokens_insert ON public.attendance_qr_tokens;
+CREATE POLICY attendance_qr_tokens_insert ON public.attendance_qr_tokens FOR INSERT WITH CHECK (
+  public.current_user_id() IS NOT NULL AND school_id = public.current_school_id() AND (
+    public.is_admin() OR (public.is_course_rep() AND public.is_representative_for((SELECT course_id FROM public.attendance_sessions WHERE id = session_id)))
+  )
+);
+DROP POLICY IF EXISTS attendance_qr_tokens_delete ON public.attendance_qr_tokens;
+CREATE POLICY attendance_qr_tokens_delete ON public.attendance_qr_tokens FOR DELETE USING (
+  public.current_user_id() IS NOT NULL AND school_id = public.current_school_id() AND (
+    public.is_admin() OR (public.is_course_rep() AND public.is_representative_for((SELECT course_id FROM public.attendance_sessions WHERE id = session_id)))
+  )
+);
+
+DROP POLICY IF EXISTS settings_select_authenticated ON public.settings;
+CREATE POLICY settings_select_authenticated ON public.settings FOR SELECT USING (school_id = public.current_school_id() AND public.is_approved_user());
+DROP POLICY IF EXISTS settings_write_admin ON public.settings;
+CREATE POLICY settings_write_admin ON public.settings FOR ALL USING (public.is_admin() AND school_id = public.current_school_id()) WITH CHECK (public.is_admin() AND school_id = public.current_school_id());

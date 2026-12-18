@@ -167,7 +167,7 @@ export async function getAttendanceAnalytics(
     : '';
   const enrollmentOverlap = [
     ...(end ? [`e.enrolled_on <= ${end}::date`] : []),
-    ...(start ? [`(e.withdrawn_on IS NULL OR e.withdrawn_on >= ${start}::date)`] : []),
+    ...(start ? [`(e.enrolled_on >= ${start}::date) AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= ${start}::date)`] : []),
   ].join(' AND ');
   const rosterDateWhere = enrollmentOverlap ? `AND ${enrollmentOverlap}` : '';
 
