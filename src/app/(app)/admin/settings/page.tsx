@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { requirePageAdmin } from '@/server/auth/guards';
 import { listSettings } from '@/server/services/admin';
+import { getMySchoolSettings } from '@/server/services/schools';
 import { PageHeader } from '@/components/ui';
 import { SettingToggle } from '@/components/admin/settings-actions';
+import { SchoolSettingsForm } from '@/components/admin/school-settings-form';
 
 export const metadata: Metadata = { title: 'Platform Settings' };
 
@@ -26,14 +28,15 @@ const SETTING_LABELS: Record<string, { label: string; description: string; categ
 
 export default async function AdminSettingsPage() {
   const actor = await requirePageAdmin();
-  const settings = await listSettings(actor);
+  const [settings, school] = await Promise.all([listSettings(actor), getMySchoolSettings(actor)]);
   const controllable = settings.filter((setting) => setting.key in SETTING_LABELS);
   const other = settings.filter((setting) => !(setting.key in SETTING_LABELS));
   const categories = ['Access & moderation', 'Content & downloads', 'General'] as const;
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Administration" title="Platform Settings" description="Only backend-enforced settings are shown here. Changes take effect immediately and are audited." />
+      <PageHeader eyebrow="Administration" title="Platform Settings" description="Configure your school profile and backend-enforced platform controls. Changes take effect immediately and are audited." />
+      <SchoolSettingsForm initial={school} />
 
       {categories.map((category) => {
         const items = controllable.filter((s) => SETTING_LABELS[s.key].category === category);

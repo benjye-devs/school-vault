@@ -18,10 +18,10 @@ export function SiteHeader({
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:px-6">
         {actor ? <BackButton /> : null}
         <Link href={actor ? '/dashboard' : '/login'} className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-navy text-white">
-            <Library size={17} />
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-navy text-white overflow-hidden">
+            {actor?.school?.logoPath ? <img src={actor.school.logoPath} alt="" className="h-8 w-8 object-cover" /> : <Library size={17} />}
           </span>
-          <span className="text-[15px] font-semibold tracking-tight text-navy">ClassVault</span>
+          <span className="text-[15px] font-semibold tracking-tight text-navy">{actor?.school?.shortName || actor?.school?.name || 'ClassVault'}</span>
         </Link>
 
         {actor ? (
