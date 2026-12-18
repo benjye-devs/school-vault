@@ -389,6 +389,7 @@ export interface AttendanceSession {
   semester: number;
   sessionDate: string;
   startTime: string;
+  endTime: string | null;
   topic: string | null;
   status: AttendanceSessionStatus;
   hasAttendanceCode: boolean;

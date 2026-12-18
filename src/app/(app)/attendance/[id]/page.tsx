@@ -87,6 +87,29 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
         </section>
       ) : null}
 
+      <div className="cv-card p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Official attendance register</p>
+            <h2 className="text-lg font-semibold text-navy">{actor.school?.name ?? 'School'}</h2>
+            <div className="grid gap-x-6 gap-y-1 text-sm text-muted sm:grid-cols-2">
+              <p><span className="font-medium text-navy">Course:</span> {session.courseName}{session.courseCode ? ` (${session.courseCode})` : ''}</p>
+              <p><span className="font-medium text-navy">Lecturer / Rep:</span> {session.creatorName ?? '—'}</p>
+              <p><span className="font-medium text-navy">Date:</span> {session.sessionDate}</p>
+              <p><span className="font-medium text-navy">Time:</span> {session.startTime}{session.endTime ? ` - ${session.endTime}` : ''}</p>
+              <p><span className="font-medium text-navy">Academic year:</span> {session.academicYear}</p>
+              <p><span className="font-medium text-navy">Semester:</span> {semesterLabel(session.semester)}</p>
+            </div>
+          </div>
+          {canEdit ? (
+            <div className="flex flex-wrap gap-2">
+              <a className="cv-btn-secondary" href={`/api/attendance/sessions/${session.id}/export/pdf`} target="_blank" rel="noreferrer">Download PDF</a>
+              <a className="cv-btn-secondary" href={`/api/attendance/sessions/${session.id}/export/pdf`} target="_blank" rel="noreferrer">Print register</a>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
       <Notice
         tone={
           canEdit && codeStatus && codeStatus.flaggedCount > 0 ? 'warning' : 'info'

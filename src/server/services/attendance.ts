@@ -55,6 +55,7 @@ interface AttendanceSessionRow {
   semester: number;
   session_date: string | Date;
   start_time: string;
+  end_time: string | null;
   topic: string | null;
   status: AttendanceSessionStatus;
   has_attendance_code?: boolean;
@@ -100,6 +101,7 @@ const SELECT_SESSION_BASE = `
          c.semester,
          s.session_date,
          s.start_time,
+         s.end_time,
          s.topic,
          s.status,
          s.attendance_code_hash IS NOT NULL AS has_attendance_code,
@@ -139,6 +141,9 @@ function mapSession(row: AttendanceSessionRow): AttendanceSession {
     typeof row.start_time === 'string'
       ? row.start_time.slice(0, 5)
       : String(row.start_time).slice(0, 5);
+  const endStr = row.end_time
+    ? (typeof row.end_time === 'string' ? row.end_time.slice(0, 5) : String(row.end_time).slice(0, 5))
+    : null;
 
   return {
     id: row.id,
@@ -149,6 +154,7 @@ function mapSession(row: AttendanceSessionRow): AttendanceSession {
     semester: Number(row.semester),
     sessionDate: dateStr,
     startTime: timeStr,
+    endTime: endStr,
     topic: row.topic,
     status: row.status,
     hasAttendanceCode: row.has_attendance_code ?? false,
@@ -197,6 +203,7 @@ export interface CreateSessionInput {
   courseId: string;
   sessionDate: string; // YYYY-MM-DD
   startTime: string;   // HH:mm or HH:mm:ss
+  endTime?: string | null;
   topic?: string | null;
   /**
    * Only honoured for administrators. A course representative can never
@@ -234,6 +241,13 @@ export async function createAttendanceSession(
   // Normalise start time to HH:MM:00
   const parts = startTime.split(':');
   const normalisedTime = `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:00`;
+  const endTime = input.endTime?.trim() || null;
+  let normalisedEndTime: string | null = null;
+  if (endTime) {
+    if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(endTime)) throw badRequest('Please provide a valid finish time (e.g. 11:00).');
+    const ep = endTime.split(':');
+    normalisedEndTime = `${ep[0].padStart(2,'0')}:${ep[1].padStart(2,'0')}:00`;
+  }
 
   const topic = input.topic?.trim() || null;
   if (topic && topic.length > 300) {
@@ -269,20 +283,20 @@ export async function createAttendanceSession(
   const sessionId = await withActor(actor.id, async (tx) => {
     const sessionRes = await tx.query<{ id: string }>(
       `INSERT INTO public.attendance_sessions
-         (course_id, created_by, session_date, start_time, topic, status,
+         (course_id, created_by, session_date, start_time, end_time, topic, status,
           attendance_code_hash, attendance_code_salt, attendance_code_created_by,
           attendance_code_created_at,
           attendance_code_expires_at, attendance_late_deadline,
            location_latitude, location_longitude, location_accuracy_meters,
-           permitted_radius_meters)
+           permitted_radius_meters, school_id)
        VALUES (
-         $1, $2, $3, $4, $5, 'draft', $6, $7, $10,
-         CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,
-         CASE WHEN $6::text IS NULL THEN NULL
-              ELSE clock_timestamp() + ($8::integer * interval '1 minute') END,
-         CASE WHEN $6::text IS NULL OR $9::integer = 0 THEN NULL
-              ELSE clock_timestamp() + (($8::integer + $9::integer) * interval '1 minute') END,
-          $11, $12, $13, $14
+         $1, $2, $3, $4, $5, $6, 'draft', $7, $8, $11,
+         CASE WHEN $7::text IS NULL THEN NULL ELSE clock_timestamp() END,
+         CASE WHEN $7::text IS NULL THEN NULL
+              ELSE clock_timestamp() + ($9::integer * interval '1 minute') END,
+         CASE WHEN $7::text IS NULL OR $10::integer = 0 THEN NULL
+              ELSE clock_timestamp() + (($9::integer + $10::integer) * interval '1 minute') END,
+          $12, $13, $14, $15, $16
        )
        RETURNING id`,
       [
@@ -290,6 +304,7 @@ export async function createAttendanceSession(
         actor.id,
         sessionDate,
         normalisedTime,
+        normalisedEndTime,
         topic,
         generatedCode?.hash ?? null,
         generatedCode?.salt ?? null,
@@ -300,9 +315,13 @@ export async function createAttendanceSession(
          input.location?.longitude ?? null,
          input.location?.accuracyMeters ?? null,
          input.location ? ATTENDANCE_RADIUS_METERS : null,
+        actor.schoolId,
       ],
     );
     const sid = sessionRes.rows[0].id;
+    if (normalisedEndTime) {
+      await tx.query(`UPDATE public.attendance_sessions SET end_time = $2::time WHERE id = $1`, [sid, normalisedEndTime]);
+    }
 
     // Seed pending records for all registered approved students using security-definer helper
     await tx.query(`SELECT public.sync_attendance_session_students($1)`, [sid]);

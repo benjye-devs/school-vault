@@ -218,7 +218,7 @@ describe('administrative flows', () => {
 
     signOut();
     await signIn('ADMIN/OV1', PASSWORD);
-    const actor = { id: admin.id, indexNumber: 'ADMIN/OV1', displayName: 'Overview Admin', role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+    const actor = { id: admin.id, indexNumber: 'ADMIN/OV1', displayName: 'Overview Admin', schoolId: '00000000-0000-0000-0000-000000000001', school: {id:'00000000-0000-0000-0000-000000000001', name:'GCTU', shortName:'GCTU', abbreviation:'GCTU', logoPath:null}, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
 
     const overview = await getAdminControlCentreOverview(actor);
     expect(overview.recentRegistrations.length).toBeGreaterThan(0);
@@ -236,7 +236,7 @@ describe('administrative flows', () => {
     const admin = await createAccount({ indexNumber: 'ADMIN/SET1', password: PASSWORD, role: 'admin' });
     signOut();
     await signIn('ADMIN/SET1', PASSWORD);
-    const actor = { id: admin.id, indexNumber: 'ADMIN/SET1', displayName: null, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+    const actor = { id: admin.id, indexNumber: 'ADMIN/SET1', displayName: null, schoolId: '00000000-0000-0000-0000-000000000001', school: {id:'00000000-0000-0000-0000-000000000001', name:'GCTU', shortName:'GCTU', abbreviation:'GCTU', logoPath:null}, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
 
     await expect(updateSetting(actor, 'not_a_real_setting', true)).rejects.toMatchObject({ status: 400 });
 
@@ -259,7 +259,7 @@ describe('administrative flows', () => {
         );
       }
     });
-    const actor = { id: admin.id, indexNumber: 'ADMIN/PAGE1', displayName: null, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
+    const actor = { id: admin.id, indexNumber: 'ADMIN/PAGE1', displayName: null, schoolId: '00000000-0000-0000-0000-000000000001', school: {id:'00000000-0000-0000-0000-000000000001', name:'GCTU', shortName:'GCTU', abbreviation:'GCTU', logoPath:null}, role: 'admin' as const, accountStatus: 'active' as const, registrationStatus: 'approved' as const, rejectionReason: null, mustChangePassword: false };
     const page1 = await listRequests(actor, { page: 1, pageSize: 10 });
     const page2 = await listRequests(actor, { page: 2, pageSize: 10 });
     expect(page1.total).toBe(25);

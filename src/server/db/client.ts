@@ -328,8 +328,16 @@ export async function withActor<T>(
     if (actorId) {
       await tx.query('SELECT set_config($1, $2, true)', ['app.user_id', actorId]);
     }
-    if (options.schoolId) {
-      await tx.query('SELECT set_config($1, $2, true)', ['app.school_id', options.schoolId]);
+    let schoolId = options.schoolId ?? null;
+    if (!schoolId && actorId) {
+      const r = await tx.query<{ school_id: string | null }>(
+        'SELECT school_id FROM public.profiles WHERE id = $1',
+        [actorId],
+      );
+      schoolId = r.rows[0]?.school_id ?? null;
+    }
+    if (schoolId) {
+      await tx.query('SELECT set_config($1, $2, true)', ['app.school_id', schoolId]);
     }
     return fn(tx);
   });

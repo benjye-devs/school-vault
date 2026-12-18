@@ -214,8 +214,8 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
           <p className="mt-1 text-2xl font-bold text-warn">{counts.late}</p>
         </div>
         <div className="cv-card p-3 text-center">
-          <p className="text-xs font-semibold uppercase tracking-wider text-faint">Pending</p>
-          <p className="mt-1 text-2xl font-bold text-muted">{counts.pending}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">Attendance %</p>
+          <p className="mt-1 text-2xl font-bold text-navy">{counts.total > 0 ? Math.round(((counts.present + counts.late) / counts.total) * 100) : 0}%</p>
         </div>
       </section>
 
@@ -290,50 +290,27 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="cv-table w-full">
+            <table className="cv-table w-full min-w-[760px]">
               <thead>
-                <tr>
-                  <th className="w-12 text-center">#</th>
-                  <th>Student Name</th>
-                  <th>Index Number</th>
-                  <th>GPS Check</th>
-                  <th className="text-right">Attendance Status</th>
+                <tr className="bg-[#102B25] text-white">
+                  <th className="px-4 py-3 text-left">Index Number</th>
+                  <th className="px-4 py-3 text-left">Full Name</th>
+                  <th className="px-4 py-3 text-left">Date</th>
+                  <th className="px-4 py-3 text-left">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filteredRecords.map((rec, index) => {
+                {filteredRecords.map((rec) => {
                   const currentStatus = statuses[rec.studentId] || rec.status;
+                  const statusTone = currentStatus === 'present' ? 'text-green-700 bg-green-50' : currentStatus === 'absent' ? 'text-red-700 bg-red-50' : currentStatus === 'late' ? 'text-amber-700 bg-amber-50' : 'text-muted bg-surface-2';
                   return (
                     <tr key={rec.id} className="hover:bg-surface-2/50 transition-colors">
-                      <td className="text-center text-xs text-faint">{index + 1}</td>
-                      <td>
-                        <span className="font-medium text-navy">
-                          {rec.studentName || 'Student'}
-                        </span>
-                      </td>
-                      <td className="font-mono text-xs text-muted" data-label="Index Number">
-                        {rec.indexNumber}
-                      </td>
-                      <td data-label="GPS Check">
-                        {rec.verificationStatus === 'verified' ? (
-                          <span className="text-xs font-medium text-ok">
-                            Verified
-                            {rec.distanceFromSessionMeters !== null
-                              ? ` · ${rec.distanceFromSessionMeters.toFixed(0)}m`
-                              : ''}
-                          </span>
-                        ) : rec.verificationStatus === 'flagged' ? (
-                          <span className="text-xs font-medium text-warn">
-                            Review
-                            {rec.distanceFromSessionMeters !== null
-                              ? ` · ${rec.distanceFromSessionMeters.toFixed(0)}m`
-                              : ''}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-faint">Not GPS</span>
-                        )}
-                      </td>
-                      <td className="text-right" data-label="Attendance Status">
+                      <td className="font-mono text-xs text-muted px-4 py-3" data-label="Index Number">{rec.indexNumber}</td>
+                      <td className="px-4 py-3" data-label="Full Name"><span className="font-medium text-navy">{rec.studentName || 'Student'}</span></td>
+                      <td className="px-4 py-3 text-sm text-muted" data-label="Date">{session.sessionDate}</td>
+                      <td className="px-4 py-3" data-label="Status">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusTone}`}>{currentStatus.toUpperCase()}</span>
                         {canEdit ? (
                           <div className="inline-flex rounded-lg border border-line p-0.5 shadow-xs">
                             {/* Present button */}
@@ -407,6 +384,7 @@ export function MarkingBoard({ session, canEdit, isAdmin }: MarkingBoardProps) {
                             {currentStatus.charAt(0).toUpperCase() + currentStatus.slice(1)}
                           </span>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );

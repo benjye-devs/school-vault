@@ -11,6 +11,7 @@ const schema = z.object({
   email: z.string().min(1, 'Enter your e-mail address.').max(254),
   programme: z.string().max(120).optional().nullable(),
   level: z.string().max(40).optional().nullable(),
+  schoolId: z.string().uuid().optional().nullable(),
 });
 
 export async function POST(request: Request): Promise<Response> {
@@ -33,6 +34,7 @@ export async function POST(request: Request): Promise<Response> {
       email: body.email,
       programme: body.programme ?? null,
       level: body.level ?? null,
+      schoolId: body.schoolId ?? null,
       ip,
     });
 

@@ -85,11 +85,11 @@ export async function addApprovedStudent(
   try {
     const row = await withActor(actor.id, async (tx) => {
       const result = await tx.query<ApprovedStudentRow>(
-        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
-         VALUES ($1, $2, true, $3)
+        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by, school_id)
+         VALUES ($1, $2, true, $3, $4)
          RETURNING id, index_number, full_name, approved, claimed_at, created_at,
                    NULL::uuid AS registered_profile_id, NULL::text AS registered_name`,
-        [normalised, fullName?.trim() || null, actor.id],
+        [normalised, fullName?.trim() || null, actor.id, actor.schoolId],
       );
       await tx.query(
         `SELECT public.write_audit('approved_student.added', 'approved_student', $1, $2, $3)`,
@@ -245,11 +245,11 @@ export async function importApprovedStudents(
   if (pending.length > 0) {
     await withActor(actor.id, async (tx) => {
       const inserted = await tx.query<{ index_number: string }>(
-        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by)
-         SELECT input.index_number, input.full_name, true, $2
+        `INSERT INTO public.approved_students (index_number, full_name, approved, approved_by, school_id)
+         SELECT input.index_number, input.full_name, true, $2, $3
            FROM jsonb_to_recordset($1::jsonb)
                 AS input(index_number text, full_name text)
-          ON CONFLICT (index_number) DO NOTHING
+          ON CONFLICT (school_id, index_number) DO NOTHING
          RETURNING index_number`,
         [
           JSON.stringify(
@@ -259,6 +259,7 @@ export async function importApprovedStudents(
             })),
           ),
           actor.id,
+          actor.schoolId,
         ],
       );
 
