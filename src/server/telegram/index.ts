@@ -104,7 +104,7 @@ export interface TelegramLinkStatus {
   canLink: boolean;
 }
 
-type UploadStep = 'course' | 'title' | 'academic_year' | 'semester' | 'document';
+type UploadStep = 'course' | 'title' | 'academic_year' | 'semester' | 'document' | 'confirm_course';
 
 interface UploadDraft {
   courseId?: string;
@@ -113,6 +113,12 @@ interface UploadDraft {
   academicYear?: string;
   semester?: number;
   step: UploadStep;
+  fileId?: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  detectedCourseId?: string;
+  detectedCourseLabel?: string;
 }
 
 function readUploadDraft(payload: unknown): UploadDraft {
@@ -665,6 +671,78 @@ async function handleUploadText(telegramUserId: number, chatId: number, text: st
     return true;
   }
 
+  // Handle course confirmation from medium-confidence detection
+  if (draft.step === 'confirm_course') {
+    const lower = answer.toLowerCase().trim();
+    if (lower === '1' || lower.startsWith('yes')) {
+      // Revalidate course authorization using course from bot state
+      const courseId = draft.detectedCourseId;
+      if (!courseId) {
+        await sendMessage(chatId, 'Course confirmation lost. Send /upload to start again.');
+        await clearBotState(telegramUserId);
+        return true;
+      }
+      const allowed = await canUploadIntoCourse(actor, courseId);
+      if (!allowed) {
+        await sendMessage(chatId, 'The selected course is no longer available. Please select from your assigned courses.');
+        const courses = await listUploadableCourses(actor);
+        const courseList = courses.map((c, i) => `${i + 1}. ${c.courseCode ?? ''} - ${c.courseName}`).join('\\n');
+        await sendMessage(chatId, 'Your assigned courses:\\n' + courseList + '\\nSend the course number or code for your material.');
+        // Clear detected course and reset step
+        await upsertBotState(telegramUserId, actor.id, 'upload', {
+          ...draft,
+          step: 'course',
+          courseId: undefined,
+          courseLabel: undefined,
+          fileId: undefined,
+          fileName: undefined,
+          mimeType: undefined,
+          fileSize: undefined,
+        });
+        return true;
+      }
+      // Set the course in the draft and continue to title step
+      draft.courseId = draft.detectedCourseId;
+      draft.courseLabel = draft.detectedCourseLabel;
+      draft.step = 'title';
+      await upsertBotState(telegramUserId, actor.id, 'upload', draft);
+      await sendMessage(chatId, `Course: ${draft.courseLabel}\\n\\nSend the material title (max 120 characters).`);
+      return true;
+    } else if (lower === '2' || lower.startsWith('no') || lower === 'nope') {
+      // Reject the detected course; show assigned courses
+      const courses = await listUploadableCourses(actor);
+      if (courses.length === 0) {
+        await sendMessage(chatId, 'You have no assigned courses. Contact an administrator.');
+        // Clear detected course info
+        await upsertBotState(telegramUserId, actor.id, 'upload', {
+          ...draft,
+          step: 'course',
+          courseId: undefined,
+          courseLabel: undefined,
+          fileId: undefined,
+          fileName: undefined,
+          mimeType: undefined,
+          fileSize: undefined,
+        });
+        return true;
+      }
+      const courseList = courses.map((c, i) => `${i + 1}. ${c.courseCode ?? ''} - ${c.courseName}`).join('\\n');
+      await sendMessage(chatId, 'Your assigned courses:\\n' + courseList + '\\nSend the course number or code for your material.');
+      // Reset step to course selection, retain original document info
+      await upsertBotState(telegramUserId, actor.id, 'upload', {
+        ...draft,
+        step: 'course',
+        courseId: undefined,
+        courseLabel: undefined,
+      });
+      return true;
+    } else {
+      // Invalid response; re-prompt
+      await sendMessage(chatId, 'Please reply with 1 for Yes or 2 for No.');
+      return true;
+    }
+  }
+
   if (draft.step === 'course') {
     const courses = await listUploadableCourses(actor);
     const course = resolveCourseSelection(courses, answer);
@@ -718,6 +796,15 @@ async function handleUploadText(telegramUserId: number, chatId: number, text: st
       return true;
     }
     draft.semester = semester;
+
+    // If we have a retained fileId from medium-confidence detection,
+    // automatically download the original document and upload it.
+    // The representative does NOT need to resend the document.
+    if (draft.fileId) {
+      await uploadRetainedDocument(chatId, telegramUserId, actor, draft);
+      return true;
+    }
+
     draft.step = 'document';
     await upsertBotState(telegramUserId, actor.id, 'upload', draft);
     await sendMessage(chatId, 'Now send the file as a document. Only PDF, PPT, and PPTX are accepted. Send /cancel to stop.');
@@ -755,12 +842,17 @@ async function handleUploadDocument(
     return;
   }
   const draft = readUploadDraft(state.payload);
-  if (draft.step !== 'document' || !draft.courseId || !draft.title || !draft.academicYear || !draft.semester) {
+  if (draft.step !== 'document' || !draft.title || !draft.academicYear || !draft.semester) {
     await sendMessage(chatId, 'The upload details are incomplete. Send /upload to start again.');
     return;
   }
 
   const filename = sanitiseFilename(file.file_name ?? 'telegram-document');
+
+  // Use the retained fileId from medium-confidence detection if available,
+  // otherwise download from the newly-sent Telegram message.
+  const fileIdToUse = draft.fileId ?? file.file_id;
+
   const extension = restrictedExtension(filename);
   if (!extension) {
     await sendMessage(chatId, 'Only PDF, PPT, and PPTX files are accepted.');
@@ -774,7 +866,7 @@ async function handleUploadDocument(
 
   let bytes: Buffer;
   try {
-    const fileInfo = await getTelegramFilePath(file.file_id);
+    const fileInfo = await getTelegramFilePath(fileIdToUse);
     if (fileInfo.fileSize !== undefined && fileInfo.fileSize > maxBytes) {
       await sendMessage(chatId, `That file is too large. The maximum upload size is ${Math.floor(maxBytes / (1024 * 1024))} MB.`);
       return;
@@ -806,6 +898,100 @@ async function handleUploadDocument(
       file: {
         filename,
         declaredType: file.mime_type ?? null,
+        size: bytes.length,
+        bytes,
+      },
+    });
+
+    await clearBotState(telegramUserId);
+    await sendMessage(
+      chatId,
+      `Submission received.\n\n${material.title}\nCourse: ${draft.courseLabel ?? ''}\nStatus: pending administrator review.\n\nYou will see it in ClassVault only after approval.`,
+    );
+    await withTelegramWebhook(async (tx) => {
+      await tx.query(`SELECT public.write_audit('telegram.material.submitted', 'material', $1, $2, $3)`, [
+        material.id,
+        JSON.stringify({
+          courseId: draft.courseId,
+          telegramUserId,
+          title: material.title,
+          fileName: filename,
+          fileSize: bytes.length,
+          sha256: contentSha256,
+        }),
+        actor.id,
+      ]);
+    });
+  } catch (error) {
+    const summary = safeErrorSummary(error);
+    logServerError('telegram.upload.failed', { telegramUserId, summary });
+    await sendMessage(
+      chatId,
+      isAppError(error) ? error.message : 'The material could not be saved. Please try again.',
+    );
+  }
+}
+
+/**
+ * Download the originally-retained Telegram document using the stored fileId
+ * and upload it through the existing uploadMaterial() pipeline.
+ *
+ * This is called after the representative has completed all required metadata
+ * (course, title, academic year, semester) following a medium-confidence course
+ * detection. The original file_id is used — the representative does not need
+ * to resend the document.
+ */
+async function uploadRetainedDocument(
+  chatId: number,
+  telegramUserId: number,
+  actor: Actor,
+  draft: UploadDraft,
+): Promise<void> {
+  const filename = sanitiseFilename(draft.fileName ?? 'telegram-document');
+  const extension = restrictedExtension(filename);
+  if (!extension) {
+    await sendMessage(chatId, 'Only PDF, PPT, and PPTX files are accepted.');
+    return;
+  }
+  const maxBytes = Math.min(TELEGRAM_MAX_DOWNLOAD_BYTES, uploadLimitFor(extension));
+
+  let bytes: Buffer;
+  try {
+    const fileInfo = await getTelegramFilePath(draft.fileId!);
+    if (fileInfo.fileSize !== undefined && fileInfo.fileSize > maxBytes) {
+      await sendMessage(
+        chatId,
+        `That file is too large. The maximum upload size is ${Math.floor(maxBytes / (1024 * 1024))} MB.`
+      );
+      return;
+    }
+    bytes = await downloadTelegramFile(fileInfo.filePath, maxBytes);
+  } catch (error) {
+    const summary = safeErrorSummary(error);
+    logServerError('telegram.retained.download.failed', { telegramUserId, fileId: draft.fileId, summary });
+    await sendMessage(chatId, 'The retained file could not be downloaded from Telegram. Please try sending /upload to start again.');
+    return;
+  }
+
+  const contentSha256 = sha256Hex(bytes);
+
+  try {
+    // Validate before writing anything. The material service validates again.
+    validateUpload({
+      filename,
+      declaredType: draft.mimeType as string | null,
+      size: bytes.length,
+      bytes,
+    });
+
+    const material: Material = await uploadMaterial(actor, {
+      courseId: draft.courseId,
+      title: draft.title,
+      academicYear: draft.academicYear,
+      semester: draft.semester!,
+      file: {
+        filename,
+        declaredType: draft.mimeType as string | null,
         size: bytes.length,
         bytes,
       },
