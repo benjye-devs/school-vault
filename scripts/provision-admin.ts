@@ -85,21 +85,25 @@ async function main(): Promise<void> {
   const passwordHash = await hashPassword(password);
 
   const profileId = await withOwner(async (tx) => {
+    const school = await tx.query<{ id: string }>(`SELECT id FROM public.schools WHERE slug = 'gctu' LIMIT 1`);
+    const schoolId = school.rows[0]?.id;
+    if (!schoolId) throw new Error('Default GCTU school not found. Run migrations first.');
+
     const approved = await tx.query<{ id: string }>(
-      `INSERT INTO public.approved_students (index_number, full_name, approved)
-       VALUES ($1, $2, true)
-       ON CONFLICT (index_number) DO UPDATE SET full_name = coalesce(EXCLUDED.full_name, public.approved_students.full_name)
+      `INSERT INTO public.approved_students (index_number, full_name, approved, school_id)
+       VALUES ($1, $2, true, $3)
+       ON CONFLICT (school_id, index_number) DO UPDATE SET full_name = coalesce(EXCLUDED.full_name, public.approved_students.full_name)
        RETURNING id`,
-      [indexNumber, fullName],
+      [indexNumber, fullName, schoolId],
     );
     const approvedId = approved.rows[0].id;
 
     const profile = await tx.query<{ id: string }>(
       `INSERT INTO public.profiles
-         (index_number, display_name, role, account_status, password_hash, approved_student_id)
-       VALUES ($1, $2, 'admin', 'active', $3, $4)
+         (index_number, display_name, role, account_status, registration_status, password_hash, approved_student_id, school_id)
+       VALUES ($1, $2, 'admin', 'active', 'approved', $3, $4, $5)
        RETURNING id`,
-      [indexNumber, fullName ?? 'Administrator', passwordHash, approvedId],
+      [indexNumber, fullName ?? 'Administrator', passwordHash, approvedId, schoolId],
     );
     const id = profile.rows[0].id;
 
@@ -110,7 +114,7 @@ async function main(): Promise<void> {
 
     await tx.query(
       `SELECT public.write_audit('profile.admin_provisioned', 'profile', $1, $2, $3)`,
-      [id, JSON.stringify({ indexNumber }), id],
+      [id, JSON.stringify({ indexNumber, schoolId }), id],
     );
 
     return id;

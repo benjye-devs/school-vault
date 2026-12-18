@@ -317,7 +317,7 @@ export async function resetDb(): Promise<void> {
 export async function withActor<T>(
   actorId: string | null,
   fn: (tx: Db) => Promise<T>,
-  options: { allowAuth?: boolean } = {},
+  options: { allowAuth?: boolean; schoolId?: string | null } = {},
 ): Promise<T> {
   const db = await getDb();
   return db.transaction(async (tx) => {
@@ -327,6 +327,9 @@ export async function withActor<T>(
     }
     if (actorId) {
       await tx.query('SELECT set_config($1, $2, true)', ['app.user_id', actorId]);
+    }
+    if (options.schoolId) {
+      await tx.query('SELECT set_config($1, $2, true)', ['app.school_id', options.schoolId]);
     }
     return fn(tx);
   });

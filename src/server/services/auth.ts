@@ -62,6 +62,7 @@ export interface RegisterInput {
   email: string;
   programme?: string | null;
   level?: string | null;
+  schoolId?: string | null;
   ip?: string | null;
 }
 export interface RegisterResult {
@@ -117,7 +118,7 @@ export async function registerStudent(input: RegisterInput): Promise<RegisterRes
           profile_id: string;
           registration_status: Actor['registrationStatus'];
         }>(
-          'SELECT profile_id, registration_status FROM public.register_student($1, $2, $3, $4, $5, $6)',
+          'SELECT profile_id, registration_status FROM public.register_student($1, $2, $3, $4, $5, $6, $7)',
           [
             indexNumber,
             passwordHash,
@@ -125,6 +126,7 @@ export async function registerStudent(input: RegisterInput): Promise<RegisterRes
             email,
             programme,
             level,
+            input.schoolId ?? null,
           ],
         );
         return result.rows;

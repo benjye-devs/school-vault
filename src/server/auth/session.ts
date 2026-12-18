@@ -142,6 +142,11 @@ interface SessionRow {
   registration_status: Actor['registrationStatus'];
   rejection_reason: string | null;
   must_change_password: boolean;
+  school_id: string;
+  school_name: string;
+  school_short_name: string | null;
+  school_abbreviation: string | null;
+  school_logo_path: string | null;
 }
 
 /** Resolve a raw session token into the acting principal. */
@@ -156,7 +161,8 @@ export async function resolveActor(token: string): Promise<Actor | null> {
       async (tx) => {
         const result = await tx.query<SessionRow>(
           `SELECT profile_id, index_number, display_name, role, account_status,
-                  registration_status, rejection_reason, must_change_password
+                  registration_status, rejection_reason, must_change_password,
+                  school_id, school_name, school_short_name, school_abbreviation, school_logo_path
              FROM public.resolve_session($1)`,
           [tokenHash],
         );
@@ -183,6 +189,14 @@ export async function resolveActor(token: string): Promise<Actor | null> {
 
   return {
     id: row.profile_id,
+    schoolId: row.school_id,
+    school: {
+      id: row.school_id,
+      name: row.school_name,
+      shortName: row.school_short_name,
+      abbreviation: row.school_abbreviation,
+      logoPath: row.school_logo_path,
+    },
     indexNumber: row.index_number,
     displayName: row.display_name,
     role: row.role,

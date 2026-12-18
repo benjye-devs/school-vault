@@ -20,8 +20,25 @@ export type NotificationKind =
   | 'timetable_published'
   | 'request_updated';
 
+export interface SchoolBranding {
+  id: string;
+  name: string;
+  shortName: string | null;
+  abbreviation: string | null;
+  logoPath: string | null;
+  address?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  country?: string | null;
+  academicYear?: string | null;
+  levelStructure?: string | null;
+}
+
 export interface Actor {
   id: string;
+  schoolId: string;
+  school: SchoolBranding;
   indexNumber: string;
   displayName: string | null;
   role: Role;
