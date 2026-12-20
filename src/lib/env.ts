@@ -55,19 +55,18 @@ export const env = {
     return bool('PGLITE_MEMORY', false);
   },
   /**
-   * Keep one connection per serverless instance.
+   * Database connections per serverless instance.
    *
-   * Supabase's session pooler caps concurrent clients (15 on the current
-   * plan). A per-instance pool of 3 lets five warm Vercel instances consume
-   * the entire allowance, which surfaces as `(EMAXCONNSESSION) max clients
-   * reached in session mode` and was causing login/dashboard failures.
-   *
-   * Production is clamped to one connection even if an old deployment set a
-   * larger value. Local development and tests may override it freely.
+   * Keep this small. Supabase session pooler caps concurrent clients (15 on the
+   * plan that caused `(EMAXCONNSESSION) max clients reached...`), so production
+   * defaults to 1 and is capped at 3 to avoid exhausting the pooler across warm
+   * instances. For real burst capacity (e.g. ~200 simultaneous sign-ins), use
+   * Supabase's transaction pooler and raise DB_POOL_MAX only when
+   * instances * DB_POOL_MAX stays below the pooler limit.
    */
   get dbPoolMax(): number {
     const configured = num('DB_POOL_MAX', 1);
-    return isProduction ? Math.min(configured, 1) : configured;
+    return isProduction ? Math.min(Math.max(configured, 1), 3) : configured;
   },
 
   get supabaseUrl(): string | undefined {

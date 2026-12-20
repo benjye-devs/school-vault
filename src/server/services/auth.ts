@@ -237,6 +237,7 @@ export async function login(input: LoginInput): Promise<LoginResult> {
     const token = await createSession(record.profile_id, {
       ip: input.ip ?? null,
       userAgent: input.userAgent ?? null,
+      schoolId: record.school_id,
     });
 
     logAuth('login_succeeded', {

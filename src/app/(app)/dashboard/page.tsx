@@ -73,6 +73,7 @@ export default async function DashboardPage({
     latestMaterials,
     studentAttendance,
     adminActivity,
+    storage,
   ] = await Promise.all([
     getDashboardInsights(actor, { days, academicYear, semester }),
     isAdmin ? getAdminStats(actor) : Promise.resolve(null),
@@ -80,13 +81,11 @@ export default async function DashboardPage({
     listRequests(actor, {}),
     listUpcomingAssignments(actor, 20),
     listMaterials(actor, { bookmarkedOnly: true, pageSize: 1 }),
-    listMaterials(actor, { pageSize: 50 }),
+    listMaterials(actor, { pageSize: 12 }),
     actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
     isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
+    isAdmin || isRep ? getDashboardStorage(actor) : Promise.resolve(null),
   ]);
-  const storage = isAdmin || isRep
-    ? await getDashboardStorage(actor)
-    : null;
 
   const approvedMaterials = dashboard.courses.reduce((total, course) => total + course.materials, 0);
   const activeAssignments = dashboard.courses.reduce((total, course) => total + course.assignments, 0);

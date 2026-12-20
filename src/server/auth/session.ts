@@ -65,26 +65,30 @@ export function clearSessionCookie(response: NextResponse): void {
 /** Create a session row for an authenticated principal. */
 export async function createSession(
   profileId: string,
-  meta: { ip?: string | null; userAgent?: string | null } = {},
+  meta: { ip?: string | null; userAgent?: string | null; schoolId?: string | null } = {},
 ): Promise<string> {
   const correlationId = await requestCorrelationId();
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + env.sessionTtlSeconds * 1000);
 
   try {
-    await withActor(profileId, async (tx) => {
-      await tx.query(
-        `INSERT INTO sessions (token_hash, profile_id, expires_at, user_agent, ip_address)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [
-          hashToken(token),
-          profileId,
-          expiresAt.toISOString(),
-          meta.userAgent ? meta.userAgent.slice(0, 200) : null,
-          meta.ip ? meta.ip.slice(0, 64) : null,
-        ],
-      );
-    });
+    await withActor(
+      profileId,
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO sessions (token_hash, profile_id, expires_at, user_agent, ip_address)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            hashToken(token),
+            profileId,
+            expiresAt.toISOString(),
+            meta.userAgent ? meta.userAgent.slice(0, 200) : null,
+            meta.ip ? meta.ip.slice(0, 64) : null,
+          ],
+        );
+      },
+      { schoolId: meta.schoolId ?? null },
+    );
   } catch (error) {
     logAuth('session_creation_failed', {
       correlationId,

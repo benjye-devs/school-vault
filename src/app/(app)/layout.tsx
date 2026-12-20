@@ -1,5 +1,4 @@
 import { getActor } from '@/server/auth/session';
-import { countUnreadNotifications } from '@/server/services/notifications';
 import { AppShell } from '@/components/app-shell';
 import { InstallPrompt } from '@/components/install-prompt';
 import { SiteHeader } from '@/components/site-header';
