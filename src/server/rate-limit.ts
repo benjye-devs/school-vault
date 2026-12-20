@@ -1,11 +1,13 @@
 /**
- * Database-backed rate limiting.
+ * Rate limiting.
  *
- * The counters live in Postgres so the limits survive restarts and apply
- * across serverless instances. The `upsert` is atomic, so concurrent requests
- * cannot race past the limit.
+ * Uses Upstash Redis when configured (recommended for burst traffic / serverless),
+ * so login bursts do not consume Supabase/Postgres connections. Falls back to the
+ * Postgres-backed counters when Redis is not configured.
  */
+import { Ratelimit } from '@upstash/ratelimit';
 import { withActor } from '@/server/db/client';
+import { getRedis } from '@/server/redis';
 
 export interface RateLimitOutcome {
   allowed: boolean;
@@ -20,14 +22,41 @@ export interface RateLimitCheck {
   windowSeconds: number;
 }
 
-/**
- * Check several counters in one transaction.
- *
- * Login previously opened two separate transactions just for its account and
- * address counters. On a small Supabase session pool that doubled the chance
- * of `EMAXCONNSESSION` before the password was even checked.
- */
-export async function rateLimitMany(checks: RateLimitCheck[]): Promise<RateLimitOutcome[]> {
+const limiters = new Map<string, Ratelimit>();
+
+function getLimiter(limit: number, windowSeconds: number): Ratelimit {
+  const key = `${limit}:${windowSeconds}`;
+  const existing = limiters.get(key);
+  if (existing) return existing;
+  const redis = getRedis();
+  if (!redis) {
+    throw new Error('Redis is not configured.');
+  }
+  const limiter = new Ratelimit({
+    redis,
+    limiter: Ratelimit.fixedWindow(limit, `${windowSeconds} s`),
+    prefix: 'cv:rl',
+  });
+  limiters.set(key, limiter);
+  return limiter;
+}
+
+async function rateLimitRedis(check: RateLimitCheck): Promise<RateLimitOutcome> {
+  const limiter = getLimiter(check.limit, check.windowSeconds);
+  const result = await limiter.limit(check.key);
+  const retryAfterSeconds = result.success
+    ? check.windowSeconds
+    : Math.max(1, Math.ceil((result.reset - Date.now()) / 1000));
+  const hits = Math.max(0, check.limit - result.remaining);
+  return {
+    allowed: result.success,
+    hits,
+    limit: check.limit,
+    retryAfterSeconds,
+  };
+}
+
+async function rateLimitManyPg(checks: RateLimitCheck[]): Promise<RateLimitOutcome[]> {
   if (checks.length === 0) return [];
 
   const rows = await withActor(null, async (tx) => {
@@ -73,6 +102,25 @@ export async function rateLimitMany(checks: RateLimitCheck[]): Promise<RateLimit
   });
 }
 
+/**
+ * Check several counters.
+ *
+ * Login checks account + IP limits together. On Redis this runs in parallel;
+ * on Postgres it uses one transaction (important for small session pools).
+ */
+export async function rateLimitMany(checks: RateLimitCheck[]): Promise<RateLimitOutcome[]> {
+  if (checks.length === 0) return [];
+  if (getRedis()) {
+    try {
+      return await Promise.all(checks.map((check) => rateLimitRedis(check)));
+    } catch {
+      // Fall back to Postgres if Redis is misconfigured/unavailable.
+      return rateLimitManyPg(checks);
+    }
+  }
+  return rateLimitManyPg(checks);
+}
+
 export async function rateLimit(
   key: string,
   limit: number,
@@ -84,6 +132,7 @@ export async function rateLimit(
 
 /** Remove stale counters so the table does not grow without bound. */
 export async function pruneRateLimits(): Promise<void> {
+  if (getRedis()) return;
   await withActor(null, async (tx) => {
     await tx.query(
       `DELETE FROM rate_limits

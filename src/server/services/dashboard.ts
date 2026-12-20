@@ -4,6 +4,7 @@ import { toNumber, toIso } from '@/server/db/values';
 import { forbidden } from '@/server/errors';
 import { logServerError } from '@/server/logging';
 import { getStorage, type StoredObjectMetadata } from '@/server/storage';
+import { cachedJson } from '@/server/cache';
 
 export interface DashboardCourse {
   id: string;
@@ -125,7 +126,7 @@ function periodWeeks(days: number): string[] {
   return weeks;
 }
 
-export async function getDashboardInsights(
+async function loadDashboardInsights(
   actor: Actor,
   options: { days?: number; academicYear?: string; semester?: number } = {},
 ): Promise<DashboardInsights> {
@@ -417,6 +418,23 @@ export async function getDashboardInsights(
       rate: percentage(result.attendance.present + result.attendance.late, marked),
     },
   };
+}
+
+export async function getDashboardInsights(
+  actor: Actor,
+  options: { days?: number; academicYear?: string; semester?: number } = {},
+): Promise<DashboardInsights> {
+  const days = [30, 90, 180].includes(options.days ?? 90) ? options.days ?? 90 : 90;
+  const key = [
+    'cv:dash:v1',
+    actor.schoolId ?? 'no-school',
+    actor.role,
+    actor.id,
+    String(days),
+    options.academicYear ?? 'all',
+    options.semester ?? 'all',
+  ].join(':');
+  return cachedJson(key, 45, () => loadDashboardInsights(actor, { ...options, days }));
 }
 
 interface StorageReference {

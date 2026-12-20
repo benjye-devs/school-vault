@@ -215,6 +215,17 @@ export const env = {
   get hasTelegram(): boolean {
     return Boolean(str('TELEGRAM_BOT_TOKEN') && str('TELEGRAM_WEBHOOK_SECRET'));
   },
+
+  // Upstash Redis (REST). Optional: when absent, rate limiting falls back to Postgres and caching is skipped.
+  get upstashRedisRestUrl(): string | undefined {
+    return str('UPSTASH_REDIS_REST_URL');
+  },
+  get upstashRedisRestToken(): string | undefined {
+    return str('UPSTASH_REDIS_REST_TOKEN');
+  },
+  get hasUpstashRedis(): boolean {
+    return Boolean(str('UPSTASH_REDIS_REST_URL') && str('UPSTASH_REDIS_REST_TOKEN'));
+  },
 } as const;
 
 export function assertServerOnly(): void {
