@@ -446,7 +446,7 @@ function helpText(): string {
     '',
     'Commands:',
     '/link <code> - Link your ClassVault course representative account',
-    '/upload - Submit a PDF, PPT, or PPTX to one of your assigned courses',
+    '/upload - Submit manually (or just send a PDF, PPT, or PPTX and the details are detected)',
     '/status - Show link and submission status',
     '/cancel - Cancel the current upload',
     '/unlink - Unlink this Telegram account',
@@ -639,6 +639,152 @@ function resolveCourseSelection(courses: Course[], answer: string): Course | nul
     ?? null;
 }
 
+interface DetectedUpload {
+  course: Course;
+  title: string;
+  academicYear: string;
+  semester: number;
+  confidence: 'high' | 'medium';
+}
+
+// Filenames commonly join words with underscores, which count as word
+// characters, so these patterns avoid \b boundaries.
+const UPLOAD_YEAR_PATTERN = /(20\d{2})\s*[/\-]\s*(20\d{2})/;
+const UPLOAD_SEMESTER_PATTERNS = [
+  /sem(?:ester)?\s*[-:]?\s*([1-3])(?![0-9])/i,
+  /([1-3])(?![0-9])\s*sem(?:ester)?/i,
+];
+
+function matchTokens(value: string): string[] {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+}
+
+function courseLabel(course: Course): string {
+  return `${course.courseCode ? `${course.courseCode} - ` : ''}${course.courseName}`;
+}
+
+/**
+ * Infer the upload metadata from a Telegram filename and its caption.
+ *
+ * Only courses the representative is currently assigned to are considered, so
+ * detection cannot widen access. The course record itself supplies the academic
+ * year and semester unless the filename/caption states them explicitly.
+ */
+function detectUploadMetadata(
+  filename: string,
+  caption: string | null,
+  courses: Course[],
+): DetectedUpload | null {
+  if (courses.length === 0) return null;
+
+  const baseName = filename.replace(/\.[a-z0-9]+$/i, ' ');
+  const searchText = `${baseName} ${caption ?? ''}`;
+  const searchTokens = matchTokens(searchText);
+  const searchCompact = searchTokens.join('');
+
+  let best: { course: Course; score: number } | null = null;
+  let tied = false;
+
+  for (const course of courses) {
+    const code = (course.courseCode ?? '').trim();
+    const compactCode = code.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const codeTokens = matchTokens(code);
+    const nameTokens = matchTokens(course.courseName);
+    let score = 0;
+
+    if (compactCode.length >= 3 && searchCompact.includes(compactCode)) {
+      score = 100;
+    } else if (codeTokens.length > 0 && codeTokens.every((token) => searchTokens.includes(token))) {
+      score = 95;
+    } else if (nameTokens.length > 0 && nameTokens.every((token) => searchTokens.includes(token))) {
+      score = 80;
+    } else {
+      const significant = nameTokens.filter((token) => token.length >= 4);
+      if (significant.length > 0) {
+        const hits = significant.filter((token) => searchTokens.includes(token)).length;
+        if (hits > 0) score = 40 + Math.round((hits / significant.length) * 25);
+      }
+    }
+
+    if (score === 0) continue;
+    if (!best || score > best.score) {
+      best = { course, score };
+      tied = false;
+    } else if (score === best.score) {
+      tied = true;
+    }
+  }
+
+  // A single possible destination is unambiguous even when the filename carries
+  // no course identifier at all.
+  if (!best) {
+    if (courses.length !== 1) return null;
+    return buildDetectedUpload(courses[0], baseName, caption, 'high');
+  }
+
+  const confidence = !tied && best.score >= 80 ? 'high' : 'medium';
+  return buildDetectedUpload(best.course, baseName, caption, confidence);
+}
+
+function buildDetectedUpload(
+  course: Course,
+  baseName: string,
+  caption: string | null,
+  confidence: 'high' | 'medium',
+): DetectedUpload {
+  const searchText = `${baseName} ${caption ?? ''}`;
+  const yearMatch = searchText.match(UPLOAD_YEAR_PATTERN);
+  const academicYear = yearMatch ? `${yearMatch[1]}/${yearMatch[2]}` : course.academicYear;
+
+  let semester = course.semester;
+  for (const pattern of UPLOAD_SEMESTER_PATTERNS) {
+    const match = searchText.match(pattern);
+    if (match) {
+      semester = Number(match[1]);
+      break;
+    }
+  }
+  if (!Number.isInteger(semester) || semester < 1 || semester > 3) semester = course.semester;
+
+  const captionTitle = compactText(caption, 120) ?? '';
+  let title = captionTitle;
+  if (!title) {
+    const stripped = baseName
+      .replace(UPLOAD_YEAR_PATTERN, ' ')
+      .replace(/sem(?:ester)?\s*[-:]?\s*[1-3](?![0-9])/gi, ' ')
+      .replace(/[1-3](?![0-9])\s*sem(?:ester)?/gi, ' ')
+      .replace(/[^a-z0-9]+/gi, ' ')
+      .trim();
+    const ignore = new Set([...matchTokens(course.courseCode ?? ''), ...matchTokens(course.courseName)]);
+    const parts = matchTokens(stripped).filter((token) => !ignore.has(token));
+    title = (parts.length > 0 ? parts.join(' ') : stripped).slice(0, 120);
+    title = title.charAt(0).toUpperCase() + title.slice(1);
+  }
+  if (!title) title = course.courseName;
+
+  return { course, title, academicYear, semester, confidence };
+}
+
+function uploadDraftFromDetection(
+  detected: DetectedUpload,
+  file: { file_id: string; file_name?: string; mime_type?: string; file_size?: number },
+): UploadDraft {
+  return {
+    step: 'document',
+    courseId: detected.course.id,
+    courseLabel: courseLabel(detected.course),
+    title: detected.title,
+    academicYear: detected.academicYear,
+    semester: detected.semester,
+    fileId: file.file_id,
+    fileName: file.file_name ?? 'telegram-document',
+    mimeType: file.mime_type,
+    fileSize: file.file_size,
+    detectedCourseId: detected.course.id,
+    detectedCourseLabel: courseLabel(detected.course),
+  };
+}
+
 async function handleUploadCommand(chatId: number, telegramUserId: number): Promise<void> {
   const linked = await requireLinkedRepresentative(telegramUserId);
   if ('error' in linked) {
@@ -652,7 +798,7 @@ async function handleUploadCommand(chatId: number, telegramUserId: number): Prom
   }
   const draft: UploadDraft = { step: 'course' };
   await upsertBotState(telegramUserId, linked.actor.id, 'upload', draft);
-  await sendMessage(chatId, `${await courseSelectionText(linked.actor)}\n\nReply with a course number or code.`);
+  await sendMessage(chatId, `${await courseSelectionText(linked.actor)}\n\nReply with a course number or code, or simply send the file and its details will be detected automatically.`);
 }
 
 async function handleUploadText(telegramUserId: number, chatId: number, text: string): Promise<boolean> {
@@ -709,9 +855,14 @@ async function handleUploadText(telegramUserId: number, chatId: number, text: st
         });
         return true;
       }
-      // Set the course in the draft and continue to title step
+      // Set the course in the draft. A detected file already carries all the
+      // metadata, so complete the submission without further questions.
       draft.courseId = draft.detectedCourseId;
       draft.courseLabel = draft.detectedCourseLabel;
+      if (draft.fileId && draft.title && draft.academicYear && draft.semester) {
+        await uploadRetainedDocument(chatId, telegramUserId, actor, draft);
+        return true;
+      }
       draft.step = 'title';
       await upsertBotState(telegramUserId, actor.id, 'upload', draft);
       await sendMessage(chatId, `Course: ${draft.courseLabel}\\n\\nSend the material title (max 120 characters).`);
@@ -764,7 +915,17 @@ async function handleUploadText(telegramUserId: number, chatId: number, text: st
       return true;
     }
     draft.courseId = course.id;
-    draft.courseLabel = `${course.courseCode ? `${course.courseCode} - ` : ''}${course.courseName}`;
+    draft.courseLabel = courseLabel(course);
+    // When a document was retained because its course could not be detected,
+    // infer the remaining metadata from that file and finish in one reply.
+    if (draft.fileId) {
+      const inferred = detectUploadMetadata(draft.fileName ?? '', null, [course]);
+      draft.title = draft.title || inferred?.title || course.courseName;
+      draft.academicYear = draft.academicYear || inferred?.academicYear || course.academicYear;
+      draft.semester = draft.semester || inferred?.semester || course.semester;
+      await uploadRetainedDocument(chatId, telegramUserId, actor, draft);
+      return true;
+    }
     draft.step = 'title';
     await upsertBotState(telegramUserId, actor.id, 'upload', draft);
     await sendMessage(chatId, `Course: ${draft.courseLabel}\n\nSend the material title (max 120 characters).`);
@@ -833,10 +994,62 @@ function sanitiseFilename(name: string): string {
   return (trimmed.length > 0 ? trimmed : 'telegram-document').slice(0, 180);
 }
 
+/**
+ * Detect the upload details directly from a document sent in chat.
+ *
+ * A high-confidence match is uploaded immediately. An ambiguous course costs
+ * one yes/no confirmation; a file with no course identifier costs one course
+ * selection. In every case the file is retained, so it never has to be resent.
+ */
+async function detectAndStageUpload(
+  chatId: number,
+  telegramUserId: number,
+  actor: Actor,
+  file: { file_id: string; file_name?: string; mime_type?: string; file_size?: number },
+  caption: string | null,
+): Promise<void> {
+  const courses = await listUploadableCourses(actor);
+  if (courses.length === 0) {
+    await sendMessage(chatId, 'You have no active course assignments. Contact an administrator.');
+    return;
+  }
+
+  const detected = detectUploadMetadata(file.file_name ?? '', caption, courses);
+  if (!detected) {
+    await upsertBotState(telegramUserId, actor.id, 'upload', {
+      step: 'course',
+      fileId: file.file_id,
+      fileName: file.file_name ?? 'telegram-document',
+      mimeType: file.mime_type,
+      fileSize: file.file_size,
+    });
+    await sendMessage(chatId, `I couldn't detect the course from that file. ${await courseSelectionText(actor)}`);
+    return;
+  }
+
+  if (!(await canUploadIntoCourse(actor, detected.course.id))) {
+    await sendMessage(chatId, 'You are not currently assigned to that course.');
+    return;
+  }
+
+  const draft = uploadDraftFromDetection(detected, file);
+  if (detected.confidence === 'medium') {
+    await upsertBotState(telegramUserId, actor.id, 'upload', { ...draft, step: 'confirm_course' });
+    await sendMessage(
+      chatId,
+      `Is this ${draft.courseLabel} - ${draft.title}? Reply 1 to upload it, or 2 to choose a different course.`,
+    );
+    return;
+  }
+
+  await uploadRetainedDocument(chatId, telegramUserId, actor, draft);
+}
+
 async function handleUploadDocument(
   chatId: number,
   telegramUserId: number,
   file: { file_id: string; file_name?: string; mime_type?: string; file_size?: number },
+  caption: string | null,
 ): Promise<void> {
   const linked = await requireLinkedRepresentative(telegramUserId);
   if ('error' in linked) {
@@ -845,15 +1058,15 @@ async function handleUploadDocument(
   }
   const { actor } = linked;
   const state = await getBotState(telegramUserId);
-  if (!state || state.state !== 'upload' || state.profile_id !== actor.id) {
-    await sendMessage(chatId, 'Send /upload first and complete the course, title, academic year, and semester steps.');
+  const manual = state && state.state === 'upload' && state.profile_id === actor.id
+    ? readUploadDraft(state.payload)
+    : null;
+
+  if (!manual || manual.step !== 'document' || !manual.title || !manual.academicYear || !manual.semester) {
+    await detectAndStageUpload(chatId, telegramUserId, actor, file, caption);
     return;
   }
-  const draft = readUploadDraft(state.payload);
-  if (draft.step !== 'document' || !draft.title || !draft.academicYear || !draft.semester) {
-    await sendMessage(chatId, 'The upload details are incomplete. Send /upload to start again.');
-    return;
-  }
+  const draft = manual;
 
   const filename = sanitiseFilename(file.file_name ?? 'telegram-document');
 
@@ -900,8 +1113,8 @@ async function handleUploadDocument(
 
     const material: Material = await uploadMaterial(actor, {
       courseId: draft.courseId ?? '',
-      title: draft.title,
-      academicYear: draft.academicYear,
+      title: draft.title ?? '',
+      academicYear: draft.academicYear ?? '',
       semester: draft.semester!,
       file: {
         filename,
@@ -1083,7 +1296,7 @@ async function processMessage(update: TelegramUpdate): Promise<void> {
   });
 
   if (message.document) {
-    await handleUploadDocument(message.chat.id, telegramUserId, message.document);
+    await handleUploadDocument(message.chat.id, telegramUserId, message.document, message.caption ?? null);
     return;
   }
 

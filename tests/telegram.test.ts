@@ -61,13 +61,14 @@ function textUpdate(text: string, telegramUserId = TELEGRAM_USER): Record<string
 
 function documentUpdate(
   filename: string,
-  options: { mime?: string; size?: number; telegramUserId?: number } = {},
+  options: { mime?: string; size?: number; telegramUserId?: number; caption?: string } = {},
 ): Record<string, unknown> {
   return telegramUpdate(nextUpdateId++, {
     message_id: nextUpdateId,
     date: Math.floor(Date.now() / 1000),
     from: { id: options.telegramUserId ?? TELEGRAM_USER, is_bot: false, username: 'classvault_rep' },
     chat: { id: options.telegramUserId ?? TELEGRAM_USER, type: 'private' },
+    caption: options.caption,
     document: {
       file_id: 'telegram-file-id',
       file_unique_id: 'telegram-file-unique',
@@ -95,7 +96,10 @@ async function sendText(app: string, telegramUserId = TELEGRAM_USER): Promise<vo
   expect(result.status).toBe(200);
 }
 
-async function sendDocument(filename: string, options: { mime?: string; size?: number } = {}): Promise<void> {
+async function sendDocument(
+  filename: string,
+  options: { mime?: string; size?: number; caption?: string } = {},
+): Promise<void> {
   const result = await sendWebhook(documentUpdate(filename, options));
   expect(result.status).toBe(200);
 }
@@ -178,6 +182,15 @@ async function latestMaterial(): Promise<{
          FROM public.materials
         ORDER BY created_at DESC
         LIMIT 1`,
+    );
+    return result.rows[0] ?? null;
+  });
+}
+
+async function materialDetails(): Promise<{ academic_year: string; semester: number } | null> {
+  return withOwner(async (tx) => {
+    const result = await tx.query<{ academic_year: string; semester: number }>(
+      `SELECT academic_year, semester FROM public.materials ORDER BY created_at DESC LIMIT 1`,
     );
     return result.rows[0] ?? null;
   });
@@ -573,6 +586,84 @@ describe('Telegram document uploads', () => {
     const removedPath = removeSpy.mock.calls.at(-1)?.[0] ?? '';
     expect(removedPath).toContain('materials/');
     removeSpy.mockRestore();
+  });
+});
+
+describe('Telegram smart upload detection', () => {
+  it('uploads a document directly when the filename identifies the course', async () => {
+    const rep = await createRepresentative();
+    await linkTelegramUser(rep.id);
+    downloadBytes = samplePdf('detected');
+
+    await sendDocument('CSC401_Lecture_4_2025-2026_Sem2.pdf', { mime: 'application/pdf' });
+
+    const material = await latestMaterial();
+    expect(material?.course_id).toBe(rep.courseId);
+    expect(material?.title).toBe('Lecture 4');
+    expect(material?.status).toBe('pending');
+    expect(await materialDetails()).toEqual({ academic_year: '2025/2026', semester: 2 });
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0]).toContain('pending administrator review');
+  });
+
+  it('uses the caption as the title and the course record for year and semester', async () => {
+    const rep = await createRepresentative();
+    await linkTelegramUser(rep.id);
+    downloadBytes = samplePdf('caption');
+
+    await sendDocument('CSC401.pdf', { mime: 'application/pdf', caption: 'Normalisation revision slides' });
+
+    const material = await latestMaterial();
+    expect(material?.title).toBe('Normalisation revision slides');
+    expect(await materialDetails()).toEqual({ academic_year: '2024/2025', semester: 1 });
+  });
+
+  it('uploads without questions when the representative has only one course', async () => {
+    const rep = await createRepresentative();
+    await linkTelegramUser(rep.id);
+    downloadBytes = samplePdf('single-course');
+
+    await sendDocument('week4.pdf', { mime: 'application/pdf' });
+
+    expect((await latestMaterial())?.course_id).toBe(rep.courseId);
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0]).toContain('pending administrator review');
+  });
+
+  it('asks one confirmation when the course match is ambiguous', async () => {
+    const rep = await createRepresentative();
+    const secondCourse = await createCourse({ courseName: 'Operating Systems', courseCode: 'CSC305' });
+    await appointRepresentative(rep.id, [rep.courseId, secondCourse]);
+    await linkTelegramUser(rep.id);
+    downloadBytes = samplePdf('ambiguous');
+
+    await sendDocument('CSC401_CSC305_slides.pdf', { mime: 'application/pdf' });
+
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0]).toContain('Reply 1 to upload it');
+
+    await sendText('1');
+
+    expect(sentMessages.at(-1)).toContain('pending administrator review');
+    expect((await latestMaterial())?.course_id).toBe(rep.courseId);
+  });
+
+  it('asks for the course once, then uploads the retained file without more questions', async () => {
+    const rep = await createRepresentative();
+    const secondCourse = await createCourse({ courseName: 'Operating Systems', courseCode: 'CSC305' });
+    await appointRepresentative(rep.id, [rep.courseId, secondCourse]);
+    await linkTelegramUser(rep.id);
+    downloadBytes = samplePdf('retained');
+
+    await sendDocument('week4.pdf', { mime: 'application/pdf' });
+
+    expect(sentMessages[0]).toContain("couldn't detect the course");
+
+    await sendText('CSC401');
+
+    expect(sentMessages.at(-1)).toContain('pending administrator review');
+    expect((await latestMaterial())?.course_id).toBe(rep.courseId);
+    expect(await getStorage().exists((await latestMaterial())?.storage_path ?? '')).toBe(true);
   });
 });
 
