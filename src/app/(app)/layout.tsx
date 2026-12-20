@@ -6,7 +6,8 @@ import { SiteHeader } from '@/components/site-header';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await getActor();
-  const unreadCount = actor ? await countUnreadNotifications(actor) : 0;
+  // Don't block shell rendering on the unread count; the bell fetches the real value client-side.
+  const unreadCount = 0;
 
   // Fallback for unauthenticated edge cases; guarded pages redirect before here.
   if (!actor) {

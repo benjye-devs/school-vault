@@ -115,6 +115,7 @@ export function LoginForm() {
           : null,
   );
   const [busy, setBusy] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,6 +134,7 @@ export function LoginForm() {
       return;
     }
 
+    setRedirecting(true);
     router.push(result.data?.user?.registrationStatus === 'approved' ? '/dashboard' : '/pending');
     router.refresh();
   }
@@ -181,11 +183,11 @@ export function LoginForm() {
           />
         </AuthField>
 
-        <button type="submit" className="auth-btn" disabled={busy}>
-          {busy ? (
+        <button type="submit" className="auth-btn" disabled={busy || redirecting} aria-busy={busy || redirecting}>
+          {busy || redirecting ? (
             <>
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              Signing in…
+              {redirecting ? 'Opening dashboard…' : 'Signing in…'}
             </>
           ) : (
             <>
@@ -193,6 +195,16 @@ export function LoginForm() {
             </>
           )}
         </button>
+        {busy && !redirecting ? (
+          <p className="text-sm text-muted" role="status" aria-live="polite">
+            Checking your account. This can take a few seconds…
+          </p>
+        ) : null}
+        {redirecting ? (
+          <p className="text-sm text-muted" role="status" aria-live="polite">
+            Signed in. Loading your dashboard…
+          </p>
+        ) : null}
       </div>
 
       <div className="auth-foot">
