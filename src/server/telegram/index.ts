@@ -167,6 +167,14 @@ function mapActor(row: ProfileRow): Actor {
     registrationStatus: row.registration_status,
     rejectionReason: row.rejection_reason,
     mustChangePassword: row.must_change_password,
+    schoolId: row.index_number,
+    school: {
+      id: row.index_number,
+      name: row.index_number,
+      shortName: '',
+      abbreviation: '',
+      logoPath: '',
+    },
   };
 }
 
@@ -891,10 +899,10 @@ async function handleUploadDocument(
     });
 
     const material: Material = await uploadMaterial(actor, {
-      courseId: draft.courseId,
+      courseId: draft.courseId ?? '',
       title: draft.title,
       academicYear: draft.academicYear,
-      semester: draft.semester,
+      semester: draft.semester!,
       file: {
         filename,
         declaredType: file.mime_type ?? null,
@@ -985,9 +993,9 @@ async function uploadRetainedDocument(
     });
 
     const material: Material = await uploadMaterial(actor, {
-      courseId: draft.courseId,
-      title: draft.title,
-      academicYear: draft.academicYear,
+      courseId: draft.courseId ?? '',
+      title: draft.title ?? '',
+      academicYear: draft.academicYear ?? '',
       semester: draft.semester!,
       file: {
         filename,
