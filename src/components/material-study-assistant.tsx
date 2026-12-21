@@ -26,10 +26,10 @@ interface ChatTurn {
 }
 
 type StudyApiPayload =
-  | { ok: true; mode: 'summary'; text: string; interactionId: string }
-  | { ok: true; mode: 'quiz'; questions: StudyQuizQuestion[]; interactionId: string }
-  | { ok: true; mode: 'flashcards'; cards: StudyFlashcard[]; interactionId: string }
-  | { ok: true; mode: 'ask'; answer: string; interactionId: string };
+  | { ok: true; mode: 'summary'; text: string }
+  | { ok: true; mode: 'quiz'; questions: StudyQuizQuestion[] }
+  | { ok: true; mode: 'flashcards'; cards: StudyFlashcard[] }
+  | { ok: true; mode: 'ask'; answer: string };
 
 const STARTER_PROMPTS = [
   'Explain the main concepts in simple terms.',
@@ -64,7 +64,6 @@ export function MaterialStudyAssistant({
   // Multi-turn Q&A state
   const [questionInput, setQuestionInput] = useState('');
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
-  const [interactionId, setInteractionId] = useState<string | null>(null);
 
   const isBusy = busyMode !== null;
 
@@ -137,10 +136,13 @@ export function MaterialStudyAssistant({
     setChatTurns((prev) => [...prev, { role: 'user', text: trimmed }]);
     setQuestionInput('');
 
+    const history = chatTurns
+      .slice(-10)
+      .map((turn) => ({ role: turn.role, content: turn.text }));
     const result = await apiPost<StudyApiPayload>(`/api/materials/${materialId}/study`, {
       mode: 'ask',
       question: trimmed,
-      ...(interactionId ? { previousInteractionId: interactionId } : {}),
+      ...(history.length > 0 ? { history } : {}),
     });
     setBusyMode(null);
 
@@ -151,13 +153,11 @@ export function MaterialStudyAssistant({
       return;
     }
 
-    setInteractionId(result.data.interactionId);
     setChatTurns((prev) => [...prev, { role: 'assistant', text: result.data!.mode === 'ask' ? result.data!.answer : '' }]);
   }
 
   function resetChat() {
     setChatTurns([]);
-    setInteractionId(null);
     setError(null);
   }
 
@@ -189,7 +189,7 @@ export function MaterialStudyAssistant({
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             <Sparkles size={16} className="text-accent" />
             AI Study Assistant
-            <Badge tone="accent">Gemini</Badge>
+            <Badge tone="accent">Arena AI</Badge>
           </h2>
           <p className="mt-1 text-sm text-muted">
             Study <span className="font-medium text-ink">{materialTitle}</span> with instant
@@ -258,8 +258,8 @@ export function MaterialStudyAssistant({
 
       {!aiEnabled ? (
         <div className="mt-4">
-          <Notice tone="info" title="Gemini API key required">
-            Set <code className="font-mono text-xs">GEMINI_API_KEY</code> in your server
+          <Notice tone="info" title="AI API key required">
+            Set <code className="font-mono text-xs">AI_API_KEY</code> in your server
             environment (<code className="font-mono text-xs">.env.local</code>) to enable AI
             summaries, practice quizzes, flashcards, and material Q&amp;A.
           </Notice>
@@ -319,7 +319,7 @@ export function MaterialStudyAssistant({
                     }`}
                   >
                     <p className="mb-1 text-xs font-semibold text-muted">
-                      {turn.role === 'user' ? 'You' : 'Gemini Study Assistant'}
+                      {turn.role === 'user' ? 'You' : 'AI Study Assistant'}
                     </p>
                     <p className="whitespace-pre-wrap break-words">{turn.text}</p>
                   </li>
@@ -377,7 +377,7 @@ export function MaterialStudyAssistant({
               <div className="cv-skeleton h-4 w-2/3" />
               <div className="cv-skeleton h-4 w-full" />
               <div className="cv-skeleton h-4 w-5/6" />
-              <p className="pt-1 text-xs text-muted">Summarising this material with Gemini…</p>
+              <p className="pt-1 text-xs text-muted">Summarising this material…</p>
             </div>
           ) : summaryText ? (
             <div className="rounded-lg border border-line bg-canvas/30 p-4">

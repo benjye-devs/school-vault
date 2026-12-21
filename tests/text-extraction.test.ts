@@ -2,7 +2,7 @@
  * Lecture text extraction.
  *
  * These are unit tests of the extractor: real Office/PDF/spreadsheet bytes in,
- * stable page/slide references out. The database, authorisation and Gemini
+ * stable page/slide references out. The database, authorisation and AI
  * sides are covered by `ai-learning.test.ts`.
  */
 import ExcelJS from 'exceljs';

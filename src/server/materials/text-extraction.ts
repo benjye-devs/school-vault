@@ -3,7 +3,7 @@
  *
  * PDFs are read page by page, PowerPoint and Word files slide by slide through
  * the existing `readOfficeOutline` reader, and spreadsheets sheet by sheet.
- * A scanned PDF with no text layer (or an image/video) is handed to Gemini as
+ * A scanned PDF with no text layer (or an image/video) is handed to the AI provider as
  * a media block instead of pretending the extraction succeeded.
  *
  * No macro, external relationship or embedded object is ever executed.
@@ -11,7 +11,7 @@
 import { env } from '@/lib/env';
 import type { Material } from '@/lib/types';
 import { badRequest } from '@/server/errors';
-import type { GeminiMediaBlock } from '@/server/ai/gemini';
+import type { AiMediaBlock } from '@/server/ai/provider';
 import { canonicalMime, isVideoExtension } from './file-policy';
 import { readOfficeOutline } from './office-preview';
 
@@ -33,7 +33,7 @@ export type StudySource =
     }
   | {
       kind: 'media';
-      media: GeminiMediaBlock;
+      media: AiMediaBlock;
       label: string;
       reason: string;
     };
@@ -79,7 +79,7 @@ function finishText(
   extras: { pageCount?: number | null; slideCount?: number | null; label: string },
   alreadyTruncated = false,
 ): StudySource {
-  const maxChars = env.geminiMaxInputChars;
+  const maxChars = env.aiMaxInputChars;
   let totalChars = 0;
   let truncated = alreadyTruncated;
   const limited: SourceChunk[] = [];
@@ -140,7 +140,7 @@ async function readPdf(bytes: Buffer): Promise<StudySource> {
     }
     const total = chunks.reduce((sum, chunk) => sum + chunk.text.length, 0);
     if (total < MIN_PDF_TEXT_CHARS) {
-      // A scanned PDF: no text layer. Gemini can read the document directly.
+      // A scanned PDF: no text layer, so it is handed over as a media block.
       return mediaSource(bytes, 'pdf', 'This PDF has no extractable text layer, so the pages were read as images.');
     }
     return finishText(chunks, { pageCount: result.total ?? result.pages?.length ?? null, label: 'PDF' });

@@ -2,7 +2,7 @@
  * AI Study Hub (Independent Topic Learning) integration tests.
  *
  * Exercises the real Next.js route handlers, session cookies, PGlite with
- * row-level security, and the shared Gemini client boundary (mocked at `@google/genai`).
+ * row-level security, and the AI provider boundary (HTTP faked via `./ai-mock`).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -18,13 +18,19 @@ import { withOwner } from '@/server/db/client';
 import { RATE_LIMITS } from '@/server/rate-limit';
 import type { Actor } from '@/lib/types';
 
-const { createInteractionMock } = vi.hoisted(() => ({
-  createInteractionMock: vi.fn(),
-}));
+import {
+  aiFetchMock,
+  installAiFetchMock,
+  queueAiResponse,
+  resetAiMock,
+  setAiDefaultResponse,
+} from './ai-mock';
+
+installAiFetchMock();
 
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class MockGoogleGenAI {
-    interactions = { create: createInteractionMock };
+    interactions = { create: aiFetchMock };
   },
 }));
 
@@ -98,22 +104,22 @@ describe('AI Study Hub (Independent Learning)', () => {
   let studentB: { id: string; indexNumber: string };
   let enrolledCourseId: string;
   let unenrolledCourseId: string;
-  const previousGeminiKey = process.env.GEMINI_API_KEY;
+  const previousAiKey = process.env.AI_API_KEY;
 
   beforeAll(async () => {
     await createTestDatabase();
   });
 
   afterAll(() => {
-    if (previousGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousGeminiKey;
+    if (previousAiKey === undefined) delete process.env.AI_API_KEY;
+    else process.env.AI_API_KEY = previousAiKey;
   });
 
   beforeEach(async () => {
     await clearDatabase();
     await signOut();
-    createInteractionMock.mockReset();
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    resetAiMock();
+    process.env.AI_API_KEY = 'test-ai-key';
 
     const admin = await createAccount({
       indexNumber: 'ADMIN/HUB',
@@ -172,17 +178,14 @@ describe('AI Study Hub (Independent Learning)', () => {
       }),
     );
     expect(forbiddenCourse.status).toBe(404);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(aiFetchMock).not.toHaveBeenCalled();
   });
 
   it('supports independent topic creation, explanations, chat, flashcards, quizzes, and ownership isolation', async () => {
     await signIn(studentA.indexNumber, PASSWORD);
 
     // 1. Start independent session (no material_id)
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'ind-topics-1',
-      output_text: independentTopicMapJson(),
-    });
+    queueAiResponse(independentTopicMapJson());
 
     const startRes = await startSimplify(
       jsonRequest('/api/ai-study/simplify', 'POST', {
@@ -208,17 +211,14 @@ describe('AI Study Hub (Independent Learning)', () => {
     const firstTopicId = wsPayload.workspace.topics[0].id as string;
 
     // 3. Simplify subtopic + mark studied
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'ind-exp-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         content: 'Big-O measures how runtime scales with input size.',
         terminology: [{ term: 'Asymptotic', definition: 'Behavior for large inputs.' }],
         realWorldExamples: [{ title: 'Phonebook search', explanation: 'Binary search is O(log n).' }],
         examPoints: ['Drop constant factors'],
         summary: 'Focus on the dominant term.',
         sourceRefs: ['Standard curriculum'],
-      }),
-    });
+      }));
 
     const expRes = await postExplanation(
       jsonRequest(`/api/ai-study/session/${sessionId}/topics/${firstTopicId}/explanations`, 'POST', {
@@ -239,14 +239,11 @@ describe('AI Study Hub (Independent Learning)', () => {
     expect((await markRes.json()).topic.completed).toBe(true);
 
     // 4. Independent AI Tutor chat
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'ind-chat-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         lectureAnswer: 'O(n log n) grows faster than O(n) but slower than O(n^2).',
         extraContext: 'Outside the standard curriculum: Merge sort achieves O(n log n) worst case.',
         sourceRefs: ['Standard curriculum'],
-      }),
-    });
+      }));
 
     const chatRes = await postChat(
       jsonRequest(`/api/ai-study/session/${sessionId}/chat`, 'POST', {
@@ -264,17 +261,14 @@ describe('AI Study Hub (Independent Learning)', () => {
     expect((await historyRes.json()).messages).toHaveLength(2);
 
     // 5. Flashcards preview, save, and SM-2 review
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'ind-cards-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         cards: [
           { front: 'What is Big-O?', back: 'Asymptotic upper bound.', example: 'Linear search is O(n).' },
           { front: 'Binary search complexity', back: 'O(log n)' },
           { front: 'Constant time', back: 'O(1)' },
           { front: 'Quadratic time', back: 'O(n^2)' },
         ],
-      }),
-    });
+      }));
 
     const previewRes = await postPreviewDeck(
       jsonRequest(`/api/ai-study/session/${sessionId}/decks/preview`, 'POST', {
@@ -318,9 +312,7 @@ describe('AI Study Hub (Independent Learning)', () => {
     expect((await decksRes.json()).decks).toHaveLength(1);
 
     // 6. Practice quiz generate + take + score
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'ind-quiz-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         questions: [
           {
             kind: 'mcq',
@@ -344,8 +336,7 @@ describe('AI Study Hub (Independent Learning)', () => {
             explanation: 'Halving the search space each step yields O(log n).',
           },
         ],
-      }),
-    });
+      }));
 
     const quizRes = await postQuiz(
       jsonRequest(`/api/ai-study/session/${sessionId}/quizzes`, 'POST', {
@@ -434,10 +425,7 @@ describe('AI Study Hub (Independent Learning)', () => {
     );
     expect(invalidSession.status).toBe(400);
 
-    createInteractionMock.mockResolvedValue({
-      id: 'rate-topic',
-      output_text: independentTopicMapJson(),
-    });
+    setAiDefaultResponse(independentTopicMapJson());
 
     for (let i = 0; i < RATE_LIMITS.aiStudy.limit; i += 1) {
       const res = await startTutor(

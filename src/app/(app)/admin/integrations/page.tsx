@@ -29,8 +29,8 @@ export default async function AdminIntegrationsPage() {
           <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-navy">AI provider</h2>{statusPill(status.ai.configured)}</div>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Provider configured</dt><dd className="mt-1 text-muted">{status.ai.configured ? 'Yes (server env)' : 'No'}</dd></div>
-            <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Primary (Gemini) model</dt><dd className="mt-1 text-muted">{status.ai.model ?? 'Not set'}</dd></div>
-            <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Fallback (OpenAI-compatible)</dt><dd className="mt-1 text-muted">{status.ai.fallbackConfigured ? `Yes — ${status.ai.fallbackModel ?? 'configured model'}` : 'Not set'}</dd></div>
+            <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">AI model</dt><dd className="mt-1 text-muted">{status.ai.model ?? 'Not set'}</dd></div>
+            <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Endpoint</dt><dd className="mt-1 text-muted">{status.ai.baseUrl ?? 'Not set'}</dd></div>
             <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Stored study sessions</dt><dd className="mt-1 text-muted">{status.ai.studySessions}</dd></div>
             <div><dt className="text-xs font-medium uppercase tracking-wide text-faint">Stored quiz attempts</dt><dd className="mt-1 text-muted">{status.ai.quizAttempts}</dd></div>
           </dl>

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { withActor } from '@/server/db/client';
 import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
-import { aiConfigured, parseStructuredOutput, runGeminiInteraction } from '@/server/ai/gemini';
+import { aiConfigured, parseStructuredOutput, runAiInteraction } from '@/server/ai/provider';
 import { canonicalMime } from '@/server/materials/file-policy';
 import { logServerError } from '@/server/logging';
 import { getStorage } from '@/server/storage';
@@ -309,7 +309,7 @@ export async function getPersonalTimetable(actor: Actor): Promise<{
 const MAX_TIMETABLE_EXTRACT_BYTES = 4 * 1024 * 1024; // 4 MB (within Vercel serverless payload limit)
 const OCR_TIMEOUT_MS = 25_000;
 
-const geminiEntrySchema = z.object({
+const aiEntrySchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
   startTime: z.string(),
   endTime: z.string(),
@@ -320,8 +320,8 @@ const geminiEntrySchema = z.object({
   uncertain: z.boolean().optional(),
 });
 
-const geminiTimetableSchema = z.object({
-  entries: z.array(geminiEntrySchema).default([]),
+const aiTimetableSchema = z.object({
+  entries: z.array(aiEntrySchema).default([]),
   warnings: z.array(z.string()).default([]),
 });
 
@@ -394,30 +394,60 @@ function finalizeEntries(
   return { entries, warnings: [...new Set(warnings)] };
 }
 
-async function extractWithGemini(
+async function extractWithAi(
   actor: Actor,
   extension: string,
   buffer: Buffer,
 ): Promise<{ entries: ExtractedTimetableEntry[]; warnings: string[] }> {
-  const mimeType = canonicalMime(extension);
-  const media =
-    extension === 'pdf'
-      ? { type: 'document' as const, data: buffer.toString('base64'), mime_type: mimeType }
-      : { type: 'image' as const, data: buffer.toString('base64'), mime_type: mimeType };
+  // The AI provider accepts images directly, but not PDF files, so PDFs go
+  // through text extraction first. A scanned PDF with no text layer throws
+  // here and the caller falls back to its existing manual-review warning.
+  let input: Array<
+    | { type: 'image'; data: string; mime_type: string }
+    | { type: 'text'; text: string }
+  >;
+  if (extension === 'pdf') {
+    const { PDFParse } = await import('pdf-parse');
+    const parser = new PDFParse({ data: new Uint8Array(buffer) });
+    try {
+      const result = await parser.getText();
+      const text = stripPdfPageMarkers(String(result?.text ?? ''));
+      if (!text) {
+        throw new Error('Timetable PDF has no extractable text layer.');
+      }
+      input = [
+        {
+          type: 'text',
+          text: `Timetable text extracted from the uploaded PDF:\n\n${text}\n\nExtract all scheduled classes into the JSON schema.`,
+        },
+      ];
+    } finally {
+      await parser.destroy().catch(() => undefined);
+    }
+  } else {
+    input = [
+      {
+        type: 'image',
+        data: buffer.toString('base64'),
+        mime_type: canonicalMime(extension),
+      },
+      { type: 'text', text: 'Extract all scheduled classes into the JSON schema.' },
+    ];
+  }
 
-  const result = await runGeminiInteraction({
+  const result = await runAiInteraction({
     actor,
     operation: 'timetable_extract',
     systemInstruction:
-      'Extract university class timetable entries from the attached image or PDF. ' +
+      'Extract university class timetable entries from the attached image or the extracted PDF text. ' +
       'Map Monday=0, Tuesday=1, Wednesday=2, Thursday=3, Friday=4, Saturday=5, Sunday=6. ' +
       'Use 24-hour HH:MM times. Set uncertain=true if any field is hard to read. ' +
       'Return only classes clearly visible in the timetable.',
-    input: [media, { type: 'text', text: 'Extract all scheduled classes into the JSON schema.' }],
+    input,
     responseSchema: TIMETABLE_RESPONSE_SCHEMA,
   });
 
-  const parsed = parseStructuredOutput(result, (val) => geminiTimetableSchema.parse(val));
+  const parsed = parseStructuredOutput(result, (val) => aiTimetableSchema.parse(val));
   const raw: ExtractedTimetableEntry[] = [];
   for (const item of parsed.entries) {
     const startTime = normaliseTimeToken(item.startTime);
@@ -549,9 +579,9 @@ export async function extractPersonalTimetable(
     let extracted: { entries: ExtractedTimetableEntry[]; warnings: string[] } | null = null;
     if (aiConfigured()) {
       try {
-        extracted = await extractWithGemini(actor, extension, buffer);
-      } catch (geminiError) {
-        logServerError(geminiError, { event: 'timetable_gemini_extract_fallback' });
+        extracted = await extractWithAi(actor, extension, buffer);
+      } catch (aiError) {
+        logServerError(aiError, { event: 'timetable_ai_extract_fallback' });
       }
     }
 

@@ -3,7 +3,7 @@
  *
  * Exercises the real Next.js route handler, session cookies, PGlite database
  * with row-level security, local file storage, and rate limits, while mocking
- * the `@google/genai` SDK boundary.
+ * the AI provider boundary (HTTP faked via `./ai-mock`).
  */
 import { rm } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import {
   createTestDatabase,
   registerTestStudent,
   samplePdf,
+  textPdf,
   signIn,
   signOut,
 } from './helpers';
@@ -22,23 +23,19 @@ import { getStorage } from '@/server/storage';
 import { RATE_LIMITS } from '@/server/rate-limit';
 import type { Actor } from '@/lib/types';
 
-const { createInteractionMock, googleGenAIConstructorMock } = vi.hoisted(() => ({
-  createInteractionMock: vi.fn(),
-  googleGenAIConstructorMock: vi.fn(),
-}));
+import {
+  aiFetchMock,
+  aiRequestAt,
+  aiSystemTextAt,
+  aiUserTextAt,
+  installAiFetchMock,
+  queueAiError,
+  queueAiResponse,
+  resetAiMock,
+  setAiDefaultResponse,
+} from './ai-mock';
 
-vi.mock('@google/genai', () => {
-  return {
-    GoogleGenAI: class MockGoogleGenAI {
-      interactions = {
-        create: createInteractionMock,
-      };
-      constructor(options?: unknown) {
-        googleGenAIConstructorMock(options);
-      }
-    },
-  };
-});
+installAiFetchMock();
 
 import { POST as studyRoute } from '@/app/api/materials/[id]/study/route';
 
@@ -66,7 +63,7 @@ async function createStoredMaterial(options: {
   status?: 'approved' | 'pending' | 'rejected';
 }): Promise<string> {
   const filename = options.filename ?? 'lecture-1.pdf';
-  const bytes = options.bytes ?? samplePdf(options.title);
+  const bytes = options.bytes ?? textPdf(options.title);
   const storagePath = `materials/${options.courseId}/${Date.now()}-${filename}`;
   const mime = options.fileType ?? 'application/pdf';
 
@@ -157,17 +154,17 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
 
   afterAll(async () => {
     await rm('.data/test-storage', { recursive: true, force: true });
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_MODEL;
+    delete process.env.AI_API_KEY;
+    delete process.env.AI_MODEL;
   });
 
   beforeEach(async () => {
     await clearDatabase();
     await rm('.data/test-storage', { recursive: true, force: true });
-    createInteractionMock.mockReset();
-    googleGenAIConstructorMock.mockReset();
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-    delete process.env.GEMINI_MODEL;
+    resetAiMock();
+    
+    process.env.AI_API_KEY = 'test-ai-key';
+    delete process.env.AI_MODEL;
     fx = await seedFixture();
   });
 
@@ -177,7 +174,7 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       params(fx.approvedPdfId),
     );
     expect(response.status).toBe(401);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(aiFetchMock).not.toHaveBeenCalled();
   });
 
   it('prevents students from studying pending material', async () => {
@@ -188,15 +185,12 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       params(fx.pendingPdfId),
     );
     expect(response.status).toBe(404);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(aiFetchMock).not.toHaveBeenCalled();
   });
 
   it('allows the uploader to study their own pending material', async () => {
     await signIn(fx.rep.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'int-pending-1',
-      output_text: 'Draft summary.',
-    });
+    queueAiResponse('Draft summary.');
 
     const response = await studyRoute(
       jsonRequest(fx.pendingPdfId, { mode: 'summary' }),
@@ -208,12 +202,11 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       ok: true,
       mode: 'summary',
       text: 'Draft summary.',
-      interactionId: 'int-pending-1',
     });
   });
 
-  it('returns 503 cleanly when GEMINI_API_KEY is not configured', async () => {
-    delete process.env.GEMINI_API_KEY;
+  it('returns 503 cleanly when AI_API_KEY is not configured', async () => {
+    delete process.env.AI_API_KEY;
     await signIn(fx.student.indexNumber, PASSWORD);
 
     const response = await studyRoute(
@@ -223,8 +216,8 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
     expect(response.status).toBe(503);
     const payload = await response.json();
     expect(payload.ok).toBe(false);
-    expect(payload.error).toMatch(/GEMINI_API_KEY/i);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(payload.error).toMatch(/AI_API_KEY/i);
+    expect(aiFetchMock).not.toHaveBeenCalled();
   });
 
   it('validates the request payload', async () => {
@@ -241,15 +234,12 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       params(fx.approvedPdfId),
     );
     expect(unknownMode.status).toBe(400);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(aiFetchMock).not.toHaveBeenCalled();
   });
 
-  it('summarises an approved PDF with Gemini 4 Hydrogen and inline document input', async () => {
+  it('summarises an approved PDF from its extracted text via the AI provider', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'int-summary-1',
-      output_text: '## Overview\nBig-O describes upper bounds.',
-    });
+    queueAiResponse('## Overview\nBig-O describes upper bounds.');
 
     const response = await studyRoute(
       jsonRequest(fx.approvedPdfId, { mode: 'summary' }),
@@ -262,31 +252,21 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       ok: true,
       mode: 'summary',
       text: '## Overview\nBig-O describes upper bounds.',
-      interactionId: 'int-summary-1',
     });
 
-    expect(googleGenAIConstructorMock).toHaveBeenCalledWith({
-      apiKey: 'test-gemini-key',
-      httpOptions: { apiVersion: 'v1beta' },
-    });
-    expect(createInteractionMock).toHaveBeenCalledTimes(1);
-    const call = createInteractionMock.mock.calls[0][0];
-    expect(call.model).toBe('gemini-4-hydrogen');
-    expect(call.store).toBe(true);
-    expect(call.system_instruction).toContain('Algorithms (CS101)');
-    expect(call.input[0]).toMatchObject({
-      type: 'document',
-      mime_type: 'application/pdf',
-    });
-    expect(typeof call.input[0].data).toBe('string');
-    expect(call.input[0].data.length).toBeGreaterThan(10);
+    expect(aiFetchMock).toHaveBeenCalledTimes(1);
+    const request = aiRequestAt(0);
+    expect(request.url).toBe('https://api.arena.ai/v1/chat/completions');
+    expect(request.body.model).toBe('arena-auto');
+    expect(aiSystemTextAt(0)).toContain('Algorithms (CS101)');
+    // The PDF's extracted text is inlined into the user prompt.
+    expect(aiUserTextAt(0)).toContain('Big-O notation describes');
+    expect(aiUserTextAt(0)).toContain('Create a concise, well-organized study summary');
   });
 
   it('generates structured practice quiz questions', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'int-quiz-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         questions: [
           {
             question: 'What does Big-O notation describe?',
@@ -295,8 +275,7 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
             explanation: 'Big-O gives an asymptotic upper bound on growth rate.',
           },
         ],
-      }),
-    });
+      }));
 
     const response = await studyRoute(
       jsonRequest(fx.approvedPdfId, { mode: 'quiz' }),
@@ -310,18 +289,12 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
     expect(payload.questions).toHaveLength(1);
     expect(payload.questions[0].correctIndex).toBe(1);
 
-    const call = createInteractionMock.mock.calls[0][0];
-    expect(call.response_format).toMatchObject({
-      type: 'text',
-      mime_type: 'application/json',
-    });
+    expect(aiRequestAt(0).body.response_format).toEqual({ type: 'json_object' });
   });
 
   it('generates structured flashcards', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'int-cards-1',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         cards: [
           {
             term: 'Big-O',
@@ -329,8 +302,7 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
             example: 'Binary search runs in O(log n).',
           },
         ],
-      }),
-    });
+      }));
 
     const response = await studyRoute(
       jsonRequest(fx.approvedPdfId, { mode: 'flashcards' }),
@@ -344,17 +316,10 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
     expect(payload.cards[0].term).toBe('Big-O');
   });
 
-  it('supports stateful follow-up Q&A using previous_interaction_id', async () => {
+  it('supports stateless follow-up Q&A with explicit history', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock
-      .mockResolvedValueOnce({
-        id: 'int-turn-1',
-        output_text: 'Big-O is an upper bound.',
-      })
-      .mockResolvedValueOnce({
-        id: 'int-turn-2',
-        output_text: 'For example, linear search is O(n).',
-      });
+    queueAiResponse('Big-O is an upper bound.');
+      queueAiResponse('For example, linear search is O(n).');
 
     const first = await studyRoute(
       jsonRequest(fx.approvedPdfId, { mode: 'ask', question: 'What is Big-O?' }),
@@ -362,13 +327,16 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
     );
     expect(first.status).toBe(200);
     const firstPayload = await first.json();
-    expect(firstPayload.interactionId).toBe('int-turn-1');
+    expect(firstPayload.answer).toBe('Big-O is an upper bound.');
 
     const second = await studyRoute(
       jsonRequest(fx.approvedPdfId, {
         mode: 'ask',
         question: 'Give me an example.',
-        previousInteractionId: firstPayload.interactionId,
+        history: [
+          { role: 'user', content: 'What is Big-O?' },
+          { role: 'assistant', content: 'Big-O is an upper bound.' },
+        ],
       }),
       params(fx.approvedPdfId),
     );
@@ -378,50 +346,53 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
       ok: true,
       mode: 'ask',
       answer: 'For example, linear search is O(n).',
-      interactionId: 'int-turn-2',
     });
 
-    const secondCall = createInteractionMock.mock.calls[1][0];
-    expect(secondCall.previous_interaction_id).toBe('int-turn-1');
-    expect(secondCall.input).toBe('Give me an example.');
-    expect(secondCall.system_instruction).toContain('Algorithms (CS101)');
+    const secondRequest = aiRequestAt(1);
+    expect(secondRequest.body.messages.map((m: { role: string }) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(secondRequest.body.messages[2].content).toBe('Big-O is an upper bound.');
+    expect(aiUserTextAt(1)).toContain('Give me an example.');
+    expect(aiSystemTextAt(1)).toContain('Algorithms (CS101)');
   });
 
-  it('uses canonical MIME types for spreadsheets stored as octet-stream', async () => {
+  it('reads spreadsheets stored as octet-stream through text extraction', async () => {
+    const { default: ExcelJS } = await import('exceljs');
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Rubric');
+    sheet.addRow(['Criterion', 'Marks']);
+    sheet.addRow(['Big-O analysis', '10']);
+    const xlsxBytes = Buffer.from(await workbook.xlsx.writeBuffer());
+
     const xlsxId = await createStoredMaterial({
       courseId: fx.courseId,
       uploadedBy: fx.rep.id,
       title: 'Grading Rubric',
       filename: 'rubric.xlsx',
       fileType: 'application/octet-stream',
-      bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]),
+      bytes: xlsxBytes,
       status: 'approved',
     });
 
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'int-xlsx-1',
-      output_text: 'Spreadsheet summary.',
-    });
+    queueAiResponse('Spreadsheet summary.');
 
     const response = await studyRoute(
       jsonRequest(xlsxId, { mode: 'summary' }),
       params(xlsxId),
     );
     expect(response.status).toBe(200);
-    const call = createInteractionMock.mock.calls[0][0];
-    expect(call.input[0]).toMatchObject({
-      type: 'document',
-      mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+    expect(aiUserTextAt(0)).toContain('[Sheet Rubric]');
+    expect(aiUserTextAt(0)).toContain('Big-O analysis');
   });
 
   it('enforces the AI Study Assistant rate limit', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
-    createInteractionMock.mockResolvedValue({
-      id: 'int-rate',
-      output_text: 'Summary.',
-    });
+    setAiDefaultResponse('Summary.');
 
     for (let i = 0; i < RATE_LIMITS.aiStudy.limit; i += 1) {
       const okRes = await studyRoute(
@@ -438,13 +409,13 @@ describe('AI Study Assistant (/api/materials/[id]/study)', () => {
     expect(blocked.status).toBe(429);
   });
 
-  it('handles Gemini API 400 errors safely without leaking details', async () => {
+  it('handles AI provider errors safely without leaking details', async () => {
     await signIn(fx.student.indexNumber, PASSWORD);
     const apiError = Object.assign(
       new Error("400 The value 'text' is not supported for 'input[0].type' in v1"),
       { name: 'BadRequestError', status: 400 },
     );
-    createInteractionMock.mockRejectedValueOnce(apiError);
+    queueAiError(apiError);
 
     const response = await studyRoute(
       jsonRequest(fx.approvedPdfId, { mode: 'summary' }),

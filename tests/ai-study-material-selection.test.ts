@@ -25,13 +25,19 @@ import { withOwner } from '@/server/db/client';
 import { getStorage } from '@/server/storage';
 import { clearStudySourceCache } from '@/server/services/study-ai';
 
-const { createInteractionMock } = vi.hoisted(() => ({
-  createInteractionMock: vi.fn(),
-}));
+import {
+  aiFetchMock,
+  aiUserTextAt,
+  installAiFetchMock,
+  queueAiResponse,
+  resetAiMock,
+} from './ai-mock';
+
+installAiFetchMock();
 
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class MockGoogleGenAI {
-    interactions = { create: createInteractionMock };
+    interactions = { create: aiFetchMock };
   },
 }));
 
@@ -104,15 +110,15 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
   let pendingPptxId: string;
   let otherCoursePdfId: string;
   let scannedPdfId: string;
-  const previousGeminiKey = process.env.GEMINI_API_KEY;
+  const previousAiKey = process.env.AI_API_KEY;
 
   beforeAll(async () => {
     await createTestDatabase();
   });
 
   afterAll(async () => {
-    if (previousGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousGeminiKey;
+    if (previousAiKey === undefined) delete process.env.AI_API_KEY;
+    else process.env.AI_API_KEY = previousAiKey;
     await rm('.local-storage-test', { recursive: true, force: true }).catch(() => undefined);
   });
 
@@ -120,8 +126,8 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
     await clearDatabase();
     clearStudySourceCache();
     await signOut();
-    createInteractionMock.mockReset();
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    resetAiMock();
+    process.env.AI_API_KEY = 'test-ai-key';
 
     const admin = await createAccount({
       indexNumber: 'ADMIN/MAT',
@@ -287,7 +293,7 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
       params({ id: approvedPptxId }),
     );
     expect(invalidSection.status).toBe(400);
-    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(aiFetchMock).not.toHaveBeenCalled();
 
     // Invalid slide number (0) -> 400 Zod validation
     const zeroSection = await postChat(
@@ -300,9 +306,7 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
     expect(zeroSection.status).toBe(400);
 
     // 1. Simplify Topic focused on Slide 2
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'sec-topics',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         topics: [
           {
             title: 'Thread Scheduling',
@@ -313,8 +317,7 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
             sourceRefs: ['Slide 2'],
           },
         ],
-      }),
-    });
+      }));
 
     const topicsRes = await postTopics(
       jsonRequest(`/api/materials/${approvedPptxId}/study/topics`, 'POST', {
@@ -328,22 +331,18 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
     const topicsData = await topicsRes.json();
     const topicId = topicsData.topics[0].id as string;
 
-    const topicsCall = createInteractionMock.mock.calls[0][0];
-    expect(topicsCall.input[0].text).toContain('[Slide 2]');
-    expect(topicsCall.input[0].text).not.toContain('[Slide 1]');
+        expect(aiUserTextAt(0)).toContain('[Slide 2]');
+    expect(aiUserTextAt(0)).not.toContain('[Slide 1]');
 
     // Explanation focused on Slide 2
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'sec-exp',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         content: 'User-level threads are managed in user space.',
         terminology: [],
         realWorldExamples: [],
         examPoints: [],
         summary: 'Threads share address space.',
         sourceRefs: ['Slide 2'],
-      }),
-    });
+      }));
 
     const expRes = await postExplanation(
       jsonRequest(`/api/materials/${approvedPptxId}/study/topics/${topicId}/explanations`, 'POST', {
@@ -354,21 +353,18 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
       params({ id: approvedPptxId, topicId }),
     );
     expect(expRes.status).toBe(200);
-    expect(createInteractionMock.mock.calls[1][0].input[0].text).toContain('[Slide 2]');
-    expect(createInteractionMock.mock.calls[1][0].input[0].text).not.toContain('[Slide 1]');
+    expect(aiUserTextAt(1)).toContain('[Slide 2]');
+    expect(aiUserTextAt(1)).not.toContain('[Slide 1]');
 
     // 2. Flashcards focused on Slide 2
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'sec-cards',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         cards: [
           { front: 'Kernel threads', back: 'Managed by OS kernel.', sourceRef: 'Slide 2' },
           { front: 'User threads', back: 'Managed in user space.', sourceRef: 'Slide 2' },
           { front: 'Thread benefit', back: 'Fast context switch.', sourceRef: 'Slide 2' },
           { front: 'Shared memory', back: 'Threads share heap.', sourceRef: 'Slide 2' },
         ],
-      }),
-    });
+      }));
 
     const cardsRes = await postPreviewDeck(
       jsonRequest(`/api/materials/${approvedPptxId}/study/decks/preview`, 'POST', {
@@ -379,13 +375,11 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
       params({ id: approvedPptxId }),
     );
     expect(cardsRes.status).toBe(200);
-    expect(createInteractionMock.mock.calls[2][0].input[0].text).toContain('[Slide 2]');
-    expect(createInteractionMock.mock.calls[2][0].input[0].text).not.toContain('[Slide 1]');
+    expect(aiUserTextAt(2)).toContain('[Slide 2]');
+    expect(aiUserTextAt(2)).not.toContain('[Slide 1]');
 
     // 3. Quiz focused on Slide 2
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'sec-quiz',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         questions: [
           {
             kind: 'mcq',
@@ -396,8 +390,7 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
             sourceRef: 'Slide 2',
           },
         ],
-      }),
-    });
+      }));
 
     const quizRes = await postQuiz(
       jsonRequest(`/api/materials/${approvedPptxId}/study/quizzes`, 'POST', {
@@ -409,18 +402,15 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
       params({ id: approvedPptxId }),
     );
     expect(quizRes.status).toBe(201);
-    expect(createInteractionMock.mock.calls[3][0].input[0].text).toContain('[Slide 2]');
-    expect(createInteractionMock.mock.calls[3][0].input[0].text).not.toContain('[Slide 1]');
+    expect(aiUserTextAt(3)).toContain('[Slide 2]');
+    expect(aiUserTextAt(3)).not.toContain('[Slide 1]');
 
     // 4. AI Tutor chat focused on Slide 2
-    createInteractionMock.mockResolvedValueOnce({
-      id: 'sec-chat',
-      output_text: JSON.stringify({
+    queueAiResponse(JSON.stringify({
         lectureAnswer: 'Slide 2 compares kernel threads and user-level threads.',
         extraContext: '',
         sourceRefs: ['Slide 2'],
-      }),
-    });
+      }));
 
     const chatRes = await postChat(
       jsonRequest(`/api/materials/${approvedPptxId}/study/chat`, 'POST', {
@@ -430,7 +420,7 @@ describe('AI Study Hub — Course Material & Slide/Page Selection', () => {
       params({ id: approvedPptxId }),
     );
     expect(chatRes.status).toBe(200);
-    expect(createInteractionMock.mock.calls[4][0].input[0].text).toContain('[Slide 2]');
-    expect(createInteractionMock.mock.calls[4][0].input[0].text).not.toContain('[Slide 1]');
+    expect(aiUserTextAt(4)).toContain('[Slide 2]');
+    expect(aiUserTextAt(4)).not.toContain('[Slide 1]');
   });
 });

@@ -3,7 +3,7 @@
  *
  * AI-backed actions share one per-account bucket so a learner cannot combine
  * topic generation, explanations, decks, quizzes and chat into an unbounded
- * Gemini bill. Database-only actions (renaming a deck, reviewing a card) do not
+ * AI bill. Database-only actions (renaming a deck, reviewing a card) do not
  * consume the AI allowance.
  */
 import type { Actor } from '@/lib/types';
