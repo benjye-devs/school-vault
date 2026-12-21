@@ -141,69 +141,49 @@ export const env = {
     return !isProduction || bool('ALLOW_SEED_DATA', false);
   },
 
-  /** Server-only Gemini API key for the AI Study Assistant. */
-  get geminiApiKey(): string | undefined {
-    return str('GEMINI_API_KEY');
+  /* ---------------------------------------------------------------------- */
+  /* AI provider (server-only)                                               */
+  /*                                                                         */
+  /* One OpenAI-compatible chat-completions provider serves every AI       */
+  /* feature. Defaults target Arena (https://api.arena.ai/v1, model        */
+  /* `arena-auto`); any compatible gateway (OpenAI, DeepSeek, Groq,         */
+  /* Ollama, ...) works by changing only base URL, key and model. The      */
+  /* legacy AI_FALLBACK_* names are still accepted as aliases so existing  */
+  /* deployments keep working. Base URL may omit the trailing /v1.         */
+  /* ---------------------------------------------------------------------- */
+
+  /** Server-only API key for the AI provider. */
+  get aiApiKey(): string | undefined {
+    return str('AI_API_KEY') ?? str('AI_FALLBACK_API_KEY');
   },
-  /** Gemini model used for material study features. */
-  get geminiModel(): string {
-    return str('GEMINI_MODEL') ?? 'gemini-4-hydrogen';
+  /** Base URL of the AI endpoint (default: Arena). */
+  get aiBaseUrl(): string {
+    return str('AI_BASE_URL') ?? str('AI_FALLBACK_BASE_URL') ?? 'https://api.arena.ai/v1';
   },
-  /** Upper bound for a single Gemini request, in milliseconds. */
-  get geminiTimeoutMs(): number {
-    return Math.min(Math.max(num('GEMINI_TIMEOUT_MS', 90_000), 5_000), 300_000);
+  /** Model name on the AI provider (default: arena-auto). */
+  get aiModel(): string {
+    return str('AI_MODEL') ?? str('AI_FALLBACK_MODEL') ?? 'arena-auto';
+  },
+  /** Upper bound for a single AI request, in milliseconds. */
+  get aiTimeoutMs(): number {
+    const configured = num('AI_TIMEOUT_MS', num('AI_FALLBACK_TIMEOUT_MS', 90_000));
+    return Math.min(Math.max(configured, 5_000), 300_000);
   },
   /**
-   * Upper bound for the lecture text sent to Gemini in one request. Longer
+   * Upper bound for the lecture text sent to the AI in one request. Longer
    * documents are chunked and each chunk is capped so a huge PDF cannot turn
    * into an unbounded token bill.
    */
-  get geminiMaxInputChars(): number {
-    return Math.min(Math.max(num('GEMINI_MAX_INPUT_CHARS', 120_000), 5_000), 500_000);
+  get aiMaxInputChars(): number {
+    return Math.min(Math.max(num('AI_MAX_INPUT_CHARS', 120_000), 5_000), 500_000);
   },
   /** How long a generated topic map / explanation / card preview is reused. */
-  get geminiCacheTtlHours(): number {
-    return Math.min(Math.max(num('GEMINI_CACHE_TTL_HOURS', 24), 1), 168);
+  get aiCacheTtlHours(): number {
+    return Math.min(Math.max(num('AI_CACHE_TTL_HOURS', 24), 1), 168);
   },
-  /** Whether the Gemini API key is configured on the server. */
-  get hasGemini(): boolean {
-    return Boolean(str('GEMINI_API_KEY'));
-  },
-
-  /* ---------------------------------------------------------------------- */
-  /* OpenAI-compatible fallback provider (server-only)                       */
-  /*                                                                         */
-  /* When a fallback API key is set, any AI request that Gemini cannot     */
-  /* serve (missing key, quota, timeout, provider error) is retried once   */
-  /* against an OpenAI-compatible chat-completions endpoint. One config    */
-  /* covers OpenAI itself, DeepSeek, Groq, Together, OpenRouter, Ollama    */
-  /* and other compatible gateways — only the base URL, key and model      */
-  /* differ. Base URL may be given with or without the trailing /v1.       */
-  /* ---------------------------------------------------------------------- */
-
-  /** API key for the OpenAI-compatible fallback provider. */
-  get aiFallbackApiKey(): string | undefined {
-    return str('AI_FALLBACK_API_KEY');
-  },
-  /** Base URL of the fallback endpoint (default: OpenAI). */
-  get aiFallbackBaseUrl(): string {
-    return str('AI_FALLBACK_BASE_URL') ?? 'https://api.openai.com/v1';
-  },
-  /** Model name on the fallback provider (e.g. gpt-4o-mini, deepseek-chat). */
-  get aiFallbackModel(): string {
-    return str('AI_FALLBACK_MODEL') ?? 'gpt-4o-mini';
-  },
-  /** Upper bound for a single fallback request, in milliseconds. */
-  get aiFallbackTimeoutMs(): number {
-    return Math.min(Math.max(num('AI_FALLBACK_TIMEOUT_MS', 90_000), 5_000), 300_000);
-  },
-  /** Whether the OpenAI-compatible fallback provider is configured. */
-  get hasAiFallback(): boolean {
-    return Boolean(str('AI_FALLBACK_API_KEY'));
-  },
-  /** Whether any AI provider (Gemini primary or compatible fallback) is set. */
+  /** Whether the AI provider API key is configured on the server. */
   get hasAI(): boolean {
-    return Boolean(str('GEMINI_API_KEY') || str('AI_FALLBACK_API_KEY'));
+    return Boolean(str('AI_API_KEY') || str('AI_FALLBACK_API_KEY'));
   },
 
   /* ---------------------------------------------------------------------- */

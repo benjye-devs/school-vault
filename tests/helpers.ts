@@ -27,6 +27,55 @@ export function samplePdf(name = 'lecture'): Buffer {
   );
 }
 
+/**
+ * A minimal PDF with a real text layer, so `pdf-parse` can extract the given
+ * text. Unlike {@link samplePdf} (which mimics a scanned, text-less PDF),
+ * materials built from this take the normal text-extraction path in the AI
+ * learning tests. Lines are wrapped at ~72 characters.
+ */
+export function textPdf(
+  text = 'Big-O notation describes the asymptotic upper bound of algorithm growth rates. Binary search runs in O(log n) time because it halves the remaining search space on every step. Linear search runs in O(n) time. These bounds help compare algorithms before implementation.',
+): Buffer {
+  const escapePdfText = (value: string) =>
+    value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+
+  // Always include a full sentence so the extracted text clears the
+  // extractor's scanned-PDF threshold even for short titles.
+  const fullText = `${text} Big-O notation describes the asymptotic upper bound of algorithm growth rates, and binary search halves the remaining search space on every step.`;
+  const words = fullText.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (current && `${current} ${word}`.length > 72) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  }
+  if (current) lines.push(current);
+
+  const content =
+    'BT /F1 14 Tf 18 TL 48 800 Td ' +
+    lines.map((line) => `(${escapePdfText(line)}) Tj T*`).join(' ') +
+    ' ET';
+
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${Buffer.byteLength(content, 'latin1')}>>\nstream\n${content}\nendstream`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  objects.forEach((body, index) => {
+    pdf += `${index + 1} 0 obj${body}endobj\n`;
+  });
+  pdf += 'trailer<</Root 1 0 R>>\n%%EOF\n';
+  return Buffer.from(pdf, 'latin1');
+}
+
 /** Create a fresh in-memory database with every migration applied in order. */
 export async function createTestDatabase(): Promise<void> {
   await resetDb();

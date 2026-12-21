@@ -1,7 +1,8 @@
 /**
  * AI Study Assistant service (legacy per-material assistant). Requests run
- * through the shared AI facade (`runGeminiInteraction`): Gemini first, with
- * the OpenAI-compatible fallback provider when configured.
+ * through the shared AI provider (`runAiInteraction`): lecture text is
+ * extracted first (PDF/PPTX/DOCX/XLSX), images are sent directly, and
+ * follow-up questions carry the conversation history statelessly.
  *
  * All requests authorise the caller against the same material visibility rules
  * as file downloads (`authoriseMaterialRead`): students only ever study
@@ -10,10 +11,19 @@
  */
 import { z } from 'zod';
 import type { Actor, Material } from '@/lib/types';
-import { aiConfigured, runGeminiInteraction } from '@/server/ai/gemini';
+import {
+  AI_NOT_CONFIGURED_MESSAGE,
+  aiConfigured,
+  runAiInteraction,
+  type AiInput,
+} from '@/server/ai/provider';
 import { badRequest, isAppError, notFound, serviceUnavailable } from '@/server/errors';
 import { logServerError } from '@/server/logging';
-import { canonicalMime, findFormat, isVideoExtension } from '@/server/materials/file-policy';
+import {
+  extractStudySource,
+  formatSourceContext,
+  type StudySource,
+} from '@/server/materials/text-extraction';
 import { authoriseMaterialRead } from '@/server/services/materials';
 import { getStorage } from '@/server/storage';
 
@@ -36,13 +46,18 @@ export type StudyRequest =
   | { mode: 'summary' }
   | { mode: 'quiz' }
   | { mode: 'flashcards' }
-  | { mode: 'ask'; question: string; previousInteractionId?: string };
+  | {
+      mode: 'ask';
+      question: string;
+      /** Earlier Q&A turns, oldest first. Stateless: resent every request. */
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
 
 export type StudyResult =
-  | { mode: 'summary'; text: string; interactionId: string }
-  | { mode: 'quiz'; questions: StudyQuizQuestion[]; interactionId: string }
-  | { mode: 'flashcards'; cards: StudyFlashcard[]; interactionId: string }
-  | { mode: 'ask'; answer: string; interactionId: string };
+  | { mode: 'summary'; text: string }
+  | { mode: 'quiz'; questions: StudyQuizQuestion[] }
+  | { mode: 'flashcards'; cards: StudyFlashcard[] }
+  | { mode: 'ask'; answer: string };
 
 const quizResponseSchema = z.object({
   questions: z
@@ -147,27 +162,32 @@ function buildSystemInstruction(material: Material): string {
   ].join('\n');
 }
 
-type MultimodalBlock =
-  | { type: 'image'; data: string; mime_type: string }
-  | { type: 'video'; data: string; mime_type: string }
-  | { type: 'document'; data: string; mime_type: string };
-
-function buildMediaBlock(filename: string, bytes: Buffer): MultimodalBlock {
-  const extension = filename.split('.').pop()?.toLowerCase() ?? '';
-  if (!findFormat(extension)) {
-    throw badRequest('This file format cannot be analysed by the AI Study Assistant.');
+/**
+ * Build the provider input for one instruction against an extracted source.
+ * Text sources are inlined; images are sent as media blocks. Scanned-PDF
+ * document blocks and videos cannot be read by the AI provider, so they
+ * fail with an actionable message instead of a provider error.
+ */
+function studyInput(source: StudySource, instruction: string): AiInput {
+  if (source.kind === 'media') {
+    if (source.media.type === 'document') {
+      throw badRequest(
+        'This PDF has no readable text layer (it looks like scanned pages), and the AI provider cannot read scanned PDFs directly. Ask the uploader for a text-based PDF or page images.',
+      );
+    }
+    if (source.media.type === 'video') {
+      throw badRequest(
+        'The AI provider cannot read videos directly. Please use a text-based document or transcript for this material.',
+      );
+    }
+    return [source.media, { type: 'text', text: instruction }];
   }
-
-  const mimeType = canonicalMime(extension);
-  const data = bytes.toString('base64');
-
-  if (extension === 'jpg' || extension === 'jpeg' || extension === 'png') {
-    return { type: 'image', data, mime_type: mimeType };
-  }
-  if (isVideoExtension(extension)) {
-    return { type: 'video', data, mime_type: mimeType };
-  }
-  return { type: 'document', data, mime_type: mimeType };
+  return [
+    {
+      type: 'text',
+      text: `Lecture material:\n\n${formatSourceContext(source)}\n\n---\n\n${instruction}`,
+    },
+  ];
 }
 
 async function readMaterialBytes(material: Material): Promise<Buffer> {
@@ -211,61 +231,32 @@ export async function studyMaterial(
   const material = await authoriseMaterialRead(actor, materialId);
 
   if (!aiConfigured()) {
-    throw serviceUnavailable(
-      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.',
-    );
+    throw serviceUnavailable(AI_NOT_CONFIGURED_MESSAGE);
   }
 
   const systemInstruction = buildSystemInstruction(material);
 
   try {
-    if (request.mode === 'ask' && request.previousInteractionId) {
-      const interaction = await runGeminiInteraction({
-        actor,
-        materialId: material.id,
-        operation: 'study_ask_followup',
-        systemInstruction,
-        input: request.question,
-        store: true,
-        previousInteractionId: request.previousInteractionId,
-      });
-
-      const answer = interaction.text.trim();
-      if (!answer) {
-        throw serviceUnavailable('The AI Study Assistant did not return an answer. Please try again.');
-      }
-
-      return {
-        mode: 'ask',
-        answer,
-        interactionId: interaction.interactionId,
-      };
-    }
-
     const bytes = await readMaterialBytes(material);
-    const mediaBlock = buildMediaBlock(material.originalFilename, bytes);
+    const source = await extractStudySource(material, bytes);
 
     if (request.mode === 'summary') {
-      const interaction = await runGeminiInteraction({
+      const interaction = await runAiInteraction({
         actor,
         materialId: material.id,
         operation: 'study_summary',
         systemInstruction,
-        store: true,
-        input: [
-          mediaBlock,
-          {
-            type: 'text',
-            text: [
-              'Create a concise, well-organized study summary of this lecture material.',
-              'Include:',
-              '1. Overview (2-3 sentences)',
-              '2. Key Concepts (bulleted with clear explanations)',
-              '3. Important Details, Formulas, or Examples (if present in the material)',
-              '4. Quick Review Checklist (3-5 points to remember for exams)',
-            ].join('\n'),
-          },
-        ],
+        input: studyInput(
+          source,
+          [
+            'Create a concise, well-organized study summary of this lecture material.',
+            'Include:',
+            '1. Overview (2-3 sentences)',
+            '2. Key Concepts (bulleted with clear explanations)',
+            '3. Important Details, Formulas, or Examples (if present in the material)',
+            '4. Quick Review Checklist (3-5 points to remember for exams)',
+          ].join('\n'),
+        ),
       });
 
       const text = interaction.text.trim();
@@ -273,28 +264,20 @@ export async function studyMaterial(
         throw serviceUnavailable('The AI Study Assistant could not summarise this material.');
       }
 
-      return {
-        mode: 'summary',
-        text,
-        interactionId: interaction.interactionId,
-      };
+      return { mode: 'summary', text };
     }
 
     if (request.mode === 'quiz') {
-      const interaction = await runGeminiInteraction({
+      const interaction = await runAiInteraction({
         actor,
         materialId: material.id,
         operation: 'study_quiz',
         systemInstruction,
-        store: false,
         responseSchema: QUIZ_JSON_SCHEMA,
-        input: [
-          mediaBlock,
-          {
-            type: 'text',
-            text: 'Generate 5 multiple-choice practice questions to test understanding of this material. Each question must have exactly 4 distinct options and a concise explanation.',
-          },
-        ],
+        input: studyInput(
+          source,
+          'Generate 5 multiple-choice practice questions to test understanding of this material. Each question must have exactly 4 distinct options and a concise explanation.',
+        ),
       });
 
       const parsed = parseJsonOutput(interaction.text, quizResponseSchema);
@@ -303,52 +286,38 @@ export async function studyMaterial(
         correctIndex: Math.min(Math.max(0, item.correctIndex), item.options.length - 1),
       }));
 
-      return {
-        mode: 'quiz',
-        questions: normalizedQuestions,
-        interactionId: interaction.interactionId,
-      };
+      return { mode: 'quiz', questions: normalizedQuestions };
     }
 
     if (request.mode === 'flashcards') {
-      const interaction = await runGeminiInteraction({
+      const interaction = await runAiInteraction({
         actor,
         materialId: material.id,
         operation: 'study_flashcards',
         systemInstruction,
-        store: false,
         responseSchema: FLASHCARDS_JSON_SCHEMA,
-        input: [
-          mediaBlock,
-          {
-            type: 'text',
-            text: 'Extract 6 to 8 high-value study flashcards (key terms, concepts, or formulas) from this material, each with a clear definition and an optional short example.',
-          },
-        ],
+        input: studyInput(
+          source,
+          'Extract 6 to 8 high-value study flashcards (key terms, concepts, or formulas) from this material, each with a clear definition and an optional short example.',
+        ),
       });
 
       const parsed = parseJsonOutput(interaction.text, flashcardsResponseSchema);
-      return {
-        mode: 'flashcards',
-        cards: parsed.cards,
-        interactionId: interaction.interactionId,
-      };
+      return { mode: 'flashcards', cards: parsed.cards };
     }
 
-    // Initial 'ask' turn with full material context
-    const interaction = await runGeminiInteraction({
+    // 'ask': resend the material context plus the recent conversation turns.
+    const history = (request.history ?? []).slice(-10).map((turn) => ({
+      role: turn.role,
+      content: turn.content,
+    }));
+    const interaction = await runAiInteraction({
       actor,
       materialId: material.id,
       operation: 'study_ask',
       systemInstruction,
-      store: true,
-      input: [
-        mediaBlock,
-        {
-          type: 'text',
-          text: request.question,
-        },
-      ],
+      history,
+      input: studyInput(source, request.question),
     });
 
     const answer = interaction.text.trim();
@@ -356,16 +325,12 @@ export async function studyMaterial(
       throw serviceUnavailable('The AI Study Assistant did not return an answer. Please try again.');
     }
 
-    return {
-      mode: 'ask',
-      answer,
-      interactionId: interaction.interactionId,
-    };
+    return { mode: 'ask', answer };
   } catch (error) {
     if (isAppError(error)) {
       throw error;
     }
-    logServerError(error, { event: 'ai_study_gemini_failed' });
+    logServerError(error, { event: 'ai_study_failed' });
     throw serviceUnavailable('The AI Study Assistant is temporarily unavailable. Please try again.');
   }
 }

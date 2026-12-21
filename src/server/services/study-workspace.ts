@@ -318,7 +318,7 @@ async function persistTopicsTx(
  * Generate and store the topic map.
  *
  * When a map already exists and `refresh` is false the stored map is returned
- * without spending a Gemini request, so opening the workspace repeatedly is
+ * without spending an AI request, so opening the workspace repeatedly is
  * free.
  */
 export async function refreshTopicMap(

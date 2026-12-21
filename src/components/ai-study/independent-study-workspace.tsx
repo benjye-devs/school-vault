@@ -218,8 +218,8 @@ export function IndependentStudyWorkspace({
       />
 
       {!aiEnabled ? (
-        <Notice tone="info" title="Gemini API key required">
-          Set <code className="font-mono text-xs">GEMINI_API_KEY</code> on the server to generate new
+        <Notice tone="info" title="AI API key required">
+          Set <code className="font-mono text-xs">AI_API_KEY</code> on the server to generate new
           explanations, tutor answers, flashcards, or quizzes. You can still review saved content.
         </Notice>
       ) : null}

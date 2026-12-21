@@ -228,7 +228,7 @@ export function StudyWorkspace({
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             <Sparkles size={16} className="text-accent" />
             AI Learning System
-            <Badge tone="accent">Gemini</Badge>
+            <Badge tone="accent">Arena AI</Badge>
           </h2>
           <p className="mt-1 text-sm text-muted">
             Build a study set from <span className="font-medium text-ink">{materialTitle}</span>:
@@ -252,8 +252,8 @@ export function StudyWorkspace({
 
       {denied || !aiEnabled ? (
         <div className="mt-4">
-          <Notice tone="info" title="Gemini API key required">
-            Set <code className="font-mono text-xs">GEMINI_API_KEY</code> on the server to enable
+          <Notice tone="info" title="AI API key required">
+            Set <code className="font-mono text-xs">AI_API_KEY</code> on the server to enable
             slide simplification, topic exploration, flashcards, quizzes and study chat. You can
             still open the material itself.
           </Notice>

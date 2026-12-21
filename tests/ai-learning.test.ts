@@ -2,9 +2,9 @@
  * AI Learning System integration tests.
  *
  * These exercise the real Next.js route handlers, session cookies, PGlite with
- * row-level security, local storage and the shared Gemini client boundary. The
- * `@google/genai` SDK is mocked, so no network request is made and every call
- * is inspectable.
+ * row-level security, local storage and the AI provider boundary. The
+ * provider's HTTP endpoint is faked (see `./ai-mock`), so no network request
+ * is made and every call is inspectable.
  */
 import { rm } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import {
   createTestDatabase,
   registerTestStudent,
   samplePdf,
+  textPdf,
   signIn,
   signOut,
 } from './helpers';
@@ -25,23 +26,18 @@ import { scheduleReview } from '@/server/services/study-workspace';
 import type { Actor } from '@/lib/types';
 import { pptxBuffer } from './office';
 
-const { createInteractionMock, googleGenAIConstructorMock } = vi.hoisted(() => ({
-  createInteractionMock: vi.fn(),
-  googleGenAIConstructorMock: vi.fn(),
-}));
+import {
+  aiFetchMock,
+  aiRequestAt,
+  aiSystemTextAt,
+  aiUserTextAt,
+  installAiFetchMock,
+  queueAiError,
+  queueAiResponse,
+  resetAiMock,
+} from './ai-mock';
 
-vi.mock('@google/genai', () => {
-  return {
-    GoogleGenAI: class MockGoogleGenAI {
-      interactions = {
-        create: createInteractionMock,
-      };
-      constructor(options?: unknown) {
-        googleGenAIConstructorMock(options);
-      }
-    },
-  };
-});
+installAiFetchMock();
 
 import { GET as getWorkspace } from '@/app/api/materials/[id]/study/workspace/route';
 import { POST as postTopics } from '@/app/api/materials/[id]/study/topics/route';
@@ -99,7 +95,7 @@ async function createStoredMaterial(options: {
   status?: 'approved' | 'pending' | 'rejected';
 }): Promise<string> {
   const filename = options.filename ?? 'lecture-1.pdf';
-  const bytes = options.bytes ?? samplePdf(options.title);
+  const bytes = options.bytes ?? textPdf(options.title);
   storageSequence += 1;
   const storagePath = `materials/${options.courseId}/${Date.now()}-${storageSequence}-${filename}`;
   const mime = options.fileType ?? 'application/pdf';
@@ -289,20 +285,20 @@ describe('AI Learning System', () => {
 
   afterAll(async () => {
     await rm('.data/test-storage', { recursive: true, force: true });
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_MODEL;
-    delete process.env.GEMINI_TIMEOUT_MS;
+    delete process.env.AI_API_KEY;
+    delete process.env.AI_MODEL;
+    delete process.env.AI_TIMEOUT_MS;
   });
 
   beforeEach(async () => {
     await clearDatabase();
     await rm('.data/test-storage', { recursive: true, force: true });
     clearStudySourceCache();
-    createInteractionMock.mockReset();
-    googleGenAIConstructorMock.mockReset();
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-    delete process.env.GEMINI_MODEL;
-    delete process.env.GEMINI_TIMEOUT_MS;
+    resetAiMock();
+    
+    process.env.AI_API_KEY = 'test-ai-key';
+    delete process.env.AI_MODEL;
+    delete process.env.AI_TIMEOUT_MS;
     fx = await seedFixture();
   });
 
@@ -354,7 +350,7 @@ describe('AI Learning System', () => {
 
     it('keeps one learner’s decks invisible to another learner', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'i', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
       const created = await postDeck(
         jsonRequest(`/api/materials/${fx.approvedPdfId}/study/decks`, 'POST', {
           name: 'Ada’s deck',
@@ -389,7 +385,7 @@ describe('AI Learning System', () => {
 
     it('enforces row-level security in the database itself', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'i', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
       const created = await postDeck(
         jsonRequest(`/api/materials/${fx.approvedPdfId}/study/decks`, 'POST', {
           name: 'Private deck',
@@ -430,7 +426,7 @@ describe('AI Learning System', () => {
   describe('topics and simplified explanations', () => {
     it('generates and stores a topic map with only real slide references', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() });
+      queueAiResponse(topicPayload());
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -449,12 +445,12 @@ describe('AI Learning System', () => {
       expect(payload.topics[0].sourceRefs).toEqual(['Slide 1']);
       expect(payload.topics[0].subtopics[0].sourceRefs).toEqual(['Slide 1']);
       expect(payload.topics[1].sourceRefs).toEqual(['Slide 2']);
-      expect(createInteractionMock).toHaveBeenCalledTimes(1);
+      expect(aiFetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('reuses the stored map without spending another AI request', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() });
+      queueAiResponse(topicPayload());
 
       const first = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -469,14 +465,13 @@ describe('AI Learning System', () => {
       const secondPayload = await second.json();
       expect(secondPayload.generated).toBe(false);
       expect(secondPayload.topics).toHaveLength(2);
-      expect(createInteractionMock).toHaveBeenCalledTimes(1);
+      expect(aiFetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('refreshes the map when explicitly asked', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock
-        .mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() })
-        .mockResolvedValueOnce({ id: 'topics-2', output_text: topicPayload() });
+              queueAiResponse(topicPayload())
+        queueAiResponse(topicPayload());
 
       await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -488,14 +483,13 @@ describe('AI Learning System', () => {
       );
 
       expect((await refreshed.json()).generated).toBe(true);
-      expect(createInteractionMock).toHaveBeenCalledTimes(2);
+      expect(aiFetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('stores an explanation, then serves it from the database', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock
-        .mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() })
-        .mockResolvedValueOnce({ id: 'explanation-1', output_text: explanationPayload() });
+              queueAiResponse(topicPayload())
+        queueAiResponse(explanationPayload());
 
       const topics = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -535,14 +529,13 @@ describe('AI Learning System', () => {
       const secondPayload = await second.json();
       expect(secondPayload.cached).toBe(true);
       expect(secondPayload.explanation.id).toBe(firstPayload.explanation.id);
-      expect(createInteractionMock).toHaveBeenCalledTimes(2);
+      expect(aiFetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('runs one of the follow-up study actions and marks the topic studied', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock
-        .mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() })
-        .mockResolvedValueOnce({ id: 'explanation-2', output_text: explanationPayload() });
+              queueAiResponse(topicPayload())
+        queueAiResponse(explanationPayload());
 
       const topics = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -592,12 +585,12 @@ describe('AI Learning System', () => {
         params({ id: fx.pptxId, topicId: '00000000-0000-0000-0000-000000000000' }),
       );
       expect(unknown.status).toBe(404);
-      expect(createInteractionMock).not.toHaveBeenCalled();
+      expect(aiFetchMock).not.toHaveBeenCalled();
     });
 
     it('marks and unmarks a topic as studied', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'topics-1', output_text: topicPayload() });
+      queueAiResponse(topicPayload());
       const topics = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
         params({ id: fx.pptxId }),
@@ -628,7 +621,7 @@ describe('AI Learning System', () => {
   describe('flashcards and revision', () => {
     it('previews cards without saving them, then saves the preview verbatim', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'cards-1', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
 
       const preview = await postPreview(
         jsonRequest(`/api/materials/${fx.pptxId}/study/decks/preview`, 'POST', {
@@ -663,12 +656,12 @@ describe('AI Learning System', () => {
       expect(savedDeck.cardCount).toBe(4);
       expect(savedDeck.cards).toHaveLength(4);
       expect(savedDeck.cards[0].front).toBe('Term 1');
-      expect(createInteractionMock).toHaveBeenCalledTimes(1);
+      expect(aiFetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('generates a named deck when no preview is supplied', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'cards-2', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
 
       const response = await postDeck(
         jsonRequest(`/api/materials/${fx.pptxId}/study/decks`, 'POST', {
@@ -689,7 +682,7 @@ describe('AI Learning System', () => {
 
     it('renames a deck and edits and deletes its cards', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'cards-3', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
       const created = await postDeck(
         jsonRequest(`/api/materials/${fx.pptxId}/study/decks`, 'POST', {
           name: 'Old name',
@@ -758,7 +751,7 @@ describe('AI Learning System', () => {
 
     it('reschedules a card for each revision grade and stores the history', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'cards-4', output_text: flashcardPayload(4) });
+      queueAiResponse(flashcardPayload(4));
       const created = await postDeck(
         jsonRequest(`/api/materials/${fx.pptxId}/study/decks`, 'POST', {
           name: 'Revision deck',
@@ -857,7 +850,7 @@ describe('AI Learning System', () => {
 
   describe('practice quizzes', () => {
     async function createAttempt(): Promise<{ attemptId: string; questions: any[] }> {
-      createInteractionMock.mockResolvedValueOnce({ id: 'quiz-1', output_text: quizPayload() });
+      queueAiResponse(quizPayload());
       const created = await postQuiz(
         jsonRequest(`/api/materials/${fx.pptxId}/study/quizzes`, 'POST', {
           difficulty: 'medium',
@@ -1009,7 +1002,7 @@ describe('AI Learning System', () => {
         params({ id: fx.pptxId }),
       );
       expect(badType.status).toBe(400);
-      expect(createInteractionMock).not.toHaveBeenCalled();
+      expect(aiFetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1020,14 +1013,11 @@ describe('AI Learning System', () => {
   describe('lecture-grounded chat', () => {
     it('answers from the lecture and keeps the extra context separate', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({
-        id: 'chat-1',
-        output_text: JSON.stringify({
+      queueAiResponse(JSON.stringify({
           lectureAnswer: 'Big-O is an asymptotic upper bound.',
           extraContext: 'Outside the lecture material: it is often compared with Big-Theta.',
           sourceRefs: ['Slide 1', 'Slide 99'],
-        }),
-      });
+        }));
 
       const response = await postChat(
         jsonRequest(`/api/materials/${fx.pptxId}/study/chat`, 'POST', {
@@ -1048,34 +1038,23 @@ describe('AI Learning System', () => {
         sourceRefs: ['Slide 1'],
       });
 
-      const call = createInteractionMock.mock.calls[0][0];
-      expect(call.system_instruction).toContain('Slide 1');
-      expect(call.input[0].text).toContain('What is Big-O?');
-      expect(call.response_format).toMatchObject({
-        type: 'text',
-        mime_type: 'application/json',
-      });
+      expect(aiSystemTextAt(0)).toContain('Slide 1');
+      expect(aiUserTextAt(0)).toContain('What is Big-O?');
+      expect(aiRequestAt(0).body.response_format).toEqual({ type: 'json_object' });
     });
 
     it('sends recent turns back to the model and returns the stored history', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock
-        .mockResolvedValueOnce({
-          id: 'chat-1',
-          output_text: JSON.stringify({
+              queueAiResponse(JSON.stringify({
             lectureAnswer: 'Big-O is an upper bound.',
             extraContext: '',
             sourceRefs: ['Slide 1'],
-          }),
-        })
-        .mockResolvedValueOnce({
-          id: 'chat-2',
-          output_text: JSON.stringify({
+          }))
+        queueAiResponse(JSON.stringify({
             lectureAnswer: 'This is not covered in the lecture material.',
             extraContext: '',
             sourceRefs: [],
-          }),
-        });
+          }));
 
       await postChat(
         jsonRequest(`/api/materials/${fx.pptxId}/study/chat`, 'POST', {
@@ -1093,10 +1072,9 @@ describe('AI Learning System', () => {
       expect(payload.answer.extraContext).toBeNull();
       expect(payload.answer.lectureContent).toContain('not covered');
 
-      const secondCall = createInteractionMock.mock.calls[1][0];
-      expect(secondCall.input[0].text).toContain('Recent conversation');
-      expect(secondCall.input[0].text).toContain('Student: What is Big-O?');
-      expect(secondCall.input[0].text).toContain('Assistant: Big-O is an upper bound.');
+      expect(aiUserTextAt(1)).toContain('Recent conversation');
+      expect(aiUserTextAt(1)).toContain('Student: What is Big-O?');
+      expect(aiUserTextAt(1)).toContain('Assistant: Big-O is an upper bound.');
 
       const history = await getChat(
         jsonRequest(`/api/materials/${fx.pptxId}/study/chat`, 'GET'),
@@ -1119,7 +1097,7 @@ describe('AI Learning System', () => {
         params({ id: fx.pptxId }),
       );
       expect(response.status).toBe(400);
-      expect(createInteractionMock).not.toHaveBeenCalled();
+      expect(aiFetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1128,8 +1106,8 @@ describe('AI Learning System', () => {
   /* ------------------------------------------------------------------------ */
 
   describe('AI configuration and failures', () => {
-    it('returns 503 when the Gemini key is missing', async () => {
-      delete process.env.GEMINI_API_KEY;
+    it('returns 503 when the AI key is missing', async () => {
+      delete process.env.AI_API_KEY;
       await signIn(fx.studentA.indexNumber, PASSWORD);
 
       const response = await postTopics(
@@ -1139,13 +1117,13 @@ describe('AI Learning System', () => {
       expect(response.status).toBe(503);
       const payload = await response.json();
       expect(payload.ok).toBe(false);
-      expect(payload.error).toMatch(/GEMINI_API_KEY/i);
-      expect(createInteractionMock).not.toHaveBeenCalled();
+      expect(payload.error).toMatch(/AI_API_KEY/i);
+      expect(aiFetchMock).not.toHaveBeenCalled();
     });
 
-    it('turns an SDK failure into a safe 503 and records the failed usage', async () => {
+    it('turns a provider failure into a safe 503 and records the failed usage', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockRejectedValueOnce(new Error('Gemini exploded: secret detail'));
+      queueAiError(new Error('AI provider exploded: secret detail'));
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -1173,7 +1151,7 @@ describe('AI Learning System', () => {
 
     it('rejects an unreadable structured response', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'bad', output_text: 'not json at all' });
+      queueAiResponse('not json at all');
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -1185,7 +1163,7 @@ describe('AI Learning System', () => {
 
     it('records successful usage without logging the lecture text', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
-      createInteractionMock.mockResolvedValueOnce({ id: 'usage-1', output_text: topicPayload() });
+      queueAiResponse(topicPayload());
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -1209,25 +1187,25 @@ describe('AI Learning System', () => {
       expect(usage.rows).toHaveLength(1);
       expect(usage.rows[0]).toMatchObject({
         operation: 'topics',
-        model: 'gemini-4-hydrogen',
+        model: 'arena-auto',
         material_id: fx.pptxId,
         success: true,
       });
       expect(usage.rows[0].input_chars).toBeGreaterThan(0);
       expect(usage.rows[0].output_chars).toBeGreaterThan(0);
-      expect(googleGenAIConstructorMock).toHaveBeenCalledWith({
-        apiKey: 'test-gemini-key',
-        httpOptions: { apiVersion: 'v1beta' },
-      });
+      const aiRequest = aiRequestAt(0);
+      expect(aiRequest.url).toBe('https://api.arena.ai/v1/chat/completions');
+      expect(aiRequest.init.headers).toMatchObject({ Authorization: 'Bearer test-ai-key' });
+      expect(aiRequest.body.model).toBe('arena-auto');
     });
 
-    it('handles Gemini API 400 errors safely and records failed usage', async () => {
+    it('handles AI provider errors safely and records failed usage', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
       const apiError = Object.assign(
         new Error("400 The value 'text' is not supported for 'input[0].type' in v1"),
         { name: 'BadRequestError', status: 400 },
       );
-      createInteractionMock.mockRejectedValueOnce(apiError);
+      queueAiError(apiError);
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
@@ -1251,28 +1229,33 @@ describe('AI Learning System', () => {
       ]);
     });
 
-    it('turns a Gemini timeout into a 503 and records failed usage', async () => {
-      const previousTimeout = process.env.GEMINI_TIMEOUT_MS;
-      process.env.GEMINI_TIMEOUT_MS = '5000';
+    it('turns an AI timeout into a 503 and records failed usage', async () => {
+      const previousTimeout = process.env.AI_TIMEOUT_MS;
+      process.env.AI_TIMEOUT_MS = '5000';
       await signIn(fx.studentA.indexNumber, PASSWORD);
 
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        let onGeminiCalled!: () => void;
-        const geminiCalled = new Promise<void>((resolve) => {
-          onGeminiCalled = resolve;
+        let onAiCalled!: () => void;
+        const aiCalled = new Promise<void>((resolve) => {
+          onAiCalled = resolve;
         });
-        createInteractionMock.mockImplementationOnce(() => {
-          onGeminiCalled();
-          return new Promise(() => {});
-        });
+        aiFetchMock.mockImplementationOnce(
+          (_url: unknown, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              onAiCalled();
+              init?.signal?.addEventListener('abort', () => {
+                reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+              });
+            }),
+        );
 
         const pending = postTopics(
           jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
           params({ id: fx.pptxId }),
         );
 
-        await geminiCalled;
+        await aiCalled;
         await vi.advanceTimersByTimeAsync(5_001);
         const response = await pending;
         expect(response.status).toBe(503);
@@ -1290,8 +1273,8 @@ describe('AI Learning System', () => {
         ]);
       } finally {
         vi.useRealTimers();
-        if (previousTimeout === undefined) delete process.env.GEMINI_TIMEOUT_MS;
-        else process.env.GEMINI_TIMEOUT_MS = previousTimeout;
+        if (previousTimeout === undefined) delete process.env.AI_TIMEOUT_MS;
+        else process.env.AI_TIMEOUT_MS = previousTimeout;
       }
     });
   });

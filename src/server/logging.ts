@@ -47,7 +47,7 @@ function redact(message: string): string {
     .replace(/(password|passwd|pwd|token|secret|api[_-]?key|authorization|cookie|x-api-key)([:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
     .replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
     .replace(/\bxkeysib-[A-Za-z0-9-]+/g, '[redacted-brevo-key]')
-    .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, '[redacted-gemini-key]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, '[redacted-api-key]')
     .slice(0, 300);
 }
 

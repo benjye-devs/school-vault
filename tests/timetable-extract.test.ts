@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDatabase, createTestDatabase, registerTestStudent, signIn, signOut } from './helpers';
 import { POST as extractRoute } from '@/app/api/my-timetable/extract/route';
-import { pdfFile } from './helpers';
-import * as gemini from '@/server/ai/gemini';
+import { pdfFile, textPdf } from './helpers';
+import * as aiProvider from '@/server/ai/provider';
 
 const PASSWORD = 'password123';
 
@@ -52,12 +52,12 @@ describe('timetable extract', () => {
     expect(data.error).toMatch(/4 MB/i);
   });
 
-  it('extracts structured classes via Gemini when configured', async () => {
+  it('extracts structured classes via the AI provider when configured', async () => {
     await registerTestStudent({ indexNumber: 'STU/EXT/4', password: PASSWORD, displayName: 'Extract Student 4' });
     await signIn('STU/EXT/4', PASSWORD);
 
-    vi.spyOn(gemini, 'aiConfigured').mockReturnValue(true);
-    vi.spyOn(gemini, 'runGeminiInteraction').mockResolvedValue({
+    vi.spyOn(aiProvider, 'aiConfigured').mockReturnValue(true);
+    const runSpy = vi.spyOn(aiProvider, 'runAiInteraction').mockResolvedValue({
       text: JSON.stringify({
         entries: [
           {
@@ -73,17 +73,18 @@ describe('timetable extract', () => {
         ],
         warnings: [],
       }),
-      interactionId: 'int-1',
       durationMs: 120,
     });
 
     try {
       const form = new FormData();
-      form.set('file', pdfFile('timetable.pdf'));
+      form.set('file', pdfFile('timetable.pdf', textPdf('Monday 08:00 to 10:00 CS 101 Algorithms in Room B12 with Dr Mensah. Tuesday 10:00 to 12:00 CS 102 Data Structures in Room A1.')));
       const response = await extractRoute(new Request('http://localhost/api/my-timetable/extract', { method: 'POST', body: form }));
       expect(response.status).toBe(201);
       const data = await response.json();
       expect(data.entries).toHaveLength(1);
+      expect(runSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(runSpy.mock.calls[0][0].input)).toContain('Monday 08:00');
       expect(data.entries[0]).toMatchObject({
         dayOfWeek: 0,
         startTime: '08:00',

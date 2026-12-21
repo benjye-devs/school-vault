@@ -4,7 +4,7 @@
 
 The existing AI Study Assistant (summary / quiz / flashcards / ask on a lecture)
 has been extended into a complete study workspace on the material page. Every
-section is backed by real routes, real database tables and server-side Gemini
+section is backed by real routes, real database tables and server-side AI provider
 calls; there are no mock responses or dead buttons.
 
 | Section | What a learner can do |
@@ -57,27 +57,30 @@ private staging bucket, HMAC-verified webhook and a transaction-local
 ### Document processing — `src/server/materials/text-extraction.ts`
 
 - **PDF**: `pdf-parse` v2 `PDFParse` extracts text page by page, preserving the
-  real page number as `Page N`. Text-less/scanned PDFs fall back to a Gemini
-  document block instead of returning empty study material.
+  real page number as `Page N`. Text-less/scanned PDFs are handed to the AI provider as a document
+  media block, which it rejects with an explanatory error (see Limitations).
 - **PPTX / DOCX**: reuses the existing ZIP/XML reader in `office-preview.ts`,
   keeping real slide numbers and document sections.
 - **XLSX**: ExcelJS reads each worksheet as `Sheet <name>`.
-- **Images / video**: passed to Gemini as the matching media block.
+- **Images**: sent to the AI provider as `image_url` data URIs. **Video**: rejected with an explanatory message (chat-completions APIs cannot accept video).
 - **Legacy `.ppt` / `.doc`**: rejected with a clear message asking for the
   modern format.
 - Long documents are chunked (about 6,000 characters per chunk) and the total
-  is capped by `GEMINI_MAX_INPUT_CHARS`. Every chunk carries a source reference,
-  and Gemini is told that only those references may be cited. References the
+  is capped by `AI_MAX_INPUT_CHARS`. Every chunk carries a source reference,
+  and the model is told that only those references may be cited. References the
   model invents are stripped before storage/display.
 - Extraction is cached in-process per material fingerprint
   (`id + updatedAt + fileSize + filename`), so an unchanged lecture is not
   re-parsed on every follow-up action.
 
-### Gemini — `src/server/ai/gemini.ts`
+### AI provider — `src/server/ai/provider.ts`
 
-- A single, lazily constructed `GoogleGenAI` client; the key is read only from
-  `env.geminiApiKey` on the server.
-- Every request has a hard timeout (`GEMINI_TIMEOUT_MS`, default 90 s).
+- One shared client speaking the OpenAI-compatible chat-completions API
+  with plain `fetch` (no SDK dependency). It defaults to Arena
+  (`https://api.arena.ai/v1`, model `arena-auto`, key from `env.aiApiKey`);
+  any compatible gateway works via `AI_BASE_URL` / `AI_MODEL`. Legacy
+  `AI_FALLBACK_*` names are accepted as aliases.
+- Every request has a hard timeout (`AI_TIMEOUT_MS`, default 90 s).
 - Concurrent identical requests are collapsed by a dedupe key within an
   instance, so a double click does not bill twice.
 - Structured JSON output is parsed and schema-validated; malformed responses
@@ -87,13 +90,11 @@ private staging bucket, HMAC-verified webhook and a transaction-local
 - All feature prompts and validators live in
   `src/server/services/study-ai.ts`; persistence and scoring live in
   `src/server/services/study-workspace.ts`.
-- **Fallback provider** (`src/server/ai/openai-compatible.ts`): when
-  `AI_FALLBACK_API_KEY` is set, a request Gemini cannot serve (missing key,
-  quota, timeout, provider error, empty output) is retried once against any
-  OpenAI-compatible chat-completions endpoint. Text and image inputs
-  translate directly; video/document blocks and Gemini interaction chains
-  stay on Gemini. Each attempt is recorded in `ai_usage_events` under the
-  model that actually served it.
+- Follow-up conversation turns are sent statelessly as `history`
+  messages; there is no server-side provider conversation state.
+- Text and image inputs translate directly (images become `image_url`
+  data URIs); video and document blocks fail with an actionable message.
+  Each attempt is recorded in `ai_usage_events` under the configured model.
 
 ### Spaced repetition
 
@@ -132,7 +133,7 @@ history.
 ### Created
 
 - `supabase/migrations/0023_ai_learning_system.sql`
-- `src/server/ai/gemini.ts`
+- `src/server/ai/provider.ts`
 - `src/server/materials/text-extraction.ts`
 - `src/server/services/study-ai.ts`
 - `src/server/services/study-workspace.ts`
@@ -151,10 +152,10 @@ history.
 
 - `src/app/(app)/materials/[id]/page.tsx` — renders `StudyWorkspace`
 - `src/lib/types.ts` — study domain types
-- `src/lib/env.ts` — Gemini and WhatsApp configuration
+- `src/lib/env.ts` — AI and WhatsApp configuration
 - `src/lib/client.ts` — added `apiGet`
 - `src/server/logging.ts` — structured error fields
-- `.env.example` — Gemini and WhatsApp variables
+- `.env.example` — AI and WhatsApp variables
 
 The earlier WhatsApp work (service, webhook route, migration `0022`, env getters)
 is also part of the uncommitted tree and remains build-valid.
@@ -163,15 +164,13 @@ is also part of the uncommitted tree and remains build-valid.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `GEMINI_API_KEY` | for AI features | — | Server-only Gemini key. Without it the UI shows a clear "not configured" notice and routes return 503. |
-| `GEMINI_MODEL` | no | `gemini-4-hydrogen` | Model used for study features. |
-| `GEMINI_TIMEOUT_MS` | no | `90000` | Per-request timeout, clamped 5 s–300 s. |
-| `GEMINI_MAX_INPUT_CHARS` | no | `120000` | Lecture text cap, clamped 5k–500k. |
-| `GEMINI_CACHE_TTL_HOURS` | no | `24` | Reuse window for generated payloads, clamped 1–168 h. |
-| `AI_FALLBACK_API_KEY` | no | — | Server-only key for the OpenAI-compatible fallback provider. When set, requests Gemini cannot serve are retried once against it. |
-| `AI_FALLBACK_BASE_URL` | no | `https://api.openai.com/v1` | Fallback endpoint base URL (trailing `/v1` optional). Works with OpenAI, DeepSeek, Groq, Together, OpenRouter, Ollama, etc. |
-| `AI_FALLBACK_MODEL` | no | `gpt-4o-mini` | Model name on the fallback provider. |
-| `AI_FALLBACK_TIMEOUT_MS` | no | `90000` | Per-request fallback timeout, clamped 5 s–300 s. |
+| `AI_API_KEY` | for AI features | — | Server-only AI provider key (Arena by default). Without it the UI shows a clear "not configured" notice and routes return 503. |
+| `AI_BASE_URL` | no | `https://api.arena.ai/v1` | OpenAI-compatible endpoint base URL (trailing `/v1` optional). Works with Arena, OpenAI, DeepSeek, Groq, Ollama, etc. |
+| `AI_MODEL` | no | `arena-auto` | Model used for study features. |
+| `AI_TIMEOUT_MS` | no | `90000` | Per-request timeout, clamped 5 s–300 s. |
+| `AI_MAX_INPUT_CHARS` | no | `120000` | Lecture text cap, clamped 5k–500k. |
+| `AI_CACHE_TTL_HOURS` | no | `24` | Reuse window for generated payloads, clamped 1–168 h. |
+| `AI_FALLBACK_*` | no | — | Legacy aliases for `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` / `AI_TIMEOUT_MS`, still accepted. |
 | `WHATSAPP_VERIFY_TOKEN` | for WhatsApp | — | Meta webhook verification token. |
 | `WHATSAPP_APP_SECRET` | for WhatsApp | — | Used to verify `X-Hub-Signature-256` (HMAC-SHA256). |
 | `WHATSAPP_ACCESS_TOKEN` | for WhatsApp | — | Long-lived Graph API token for media download/replies. |
@@ -221,8 +220,8 @@ Nothing has been pushed or applied to production.
    confirm the `materials` bucket policies are unchanged.
 4. **Set server secrets** in the hosting environment (Vercel → Settings →
    Environment Variables), never as `NEXT_PUBLIC_*`:
-   `GEMINI_API_KEY`; optionally `GEMINI_MODEL`, `GEMINI_TIMEOUT_MS`,
-   `GEMINI_MAX_INPUT_CHARS`, `GEMINI_CACHE_TTL_HOURS`; WhatsApp variables only
+   `AI_API_KEY`; optionally `AI_BASE_URL`, `AI_MODEL`, `AI_TIMEOUT_MS`,
+   `AI_MAX_INPUT_CHARS`, `AI_CACHE_TTL_HOURS`; WhatsApp variables only
    if enabling that integration.
 5. **Deploy** the application commit.
 6. **Verify**: open an approved material as a student, generate topics, save a
@@ -239,8 +238,10 @@ Nothing has been pushed or applied to production.
   verified in PGlite but require the deployment step above.
 - **Legacy `.ppt`/`.doc`** are intentionally rejected; they must be re-saved as
   `.pptx`/`.docx`.
-- **Scanned PDFs** depend on Gemini's document understanding; there is no local
-  OCR fallback in this feature (the separate attendance OCR remains local).
+- **Scanned PDFs and videos** cannot be read by the AI provider directly
+  (chat-completions APIs accept text and images), so those materials return
+  an explanatory error asking for a text-based document or page images.
+  There is no local OCR fallback in this feature.
 - **Extraction cache is per server instance**; a cold instance re-parses the
   file once. Generated payloads also live in `ai_study_cache`, so users do not
   pay that cost repeatedly.

@@ -1,7 +1,7 @@
 /**
  * Lecture-grounded generation for the AI Learning System.
  *
- * Every prompt receives the extracted lecture (or an inline document block),
+ * Every prompt receives the extracted lecture (or an inline media block),
  * the list of references the model is allowed to cite, and a strict JSON
  * schema. Output is validated and normalised before it reaches the database or
  * the browser, so a malformed or over-eager model response cannot corrupt a
@@ -30,11 +30,12 @@ import {
   type StudySource,
 } from '@/server/materials/text-extraction';
 import {
+  AI_NOT_CONFIGURED_MESSAGE,
   aiConfigured,
   parseStructuredOutput,
-  runGeminiInteraction,
-  type GeminiInteractionResult,
-} from '@/server/ai/gemini';
+  runAiInteraction,
+  type AiInteractionResult,
+} from '@/server/ai/provider';
 import type { Actor } from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
@@ -265,7 +266,7 @@ async function writeCache(
            SET payload = EXCLUDED.payload,
                expires_at = EXCLUDED.expires_at,
                created_at = now()`,
-        [materialId, cacheKey, JSON.stringify(payload), env.geminiCacheTtlHours],
+        [materialId, cacheKey, JSON.stringify(payload), env.aiCacheTtlHours],
       );
     });
   } catch (error) {
@@ -450,7 +451,7 @@ export async function generateTopicMap(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: material.id,
@@ -565,7 +566,7 @@ export async function generateTopicsForIndependent(
     'Use only generic academic references. Do not invent specific page or slide numbers from a non-existent lecture.',
   ].join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: undefined,
@@ -736,7 +737,7 @@ export async function generateExplanation(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: material.id,
@@ -881,7 +882,7 @@ export async function generateFlashcards(
     'Do not create two cards that test the same fact.',
   ].join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: material.id,
@@ -1019,7 +1020,7 @@ export async function generateQuiz(
     'Every question needs a concise explanation grounded in the lecture and a source reference when possible.',
   ].join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: material.id,
@@ -1158,7 +1159,7 @@ export async function answerStudyQuestion(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: material.id,
@@ -1232,7 +1233,7 @@ export async function answerIndependentStudyQuestion(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: undefined,
@@ -1302,7 +1303,7 @@ export async function generateIndependentExplanation(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: undefined,
@@ -1354,7 +1355,7 @@ export async function generateIndependentFlashcards(
     'Do not create two cards that test the same fact.',
   ].join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: undefined,
@@ -1413,7 +1414,7 @@ export async function generateIndependentQuiz(
     'Every question needs a concise explanation.',
   ].join('\n');
 
-  const result = await runGeminiInteraction(
+  const result = await runAiInteraction(
     {
       actor,
       materialId: undefined,
@@ -1489,8 +1490,8 @@ export async function generateIndependentQuiz(
 /* -------------------------------------------------------------------------- */
 
 export function aiNotConfiguredMessage(): string {
-  return 'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.';
+  return AI_NOT_CONFIGURED_MESSAGE;
 }
 
-export type { GeminiInteractionResult };
+export type { AiInteractionResult };
 export { isAppError };

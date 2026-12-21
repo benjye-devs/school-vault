@@ -17,7 +17,15 @@ const studyRequestSchema = z.discriminatedUnion('mode', [
       .trim()
       .min(1, 'Please write a question for the AI Study Assistant.')
       .max(2000, 'Your question must be 2,000 characters or fewer.'),
-    previousInteractionId: z.string().trim().min(1).max(200).optional(),
+    history: z
+      .array(
+        z.object({
+          role: z.enum(['user', 'assistant']),
+          content: z.string().trim().min(1).max(4000),
+        }),
+      )
+      .max(20)
+      .optional(),
   }),
 ]);
 

@@ -498,14 +498,14 @@ export function AIStudyLanding({ actor, courses, aiEnabled }: AIStudyLandingProp
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-accent-soft/50 px-2.5 py-1 text-xs text-accent">
             <Sparkles size={12} />
-            Powered by Gemini
+            Powered by Arena AI
           </span>
         }
       />
 
       {!aiEnabled ? (
-        <Notice tone="info" title="Gemini API key required">
-          Set <code className="font-mono text-xs">GEMINI_API_KEY</code> on the server to enable AI-powered study tools.
+        <Notice tone="info" title="AI API key required">
+          Set <code className="font-mono text-xs">AI_API_KEY</code> on the server to enable AI-powered study tools.
           You can still browse your existing study sessions below.
         </Notice>
       ) : null}

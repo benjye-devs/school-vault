@@ -2,7 +2,7 @@
  * AI Study Hub — Independent Learning Service
  *
  * Provides topic-based study sessions that do not require uploaded materials.
- * Reuses the existing Gemini integration (`study-ai.ts`) and database
+ * Reuses the existing AI integration (`study-ai.ts`) and database
  * persistence/SM-2/quiz scoring helpers (`study-workspace.ts`) by creating
  * `study_sessions`, `flashcard_decks`, `quiz_attempts`, and `study_progress`
  * rows with `material_id = NULL`.
@@ -219,7 +219,7 @@ async function bumpIndependentTopicCounterTx(
 
 /**
  * Create or retrieve an independent study session for a topic.
- * Gemini topic-map generation always runs outside any database transaction.
+ * AI topic-map generation always runs outside any database transaction.
  */
 export async function getOrCreateIndependentSession(
   actor: Actor,
