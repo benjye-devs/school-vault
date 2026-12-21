@@ -1,15 +1,16 @@
 /**
- * AI Study Assistant service powered by the Gemini Interactions API.
+ * AI Study Assistant service (legacy per-material assistant). Requests run
+ * through the shared AI facade (`runGeminiInteraction`): Gemini first, with
+ * the OpenAI-compatible fallback provider when configured.
  *
  * All requests authorise the caller against the same material visibility rules
  * as file downloads (`authoriseMaterialRead`): students only ever study
  * approved materials, while uploaders and administrators may also study their
  * pending or rejected submissions.
  */
-import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { env } from '@/lib/env';
 import type { Actor, Material } from '@/lib/types';
+import { aiConfigured, runGeminiInteraction } from '@/server/ai/gemini';
 import { badRequest, isAppError, notFound, serviceUnavailable } from '@/server/errors';
 import { logServerError } from '@/server/logging';
 import { canonicalMime, findFormat, isVideoExtension } from '@/server/materials/file-policy';
@@ -209,31 +210,27 @@ export async function studyMaterial(
 ): Promise<StudyResult> {
   const material = await authoriseMaterialRead(actor, materialId);
 
-  const apiKey = env.geminiApiKey;
-  if (!apiKey) {
+  if (!aiConfigured()) {
     throw serviceUnavailable(
-      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY on the server.',
+      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.',
     );
   }
 
-  const client = new GoogleGenAI({
-    apiKey,
-    httpOptions: { apiVersion: 'v1beta' },
-  });
-  const model = env.geminiModel;
   const systemInstruction = buildSystemInstruction(material);
 
   try {
     if (request.mode === 'ask' && request.previousInteractionId) {
-      const interaction = await client.interactions.create({
-        model,
+      const interaction = await runGeminiInteraction({
+        actor,
+        materialId: material.id,
+        operation: 'study_ask_followup',
+        systemInstruction,
         input: request.question,
-        previous_interaction_id: request.previousInteractionId,
-        system_instruction: systemInstruction,
         store: true,
+        previousInteractionId: request.previousInteractionId,
       });
 
-      const answer = interaction.output_text?.trim();
+      const answer = interaction.text.trim();
       if (!answer) {
         throw serviceUnavailable('The AI Study Assistant did not return an answer. Please try again.');
       }
@@ -241,7 +238,7 @@ export async function studyMaterial(
       return {
         mode: 'ask',
         answer,
-        interactionId: interaction.id,
+        interactionId: interaction.interactionId,
       };
     }
 
@@ -249,9 +246,11 @@ export async function studyMaterial(
     const mediaBlock = buildMediaBlock(material.originalFilename, bytes);
 
     if (request.mode === 'summary') {
-      const interaction = await client.interactions.create({
-        model,
-        system_instruction: systemInstruction,
+      const interaction = await runGeminiInteraction({
+        actor,
+        materialId: material.id,
+        operation: 'study_summary',
+        systemInstruction,
         store: true,
         input: [
           mediaBlock,
@@ -269,7 +268,7 @@ export async function studyMaterial(
         ],
       });
 
-      const text = interaction.output_text?.trim();
+      const text = interaction.text.trim();
       if (!text) {
         throw serviceUnavailable('The AI Study Assistant could not summarise this material.');
       }
@@ -277,20 +276,18 @@ export async function studyMaterial(
       return {
         mode: 'summary',
         text,
-        interactionId: interaction.id,
+        interactionId: interaction.interactionId,
       };
     }
 
     if (request.mode === 'quiz') {
-      const interaction = await client.interactions.create({
-        model,
-        system_instruction: systemInstruction,
+      const interaction = await runGeminiInteraction({
+        actor,
+        materialId: material.id,
+        operation: 'study_quiz',
+        systemInstruction,
         store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: QUIZ_JSON_SCHEMA,
-        },
+        responseSchema: QUIZ_JSON_SCHEMA,
         input: [
           mediaBlock,
           {
@@ -300,7 +297,7 @@ export async function studyMaterial(
         ],
       });
 
-      const parsed = parseJsonOutput(interaction.output_text, quizResponseSchema);
+      const parsed = parseJsonOutput(interaction.text, quizResponseSchema);
       const normalizedQuestions = parsed.questions.map((item) => ({
         ...item,
         correctIndex: Math.min(Math.max(0, item.correctIndex), item.options.length - 1),
@@ -309,20 +306,18 @@ export async function studyMaterial(
       return {
         mode: 'quiz',
         questions: normalizedQuestions,
-        interactionId: interaction.id,
+        interactionId: interaction.interactionId,
       };
     }
 
     if (request.mode === 'flashcards') {
-      const interaction = await client.interactions.create({
-        model,
-        system_instruction: systemInstruction,
+      const interaction = await runGeminiInteraction({
+        actor,
+        materialId: material.id,
+        operation: 'study_flashcards',
+        systemInstruction,
         store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: FLASHCARDS_JSON_SCHEMA,
-        },
+        responseSchema: FLASHCARDS_JSON_SCHEMA,
         input: [
           mediaBlock,
           {
@@ -332,18 +327,20 @@ export async function studyMaterial(
         ],
       });
 
-      const parsed = parseJsonOutput(interaction.output_text, flashcardsResponseSchema);
+      const parsed = parseJsonOutput(interaction.text, flashcardsResponseSchema);
       return {
         mode: 'flashcards',
         cards: parsed.cards,
-        interactionId: interaction.id,
+        interactionId: interaction.interactionId,
       };
     }
 
     // Initial 'ask' turn with full material context
-    const interaction = await client.interactions.create({
-      model,
-      system_instruction: systemInstruction,
+    const interaction = await runGeminiInteraction({
+      actor,
+      materialId: material.id,
+      operation: 'study_ask',
+      systemInstruction,
       store: true,
       input: [
         mediaBlock,
@@ -354,7 +351,7 @@ export async function studyMaterial(
       ],
     });
 
-    const answer = interaction.output_text?.trim();
+    const answer = interaction.text.trim();
     if (!answer) {
       throw serviceUnavailable('The AI Study Assistant did not return an answer. Please try again.');
     }
@@ -362,7 +359,7 @@ export async function studyMaterial(
     return {
       mode: 'ask',
       answer,
-      interactionId: interaction.id,
+      interactionId: interaction.interactionId,
     };
   } catch (error) {
     if (isAppError(error)) {

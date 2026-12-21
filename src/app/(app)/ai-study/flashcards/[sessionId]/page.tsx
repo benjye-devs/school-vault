@@ -14,7 +14,7 @@ export default async function FlashcardsSessionPage(
   return (
     <IndependentStudyWorkspace
       sessionId={sessionId}
-      aiEnabled={env.hasGemini}
+      aiEnabled={env.hasAI}
       initialTab="flashcards"
     />
   );

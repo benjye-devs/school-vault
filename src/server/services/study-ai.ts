@@ -30,7 +30,7 @@ import {
   type StudySource,
 } from '@/server/materials/text-extraction';
 import {
-  geminiConfigured,
+  aiConfigured,
   parseStructuredOutput,
   runGeminiInteraction,
   type GeminiInteractionResult,
@@ -419,7 +419,7 @@ export async function generateTopicMap(
   material: Material,
   options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedTopicMap> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const { source: fullSource, fingerprint } = await loadStudySource(material);
   const source = isolateStudySourceSection(fullSource, options.section);
@@ -543,7 +543,7 @@ export async function generateTopicsForIndependent(
   topicTitle: string,
   difficulty: StudyDifficulty,
 ): Promise<GeneratedTopic[]> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const systemInstruction = [
     "You are ClassVault's AI Learning System helping a university student study independently.",
@@ -704,7 +704,7 @@ export async function generateExplanation(
   kind: StudyExplanationKind,
   options: { refresh?: boolean; section?: number | null; difficulty?: StudyDifficulty } = {},
 ): Promise<GeneratedExplanation> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const { source: fullSource, fingerprint } = await loadStudySource(material);
   const source = isolateStudySourceSection(fullSource, options.section);
@@ -853,7 +853,7 @@ export async function generateFlashcards(
     section?: number | null;
   },
 ): Promise<{ cards: GeneratedFlashcard[]; cached: boolean }> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 4), 30);
   const { source: fullSource, fingerprint } = await loadStudySource(material);
@@ -994,7 +994,7 @@ export async function generateQuiz(
     section?: number | null;
   },
 ): Promise<GeneratedQuizQuestion[]> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 3), 20);
   const types = [...new Set(options.types)].filter(
@@ -1134,7 +1134,7 @@ export async function answerStudyQuestion(
   question: string,
   options: { section?: number | null } = {},
 ): Promise<GeneratedChatAnswer> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const { source: fullSource } = await loadStudySource(material);
   const source = isolateStudySourceSection(fullSource, options.section);
@@ -1196,7 +1196,7 @@ export async function answerIndependentStudyQuestion(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   question: string,
 ): Promise<GeneratedChatAnswer> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const systemInstruction = [
     "You are ClassVault's AI Learning System helping a university student study independently.",
@@ -1287,7 +1287,7 @@ export async function generateIndependentExplanation(
   subtopic: { title: string; description: string; learningObjectives: string[] },
   kind: StudyExplanationKind,
 ): Promise<Omit<GeneratedExplanation, 'cached'>> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const instructions = [
     `Subtopic: ${subtopic.title}`,
@@ -1342,7 +1342,7 @@ export async function generateIndependentFlashcards(
     difficulty: StudyDifficulty;
   },
 ): Promise<GeneratedFlashcard[]> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 4), 30);
   const instructions = [
@@ -1392,7 +1392,7 @@ export async function generateIndependentQuiz(
     types: QuizQuestionKind[];
   },
 ): Promise<GeneratedQuizQuestion[]> {
-  if (!geminiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
+  if (!aiConfigured()) throw serviceUnavailable(aiNotConfiguredMessage());
 
   const count = Math.min(Math.max(Math.round(options.count), 3), 20);
   const types = [...new Set(options.types)].filter(
@@ -1489,7 +1489,7 @@ export async function generateIndependentQuiz(
 /* -------------------------------------------------------------------------- */
 
 export function aiNotConfiguredMessage(): string {
-  return 'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY on the server.';
+  return 'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.';
 }
 
 export type { GeminiInteractionResult };

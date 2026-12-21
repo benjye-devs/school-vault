@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     'pdfjs-dist',
     'tesseract.js',
     'tesseract.js-core',
+    // unzipper (via exceljs) lazily requires the AWS SDK in an S3 helper
+    // that ExcelJS never calls; externalising keeps it out of the bundle.
+    'unzipper',
   ],
   outputFileTracingIncludes: {
     '/api/my-timetable/extract': [

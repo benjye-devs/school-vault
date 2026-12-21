@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { withActor } from '@/server/db/client';
 import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
-import { geminiConfigured, parseStructuredOutput, runGeminiInteraction } from '@/server/ai/gemini';
+import { aiConfigured, parseStructuredOutput, runGeminiInteraction } from '@/server/ai/gemini';
 import { canonicalMime } from '@/server/materials/file-policy';
 import { logServerError } from '@/server/logging';
 import { getStorage } from '@/server/storage';
@@ -547,7 +547,7 @@ export async function extractPersonalTimetable(
   let uploadRow: any;
   try {
     let extracted: { entries: ExtractedTimetableEntry[]; warnings: string[] } | null = null;
-    if (geminiConfigured()) {
+    if (aiConfigured()) {
       try {
         extracted = await extractWithGemini(actor, extension, buffer);
       } catch (geminiError) {

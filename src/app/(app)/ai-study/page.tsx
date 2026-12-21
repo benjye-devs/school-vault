@@ -16,7 +16,7 @@ export default async function AIStudyPage() {
     <AIStudyLanding
       actor={actor}
       courses={courses}
-      aiEnabled={env.hasGemini}
+      aiEnabled={env.hasAI}
     />
   );
 }

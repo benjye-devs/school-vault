@@ -56,7 +56,7 @@ describe('timetable extract', () => {
     await registerTestStudent({ indexNumber: 'STU/EXT/4', password: PASSWORD, displayName: 'Extract Student 4' });
     await signIn('STU/EXT/4', PASSWORD);
 
-    vi.spyOn(gemini, 'geminiConfigured').mockReturnValue(true);
+    vi.spyOn(gemini, 'aiConfigured').mockReturnValue(true);
     vi.spyOn(gemini, 'runGeminiInteraction').mockResolvedValue({
       text: JSON.stringify({
         entries: [

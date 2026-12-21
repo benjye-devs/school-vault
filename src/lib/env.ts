@@ -59,14 +59,14 @@ export const env = {
    *
    * Keep this small. Supabase session pooler caps concurrent clients (15 on the
    * plan that caused `(EMAXCONNSESSION) max clients reached...`), so production
-   * defaults to 1 and is capped at 3 to avoid exhausting the pooler across warm
-   * instances. For real burst capacity (e.g. ~200 simultaneous sign-ins), use
-   * Supabase's transaction pooler and raise DB_POOL_MAX only when
+   * is clamped to 1 connection per serverless instance to avoid exhausting the
+   * pooler across warm instances. For real burst capacity (e.g. ~200 simultaneous
+   * sign-ins), use Supabase's transaction pooler and revisit this cap only when
    * instances * DB_POOL_MAX stays below the pooler limit.
    */
   get dbPoolMax(): number {
     const configured = num('DB_POOL_MAX', 1);
-    return isProduction ? Math.min(Math.max(configured, 1), 3) : configured;
+    return isProduction ? 1 : configured;
   },
 
   get supabaseUrl(): string | undefined {
@@ -168,6 +168,42 @@ export const env = {
   /** Whether the Gemini API key is configured on the server. */
   get hasGemini(): boolean {
     return Boolean(str('GEMINI_API_KEY'));
+  },
+
+  /* ---------------------------------------------------------------------- */
+  /* OpenAI-compatible fallback provider (server-only)                       */
+  /*                                                                         */
+  /* When a fallback API key is set, any AI request that Gemini cannot     */
+  /* serve (missing key, quota, timeout, provider error) is retried once   */
+  /* against an OpenAI-compatible chat-completions endpoint. One config    */
+  /* covers OpenAI itself, DeepSeek, Groq, Together, OpenRouter, Ollama    */
+  /* and other compatible gateways — only the base URL, key and model      */
+  /* differ. Base URL may be given with or without the trailing /v1.       */
+  /* ---------------------------------------------------------------------- */
+
+  /** API key for the OpenAI-compatible fallback provider. */
+  get aiFallbackApiKey(): string | undefined {
+    return str('AI_FALLBACK_API_KEY');
+  },
+  /** Base URL of the fallback endpoint (default: OpenAI). */
+  get aiFallbackBaseUrl(): string {
+    return str('AI_FALLBACK_BASE_URL') ?? 'https://api.openai.com/v1';
+  },
+  /** Model name on the fallback provider (e.g. gpt-4o-mini, deepseek-chat). */
+  get aiFallbackModel(): string {
+    return str('AI_FALLBACK_MODEL') ?? 'gpt-4o-mini';
+  },
+  /** Upper bound for a single fallback request, in milliseconds. */
+  get aiFallbackTimeoutMs(): number {
+    return Math.min(Math.max(num('AI_FALLBACK_TIMEOUT_MS', 90_000), 5_000), 300_000);
+  },
+  /** Whether the OpenAI-compatible fallback provider is configured. */
+  get hasAiFallback(): boolean {
+    return Boolean(str('AI_FALLBACK_API_KEY'));
+  },
+  /** Whether any AI provider (Gemini primary or compatible fallback) is set. */
+  get hasAI(): boolean {
+    return Boolean(str('GEMINI_API_KEY') || str('AI_FALLBACK_API_KEY'));
   },
 
   /* ---------------------------------------------------------------------- */

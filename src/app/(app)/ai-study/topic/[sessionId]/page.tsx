@@ -14,7 +14,7 @@ export default async function TopicSessionPage(
   return (
     <IndependentStudyWorkspace
       sessionId={sessionId}
-      aiEnabled={env.hasGemini}
+      aiEnabled={env.hasAI}
       initialTab="simplify"
     />
   );

@@ -1438,7 +1438,7 @@ export async function updateSetting(
 }
 
 export interface AdminIntegrationStatus {
-  ai: { configured: boolean; model: string | null; studySessions: number; quizAttempts: number };
+  ai: { configured: boolean; model: string | null; fallbackConfigured: boolean; fallbackModel: string | null; studySessions: number; quizAttempts: number };
   telegram: { configured: boolean; botUsername: string | null; activeLinks: number; revokedLinks: number; pendingLinkCodes: number };
   storage: { configured: boolean; driver: 'supabase' | 'local' | null; bucket: string | null };
 }
@@ -1563,8 +1563,10 @@ export async function getAdminIntegrationStatus(actor: Actor): Promise<AdminInte
     const storage = getStorage();
     return {
       ai: {
-        configured: Boolean(env.geminiApiKey),
-        model: env.geminiModel || null,
+        configured: env.hasAI,
+        model: env.geminiApiKey ? env.geminiModel || null : null,
+        fallbackConfigured: env.hasAiFallback,
+        fallbackModel: env.hasAiFallback ? env.aiFallbackModel || null : null,
         studySessions: toNumber(ai.sessions ?? 0),
         quizAttempts: toNumber(ai.attempts ?? 0),
       },

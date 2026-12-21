@@ -221,7 +221,7 @@ export async function getAttendanceAnalytics(
                 )::int AS marked_sessions,
                 count(DISTINCT s.id)::int AS finalized_sessions
            FROM roster e
-           JOIN public.profiles p ON p.id = e.student_id
+           JOIN public.attendance_student_directory() p ON p.id = e.student_id
            JOIN public.courses c ON c.id = e.course_id
            LEFT JOIN public.attendance_sessions s
              ON s.course_id = e.course_id
@@ -239,7 +239,7 @@ export async function getAttendanceAnalytics(
            LEFT JOIN public.attendance_records r
              ON r.session_id = s.id
             AND r.student_id = e.student_id
-          GROUP BY p.id, c.id
+          GROUP BY p.id, p.display_name, p.index_number, c.id
           ORDER BY c.course_name, p.index_number`,
         params,
       );
@@ -299,7 +299,7 @@ export async function getAttendanceAnalytics(
              ON e.course_id = s.course_id
             AND e.enrolled_on <= s.session_date
             AND (e.withdrawn_on IS NULL OR e.withdrawn_on >= s.session_date)
-           JOIN public.profiles p ON p.id = e.student_id AND p.role = 'student'
+           JOIN public.attendance_student_directory() p ON p.id = e.student_id
            LEFT JOIN public.attendance_records r
              ON r.session_id = s.id
             AND r.student_id = e.student_id
