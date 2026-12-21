@@ -59,14 +59,14 @@ export const env = {
    *
    * Keep this small. Supabase session pooler caps concurrent clients (15 on the
    * plan that caused `(EMAXCONNSESSION) max clients reached...`), so production
-   * defaults to 1 and is capped at 3 to avoid exhausting the pooler across warm
-   * instances. For real burst capacity (e.g. ~200 simultaneous sign-ins), use
-   * Supabase's transaction pooler and raise DB_POOL_MAX only when
+   * is clamped to 1 connection per serverless instance to avoid exhausting the
+   * pooler across warm instances. For real burst capacity (e.g. ~200 simultaneous
+   * sign-ins), use Supabase's transaction pooler and revisit this cap only when
    * instances * DB_POOL_MAX stays below the pooler limit.
    */
   get dbPoolMax(): number {
     const configured = num('DB_POOL_MAX', 1);
-    return isProduction ? Math.min(Math.max(configured, 1), 3) : configured;
+    return isProduction ? 1 : configured;
   },
 
   get supabaseUrl(): string | undefined {

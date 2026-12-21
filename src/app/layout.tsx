@@ -1,13 +1,9 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
 import { ServiceWorkerRegistrar } from '@/components/service-worker-registrar';
+// Self-hosted variable Inter (100–900): the build and runtime never depend
+// on fetching fonts from Google at build time.
+import '@fontsource-variable/inter';
 import './globals.css';
-
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-inter',
-});
 
 export const metadata: Metadata = {
   title: {
@@ -38,8 +34,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
-      <body className={`${inter.className} min-h-dvh antialiased`}>
+    <html lang="en">
+      <body className="min-h-dvh antialiased">
         {children}
         <ServiceWorkerRegistrar />
       </body>

@@ -1111,6 +1111,9 @@ export async function submitQRAttendance(
         throw notFound(LOCATION_MESSAGES.sessionClosed);
       }
 
+      // Resolve the session through the SECURITY DEFINER validator: students
+      // have no SELECT policy on attendance_qr_tokens, so reading the token
+      // table directly would return no row (and lose the marked record).
       const marked = await tx.query<{
         marked_at: unknown;
         distance_from_session_meters: number | null;
@@ -1120,11 +1123,7 @@ export async function submitQRAttendance(
            FROM public.attendance_records r
           WHERE r.student_id = $1
             AND r.session_id = (
-              SELECT t.session_id
-                FROM public.attendance_qr_tokens t
-               WHERE t.token_hash = $2
-               ORDER BY t.created_at DESC
-               LIMIT 1
+              SELECT public.validate_attendance_qr_token($2)
             )
           LIMIT 1`,
         [actor.id, tokenHash],
@@ -1132,7 +1131,7 @@ export async function submitQRAttendance(
       const verificationStatus = marked.rows[0]?.verification_status ?? 'not_required';
       return {
         status,
-        markedAt: new Date(String(marked.rows[0]?.marked_at ?? Date.now())).toISOString(),
+        markedAt: toIsoOrNull(marked.rows[0]?.marked_at) ?? new Date().toISOString(),
         distanceMeters: marked.rows[0]?.distance_from_session_meters ?? null,
         verificationStatus,
         suspicious: verificationStatus === 'flagged',
