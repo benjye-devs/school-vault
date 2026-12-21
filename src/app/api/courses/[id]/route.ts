@@ -29,6 +29,8 @@ const schema = z.object({
   semester: z.number().int().min(1).max(3).optional(),
   description: z.string().max(2000).nullable().optional(),
   lecturerName: z.string().max(200).nullable().optional(),
+  programme: z.string().max(160).nullable().optional(),
+  level: z.string().max(60).nullable().optional(),
   archived: z.boolean().optional(),
 });
 

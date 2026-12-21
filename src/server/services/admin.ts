@@ -321,6 +321,7 @@ interface RegistrationRow {
   index_number: string;
   display_name: string | null;
   email: string | null;
+  phone: string | null;
   programme: string | null;
   level: string | null;
   role: Role;
@@ -337,6 +338,7 @@ function mapRegistration(row: RegistrationRow): RegistrationSummary {
     indexNumber: row.index_number,
     displayName: row.display_name,
     email: row.email,
+    phone: row.phone,
     programme: row.programme,
     level: row.level,
     role: row.role,
@@ -382,7 +384,7 @@ export async function listRegistrations(
       params,
     );
     const listResult = await tx.query<RegistrationRow>(
-      `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+      `SELECT p.id, p.index_number, p.display_name, p.email, p.phone, p.programme, p.level,
               p.role, p.registration_status, p.rejection_reason, p.created_at,
               p.registration_reviewed_at AS reviewed_at,
               r.display_name AS reviewer_name
@@ -465,7 +467,7 @@ export async function reviewRegistration(
               registration_reviewed_at = now(),
               rejection_reason = $4
         WHERE id = $1
-        RETURNING id, index_number, display_name, email, programme, level, role,
+        RETURNING id, index_number, display_name, email, phone, programme, level, role,
                   registration_status, rejection_reason, created_at,
                   registration_reviewed_at AS reviewed_at,
                   NULL::text AS reviewer_name`,
@@ -603,6 +605,7 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
       index_number: string;
       display_name: string | null;
       email: string | null;
+      phone: string | null;
       programme: string | null;
       level: string | null;
       role: Role;
@@ -614,7 +617,7 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
       last_active_at: unknown;
       assigned_courses: unknown;
     }>(
-      `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+      `SELECT p.id, p.index_number, p.display_name, p.email, p.phone, p.programme, p.level,
               p.role, p.account_status, p.registration_status, p.rejection_reason,
               p.created_at, p.updated_at,
               (SELECT max(s.last_used_at) FROM public.sessions s WHERE s.profile_id = p.id) AS last_active_at,
@@ -644,6 +647,7 @@ export async function listProfiles(actor: Actor, query: ProfileQuery = {}): Prom
       indexNumber: row.index_number,
       displayName: row.display_name,
       email: row.email,
+      phone: row.phone,
       programme: row.programme,
       level: row.level,
       role: row.role,
@@ -1276,8 +1280,8 @@ export async function getAdminControlCentreOverview(actor: Actor): Promise<Admin
           ORDER BY a.created_at DESC
           LIMIT 10`,
       ),
-      tx.query<{ id: string; index_number: string; display_name: string | null; email: string | null; programme: string | null; level: string | null; registration_status: RegistrationStatus; requested_at: unknown; reviewed_at: unknown; rejection_reason: string | null; reviewer_name: string | null }>(
-        `SELECT p.id, p.index_number, p.display_name, p.email, p.programme, p.level,
+      tx.query<{ id: string; index_number: string; display_name: string | null; email: string | null; phone: string | null; programme: string | null; level: string | null; registration_status: RegistrationStatus; requested_at: unknown; reviewed_at: unknown; rejection_reason: string | null; reviewer_name: string | null }>(
+        `SELECT p.id, p.index_number, p.display_name, p.email, p.phone, p.programme, p.level,
                 p.registration_status, p.created_at AS requested_at, p.registration_reviewed_at AS reviewed_at,
                 p.rejection_reason, r.display_name AS reviewer_name
            FROM public.profiles p
@@ -1343,6 +1347,7 @@ export async function getAdminControlCentreOverview(actor: Actor): Promise<Admin
         indexNumber: r.index_number,
         displayName: r.display_name,
         email: r.email,
+        phone: r.phone,
         programme: r.programme,
         level: r.level,
         role: 'student' as Role,

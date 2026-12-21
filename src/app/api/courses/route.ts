@@ -20,6 +20,8 @@ const schema = z.object({
   semester: z.number().int().min(1).max(3),
   description: z.string().max(2000).optional().nullable(),
   lecturerName: z.string().max(200).optional().nullable(),
+  programme: z.string().max(160).optional().nullable(),
+  level: z.string().max(60).optional().nullable(),
 });
 
 export async function POST(request: Request): Promise<Response> {

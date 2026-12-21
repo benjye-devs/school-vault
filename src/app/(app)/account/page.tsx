@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requirePageActor } from '@/server/auth/guards';
-import { getOwnEmail } from '@/server/services/auth';
+import { getOwnContact } from '@/server/services/auth';
 import { DetailRow, PageHeader } from '@/components/ui';
 import { ChangePasswordForm } from '@/components/change-password-form';
 import { EditProfileForm } from '@/components/edit-profile-form';
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: 'Profile' };
 
 export default async function AccountPage() {
   const actor = await requirePageActor();
-  const email = await getOwnEmail(actor);
+  const contact = await getOwnContact(actor);
 
   return (
     <div className="space-y-8">
@@ -31,7 +31,8 @@ export default async function AccountPage() {
                 <span className="font-mono">{actor.indexNumber}</span>
               </DetailRow>
               <DetailRow label="Name">{actor.displayName ?? '—'}</DetailRow>
-              <DetailRow label="Email">{email ?? 'Not set'}</DetailRow>
+              <DetailRow label="Email">{contact.email ?? 'Not set'}</DetailRow>
+              <DetailRow label="Phone">{contact.phone ?? 'Not set'}</DetailRow>
               <DetailRow label="Role">{roleLabel(actor.role)}</DetailRow>
               <DetailRow label="Status">
                 {actor.accountStatus === 'active' ? 'Active' : actor.accountStatus}
@@ -45,7 +46,7 @@ export default async function AccountPage() {
             </p>
           </section>
 
-          <EditProfileForm initialName={actor.displayName ?? ''} initialEmail={email ?? ''} />
+          <EditProfileForm initialName={actor.displayName ?? ''} initialEmail={contact.email ?? ''} initialPhone={contact.phone ?? ''} />
           {actor.role === 'course_rep' ? <TelegramLinkPanel /> : null}
         </div>
 

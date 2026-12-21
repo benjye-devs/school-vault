@@ -19,13 +19,16 @@ export function CreateCourseForm({ academicYears = [] }: { academicYears?: strin
     setSuccess(null);
 
     const form = event.currentTarget;
+    const formData = new FormData(form);
     const result = await apiPost('/api/courses', {
-      courseName: String(new FormData(form).get('courseName') ?? ''),
-      courseCode: String(new FormData(form).get('courseCode') ?? '') || null,
-      academicYear: String(new FormData(form).get('academicYear') ?? ''),
-      semester: Number.parseInt(String(new FormData(form).get('semester') ?? '1'), 10),
-      description: String(new FormData(form).get('description') ?? '') || null,
-      lecturerName: String(new FormData(form).get('lecturerName') ?? '') || null,
+      courseName: String(formData.get('courseName') ?? ''),
+      courseCode: String(formData.get('courseCode') ?? '') || null,
+      academicYear: String(formData.get('academicYear') ?? ''),
+      semester: Number.parseInt(String(formData.get('semester') ?? '1'), 10),
+      description: String(formData.get('description') ?? '') || null,
+      lecturerName: String(formData.get('lecturerName') ?? '') || null,
+      programme: String(formData.get('programme') ?? '') || null,
+      level: String(formData.get('level') ?? '') || null,
     });
 
     setBusy(false);
@@ -158,6 +161,35 @@ export function CreateCourseForm({ academicYears = [] }: { academicYears?: strin
                   <option value="2">Semester 2</option>
                   <option value="3">Semester 3</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="cv-label" htmlFor="programme">
+                  Programme <span className="font-normal text-faint">(optional)</span>
+                </label>
+                <input
+                  id="programme"
+                  name="programme"
+                  className="cv-input"
+                  placeholder="e.g. BSc Information Technology"
+                  maxLength={160}
+                  disabled={busy}
+                />
+              </div>
+              <div>
+                <label className="cv-label" htmlFor="level">
+                  Level <span className="font-normal text-faint">(optional)</span>
+                </label>
+                <input
+                  id="level"
+                  name="level"
+                  className="cv-input"
+                  placeholder="e.g. 300"
+                  maxLength={60}
+                  disabled={busy}
+                />
               </div>
             </div>
 

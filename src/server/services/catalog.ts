@@ -16,6 +16,8 @@ interface CourseRow {
   semester: number;
   description: string | null;
   lecturer_name: string | null;
+  programme: string | null;
+  level: string | null;
   status: 'active' | 'archived';
   material_count?: number | string;
 }
@@ -29,6 +31,8 @@ function mapCourse(row: CourseRow): Course {
     semester: Number(row.semester),
     description: row.description,
     lecturerName: row.lecturer_name,
+    programme: row.programme,
+    level: row.level,
     status: row.status,
     materialCount: toNumber(row.material_count ?? 0),
   };
@@ -36,7 +40,7 @@ function mapCourse(row: CourseRow): Course {
 
 const SELECT_COURSE = `
   SELECT c.id, c.course_code, c.course_name, c.academic_year, c.semester,
-         c.description, c.lecturer_name, c.status,
+         c.description, c.lecturer_name, c.programme, c.level, c.status,
          (SELECT count(*) FROM public.materials m
            WHERE m.course_id = c.id AND m.status = 'approved') AS material_count
     FROM public.courses c
@@ -207,6 +211,8 @@ export interface CourseInput {
   semester: number;
   description?: string | null;
   lecturerName?: string | null;
+  programme?: string | null;
+  level?: string | null;
 }
 
 export async function createCourse(actor: Actor, input: CourseInput): Promise<Course> {
@@ -223,8 +229,8 @@ export async function createCourse(actor: Actor, input: CourseInput): Promise<Co
   const rows = await withActor(actor.id, async (tx) => {
     const result = await tx.query<{ id: string }>(
       `INSERT INTO public.courses
-         (course_code, course_name, academic_year, semester, description, lecturer_name, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+         (course_code, course_name, academic_year, semester, description, lecturer_name, programme, level, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        RETURNING id`,
       [
         input.courseCode?.trim() || null,
@@ -233,6 +239,8 @@ export async function createCourse(actor: Actor, input: CourseInput): Promise<Co
         input.semester,
         input.description?.trim() || null,
         input.lecturerName?.trim() || null,
+        input.programme?.trim() || null,
+        input.level?.trim() || null,
         actor.id,
       ],
     );
@@ -275,6 +283,12 @@ export async function updateCourse(
   }
   if (input.lecturerName !== undefined) {
     updates.push(`lecturer_name = ${push(input.lecturerName?.trim() || null)}`);
+  }
+  if (input.programme !== undefined) {
+    updates.push(`programme = ${push(input.programme?.trim() || null)}`);
+  }
+  if (input.level !== undefined) {
+    updates.push(`level = ${push(input.level?.trim() || null)}`);
   }
 
   if (updates.length === 0) return getCourse(actor, courseId);

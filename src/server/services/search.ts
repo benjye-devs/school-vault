@@ -152,6 +152,8 @@ function mapCourse(row: CourseRow): Course {
     semester: Number(row.semester),
     description: row.description,
     lecturerName: row.lecturer_name,
+    programme: null,
+    level: null,
     status: row.status as Course['status'],
   };
 }

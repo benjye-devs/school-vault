@@ -56,6 +56,8 @@ export interface Course {
   semester: number;
   description: string | null;
   lecturerName: string | null;
+  programme: string | null;
+  level: string | null;
   status: CourseStatus;
   materialCount?: number;
 }
@@ -247,6 +249,7 @@ export interface ProfileSummary {
   indexNumber: string;
   displayName: string | null;
   email: string | null;
+  phone: string | null;
   programme: string | null;
   level: string | null;
   role: Role;
@@ -264,6 +267,7 @@ export interface RegistrationSummary {
   indexNumber: string;
   displayName: string | null;
   email: string | null;
+  phone: string | null;
   programme: string | null;
   level: string | null;
   role: Role;
@@ -391,6 +395,8 @@ export interface AttendanceSession {
   startTime: string;
   endTime: string | null;
   topic: string | null;
+  programme: string | null;
+  level: string | null;
   status: AttendanceSessionStatus;
   hasAttendanceCode: boolean;
   /** True when the session has an official classroom location and geofence. */

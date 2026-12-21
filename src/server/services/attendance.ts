@@ -57,6 +57,8 @@ interface AttendanceSessionRow {
   start_time: string;
   end_time: string | null;
   topic: string | null;
+  programme: string | null;
+  level: string | null;
   status: AttendanceSessionStatus;
   has_attendance_code?: boolean;
   location_latitude?: number | null;
@@ -103,6 +105,8 @@ const SELECT_SESSION_BASE = `
          s.start_time,
          s.end_time,
          s.topic,
+         s.programme,
+         s.level,
          s.status,
          s.attendance_code_hash IS NOT NULL AS has_attendance_code,
           s.location_latitude,
@@ -156,6 +160,8 @@ function mapSession(row: AttendanceSessionRow): AttendanceSession {
     startTime: timeStr,
     endTime: endStr,
     topic: row.topic,
+    programme: row.programme,
+    level: row.level,
     status: row.status,
     hasAttendanceCode: row.has_attendance_code ?? false,
     locationEnabled: row.location_latitude != null && row.location_longitude != null,
@@ -205,6 +211,8 @@ export interface CreateSessionInput {
   startTime: string;   // HH:mm or HH:mm:ss
   endTime?: string | null;
   topic?: string | null;
+  programme?: string | null;
+  level?: string | null;
   /**
    * Only honoured for administrators. A course representative can never
    * create a second session for the same course, date and time; the database
@@ -280,23 +288,34 @@ export async function createAttendanceSession(
     );
   }
 
+  const programme = input.programme?.trim() || null;
+  const level = input.level?.trim() || null;
+
   const sessionId = await withActor(actor.id, async (tx) => {
+    // Authoritative defaults: use explicit session values, else the course offering's stored values.
+    const courseDefaults = await tx.query<{ programme: string | null; level: string | null }>(
+      `SELECT programme, level FROM public.courses WHERE id = $1`,
+      [courseId],
+    );
+    const programmeValue = programme ?? courseDefaults.rows[0]?.programme ?? null;
+    const levelValue = level ?? courseDefaults.rows[0]?.level ?? null;
+
     const sessionRes = await tx.query<{ id: string }>(
       `INSERT INTO public.attendance_sessions
-         (course_id, created_by, session_date, start_time, end_time, topic, status,
+         (course_id, created_by, session_date, start_time, end_time, topic, programme, level, status,
           attendance_code_hash, attendance_code_salt, attendance_code_created_by,
           attendance_code_created_at,
           attendance_code_expires_at, attendance_late_deadline,
            location_latitude, location_longitude, location_accuracy_meters,
            permitted_radius_meters, school_id)
        VALUES (
-         $1, $2, $3, $4, $5, $6, 'draft', $7, $8, $11,
-         CASE WHEN $7::text IS NULL THEN NULL ELSE clock_timestamp() END,
-         CASE WHEN $7::text IS NULL THEN NULL
-              ELSE clock_timestamp() + ($9::integer * interval '1 minute') END,
-         CASE WHEN $7::text IS NULL OR $10::integer = 0 THEN NULL
-              ELSE clock_timestamp() + (($9::integer + $10::integer) * interval '1 minute') END,
-          $12, $13, $14, $15, $16
+         $1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10, $13,
+         CASE WHEN $9::text IS NULL THEN NULL ELSE clock_timestamp() END,
+         CASE WHEN $9::text IS NULL THEN NULL
+              ELSE clock_timestamp() + ($11::integer * interval '1 minute') END,
+         CASE WHEN $9::text IS NULL OR $12::integer = 0 THEN NULL
+              ELSE clock_timestamp() + (($11::integer + $12::integer) * interval '1 minute') END,
+          $14, $15, $16, $17, $18
        )
        RETURNING id`,
       [
@@ -306,6 +325,8 @@ export async function createAttendanceSession(
         normalisedTime,
         normalisedEndTime,
         topic,
+        programmeValue,
+        levelValue,
         generatedCode?.hash ?? null,
         generatedCode?.salt ?? null,
         input.codeCheckIn?.durationMinutes ?? 0,
@@ -358,6 +379,14 @@ export async function createAttendanceSession(
     checkInCode: generatedCode.code,
     checkInCodeExpiresAt: codeStatus.expiresAt ?? undefined,
   };
+}
+
+export interface AttendanceRegisterContext {
+  lecturerName: string | null;
+  programme: string | null;
+  level: string | null;
+  classRepName: string | null;
+  classRepContact: string | null;
 }
 
 export async function getAttendanceSession(
@@ -415,6 +444,66 @@ export async function getAttendanceSession(
 
   const session = mapSession(sessionRow);
   return { ...session, records };
+}
+
+export async function getAttendanceRegisterContext(
+  actor: Actor,
+  sessionId: string,
+): Promise<AttendanceRegisterContext> {
+  // Session load enforces access and syncs enrolled students for managers.
+  const session = await getAttendanceSession(actor, sessionId);
+  return withActor(actor.id, async (tx) => {
+    const courseRes = await tx.query<{ lecturer_name: string | null; programme: string | null; level: string | null }>(
+      `SELECT lecturer_name, programme, level FROM public.courses WHERE id = $1`,
+      [session.courseId],
+    );
+    const course = courseRes.rows[0];
+    const lecturerName = (course?.lecturer_name ?? '').trim() || session.creatorName || null;
+
+    const pickRep = (row?: { display_name: string | null; email: string | null; phone?: string | null }) => {
+      const name = row?.display_name?.trim() || null;
+      const phone = row?.phone?.trim() || null;
+      const email = row?.email?.trim() || null;
+      return { name, contact: phone || email || null };
+    };
+
+    let classRepName: string | null = null;
+    let classRepContact: string | null = null;
+    if (session.creatorRole === 'course_rep') {
+      const repRes = await tx.query<{ display_name: string | null; email: string | null; phone: string | null }>(
+        `SELECT display_name, email, phone FROM public.profiles WHERE id = $1`,
+        [session.createdBy],
+      );
+      const rep = pickRep(repRes.rows[0]);
+      classRepName = rep.name || session.creatorName || null;
+      classRepContact = rep.contact;
+    } else {
+      const repRes = await tx.query<{ display_name: string | null; email: string | null; phone: string | null }>(
+        `SELECT p.display_name, p.email, p.phone
+           FROM public.course_representatives cr
+           JOIN public.profiles p ON p.id = cr.profile_id
+          WHERE cr.course_id = $1 AND cr.revoked_at IS NULL
+          ORDER BY cr.assigned_at ASC
+          LIMIT 1`,
+        [session.courseId],
+      );
+      const rep = pickRep(repRes.rows[0]);
+      classRepName = rep.name;
+      classRepContact = rep.contact;
+    }
+
+    // Authoritative source: explicit session values, then explicit course-offering values.
+    const programme = session.programme?.trim() || course?.programme?.trim() || null;
+    const level = session.level?.trim() || course?.level?.trim() || null;
+
+    return {
+      lecturerName,
+      programme,
+      level,
+      classRepName,
+      classRepContact,
+    };
+  });
 }
 
 export async function listAttendanceSessions(

@@ -95,16 +95,16 @@ export default async function AttendanceSessionPage({ params }: PageProps) {
             <div className="grid gap-x-6 gap-y-1 text-sm text-muted sm:grid-cols-2">
               <p><span className="font-medium text-navy">Course:</span> {session.courseName}{session.courseCode ? ` (${session.courseCode})` : ''}</p>
               <p><span className="font-medium text-navy">Lecturer / Rep:</span> {session.creatorName ?? '—'}</p>
+              <p><span className="font-medium text-navy">Programme / Level:</span> {[session.programme, session.level].filter(Boolean).join(' / ') || '—'}</p>
+              <p><span className="font-medium text-navy">Academic session:</span> {session.academicYear} / {semesterLabel(session.semester)}</p>
               <p><span className="font-medium text-navy">Date:</span> {session.sessionDate}</p>
               <p><span className="font-medium text-navy">Time:</span> {session.startTime}{session.endTime ? ` - ${session.endTime}` : ''}</p>
-              <p><span className="font-medium text-navy">Academic year:</span> {session.academicYear}</p>
-              <p><span className="font-medium text-navy">Semester:</span> {semesterLabel(session.semester)}</p>
             </div>
           </div>
           {canEdit ? (
             <div className="flex flex-wrap gap-2">
               <a className="cv-btn-secondary" href={`/api/attendance/sessions/${session.id}/export/pdf`} target="_blank" rel="noreferrer">Download PDF</a>
-              <a className="cv-btn-secondary" href={`/api/attendance/sessions/${session.id}/export/pdf`} target="_blank" rel="noreferrer">Print register</a>
+              <a className="cv-btn-secondary" href={`/api/attendance/sessions/${session.id}/export/pdf?inline=1`} target="_blank" rel="noreferrer">Print register</a>
             </div>
           ) : null}
         </div>

@@ -48,9 +48,10 @@ export default async function AdminCoursesPage() {
                       {course.status === 'active' ? 'Active' : 'Archived'}
                     </span>
                   </div>
-                  <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
                     <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Code</p><p className="mt-1 font-mono text-xs text-navy">{course.courseCode ?? '—'}</p></div>
                     <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Term</p><p className="mt-1 text-muted">{semesterLabel(course.semester)}</p><p className="text-xs text-faint">{course.academicYear}</p></div>
+                    <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Programme / Level</p><p className="mt-1 text-muted">{[course.programme, course.level].filter(Boolean).join(' / ') || '—'}</p></div>
                     <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Lecturer</p><p className="mt-1 text-muted">{course.lecturerName ?? '—'}</p></div>
                     <div><p className="text-xs font-medium uppercase tracking-wide text-faint">Materials</p><p className="mt-1 text-muted">{course.materialCount ?? 0}</p></div>
                   </div>

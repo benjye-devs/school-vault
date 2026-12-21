@@ -38,6 +38,8 @@ const createSchema = z.object({
     .regex(/^\d{1,2}:\d{2}(:\d{2})?$/, 'Time must be HH:mm.'),
   endTime: z.string().regex(/^\d{1,2}:\d{2}(:\d{2})?$/, 'Time must be HH:mm.').optional().nullable(),
   topic: z.string().max(300, 'Topic must be 300 characters or fewer.').optional().nullable(),
+  programme: z.string().max(160).optional().nullable(),
+  level: z.string().max(60).optional().nullable(),
   allowDuplicate: z.boolean().optional(),
   // A confirmed classroom fix from the representative. The permitted radius
   // is always set server-side to the fixed 50m default.

@@ -291,16 +291,24 @@ function isDuplicateEmailError(error: unknown): boolean {
   return constraint === 'profiles_email_lower_key' || message.includes('profiles_email_lower_key');
 }
 
+function normalisePhone(value: unknown): string | null {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (!s) return null;
+  if (s.length > 60) throw badRequest('Phone number is too long.');
+  if (!/^[+0-9()\-\s]+$/.test(s)) throw badRequest('Enter a valid phone number.');
+  return s;
+}
+
 /**
  * Update the fields an account holder may change for themselves.
  *
- * Display name and e-mail address are self-service; the index number, role,
+ * Display name and contact details are self-service; index number, role,
  * registration status and account status stay under administrator control.
  */
 export async function updateOwnProfile(
   actor: Actor,
-  input: { displayName: string; email?: string | null },
-): Promise<{ displayName: string; email: string | null }> {
+  input: { displayName: string; email?: string | null; phone?: string | null },
+): Promise<{ displayName: string; email: string | null; phone: string | null }> {
   const displayName = (input.displayName ?? '').trim().replace(/\s+/g, ' ');
   if (displayName.length < 2) {
     throw badRequest('Enter your full name.');
@@ -315,21 +323,26 @@ export async function updateOwnProfile(
     if (!isValidEmail(email)) throw badRequest('Enter a valid e-mail address.');
     emailUpdate = email;
   }
+  const phoneUpdate = input.phone === undefined ? undefined : normalisePhone(input.phone);
 
   let savedEmail = emailUpdate ?? null;
+  let savedPhone: string | null = phoneUpdate ?? null;
   try {
     await withActor(actor.id, async (tx) => {
-      const current = await tx.query<{ email: string | null }>(
-        'SELECT email FROM public.profiles WHERE id = $1',
+      const current = await tx.query<{ email: string | null; phone: string | null }>(
+        'SELECT email, phone FROM public.profiles WHERE id = $1',
         [actor.id],
       );
       const previousEmail = current.rows[0]?.email ?? null;
+      const previousPhone = current.rows[0]?.phone ?? null;
       savedEmail = emailUpdate ?? previousEmail;
+      savedPhone = phoneUpdate === undefined ? previousPhone : phoneUpdate;
 
-      await tx.query('UPDATE public.profiles SET display_name = $2, email = $3 WHERE id = $1', [
+      await tx.query('UPDATE public.profiles SET display_name = $2, email = $3, phone = $4 WHERE id = $1', [
         actor.id,
         displayName,
         savedEmail,
+        savedPhone,
       ]);
       await tx.query(
         `SELECT public.write_audit('profile.updated', 'profile', $1, $2, $3)`,
@@ -340,6 +353,8 @@ export async function updateOwnProfile(
             to: displayName,
             emailFrom: previousEmail,
             emailTo: savedEmail,
+            phoneFrom: previousPhone,
+            phoneTo: savedPhone,
           }),
           actor.id,
         ],
@@ -352,19 +367,19 @@ export async function updateOwnProfile(
     throw error;
   }
 
-  return { displayName, email: savedEmail };
+  return { displayName, email: savedEmail, phone: savedPhone };
 }
 
-/** Read the current account e-mail for the signed-in profile form. */
-export async function getOwnEmail(actor: Actor): Promise<string | null> {
+/** Read current account contact details for the signed-in profile form. */
+export async function getOwnContact(actor: Actor): Promise<{ email: string | null; phone: string | null }> {
   const rows = await withActor(actor.id, async (tx) => {
-    const result = await tx.query<{ email: string | null }>(
-      'SELECT email FROM public.profiles WHERE id = $1',
+    const result = await tx.query<{ email: string | null; phone: string | null }>(
+      'SELECT email, phone FROM public.profiles WHERE id = $1',
       [actor.id],
     );
     return result.rows;
   });
-  return rows[0]?.email ?? null;
+  return { email: rows[0]?.email ?? null, phone: rows[0]?.phone ?? null };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -7,6 +7,7 @@ const schema = z.object({
   displayName: z.string().min(1, 'Enter your full name.').max(120),
   // Optional so an account without an address can still update its name.
   email: z.string().trim().max(254).optional().nullable(),
+  phone: z.string().trim().max(60).optional().nullable(),
 });
 
 export async function PATCH(request: Request): Promise<Response> {
@@ -16,6 +17,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const profile = await updateOwnProfile(actor, {
       displayName: body.displayName,
       email: body.email,
+      phone: body.phone,
     });
 
     return json({ ok: true, profile, message: 'Your profile has been updated.' });

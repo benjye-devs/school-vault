@@ -31,6 +31,9 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
   const [sessionDate, setSessionDate] = useState(todayStr);
   const [startTime, setStartTime] = useState(timeStr);
   const [topic, setTopic] = useState('');
+  const selectedCourse = courses.find((c) => c.id === courseId) ?? courses[0];
+  const [programme, setProgramme] = useState(selectedCourse?.programme ?? '');
+  const [level, setLevel] = useState(selectedCourse?.level ?? '');
   const [allowDuplicate, setAllowDuplicate] = useState(false);
   const [enableCodeCheckIn, setEnableCodeCheckIn] = useState(true);
   const [codeDuration, setCodeDuration] = useState(10);
@@ -97,6 +100,8 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           sessionDate,
           startTime,
           topic: topic.trim() || undefined,
+          programme: programme.trim() || undefined,
+          level: level.trim() || undefined,
           allowDuplicate: isAdmin ? allowDuplicate : undefined,
           location,
           codeCheckIn: enableCodeCheckIn
@@ -205,7 +210,13 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
           <select
             id="course"
             value={courseId}
-            onChange={(e) => setCourseId(e.target.value)}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setCourseId(nextId);
+              const nextCourse = courses.find((c) => c.id === nextId);
+              setProgramme(nextCourse?.programme ?? '');
+              setLevel(nextCourse?.level ?? '');
+            }}
             disabled={isSubmitting}
             className="cv-input"
             required
@@ -220,6 +231,41 @@ export function CreateSessionForm({ courses, isAdmin }: CreateSessionFormProps) 
         <p className="text-xs text-faint">
           {isAdmin ? 'Admins can create sessions for any course.' : 'Select from courses you represent.'}
         </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label htmlFor="programme" className="block text-xs font-semibold uppercase tracking-wider text-muted">
+            Programme <span className="font-normal text-faint">(optional)</span>
+          </label>
+          <input
+            id="programme"
+            type="text"
+            value={programme}
+            onChange={(e) => setProgramme(e.target.value)}
+            disabled={isSubmitting}
+            className="cv-input"
+            placeholder="e.g. BSc Information Technology"
+            maxLength={160}
+          />
+          <p className="text-xs text-faint">Stored on this attendance session/register.</p>
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="level" className="block text-xs font-semibold uppercase tracking-wider text-muted">
+            Level <span className="font-normal text-faint">(optional)</span>
+          </label>
+          <input
+            id="level"
+            type="text"
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            disabled={isSubmitting}
+            className="cv-input"
+            placeholder="e.g. 300"
+            maxLength={60}
+          />
+          <p className="text-xs text-faint">Defaults from the course when available.</p>
+        </div>
       </div>
 
       {/* Date & Time Row */}
