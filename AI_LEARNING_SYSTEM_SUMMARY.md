@@ -87,6 +87,13 @@ private staging bucket, HMAC-verified webhook and a transaction-local
 - All feature prompts and validators live in
   `src/server/services/study-ai.ts`; persistence and scoring live in
   `src/server/services/study-workspace.ts`.
+- **Fallback provider** (`src/server/ai/openai-compatible.ts`): when
+  `AI_FALLBACK_API_KEY` is set, a request Gemini cannot serve (missing key,
+  quota, timeout, provider error, empty output) is retried once against any
+  OpenAI-compatible chat-completions endpoint. Text and image inputs
+  translate directly; video/document blocks and Gemini interaction chains
+  stay on Gemini. Each attempt is recorded in `ai_usage_events` under the
+  model that actually served it.
 
 ### Spaced repetition
 
@@ -161,6 +168,10 @@ is also part of the uncommitted tree and remains build-valid.
 | `GEMINI_TIMEOUT_MS` | no | `90000` | Per-request timeout, clamped 5 s–300 s. |
 | `GEMINI_MAX_INPUT_CHARS` | no | `120000` | Lecture text cap, clamped 5k–500k. |
 | `GEMINI_CACHE_TTL_HOURS` | no | `24` | Reuse window for generated payloads, clamped 1–168 h. |
+| `AI_FALLBACK_API_KEY` | no | — | Server-only key for the OpenAI-compatible fallback provider. When set, requests Gemini cannot serve are retried once against it. |
+| `AI_FALLBACK_BASE_URL` | no | `https://api.openai.com/v1` | Fallback endpoint base URL (trailing `/v1` optional). Works with OpenAI, DeepSeek, Groq, Together, OpenRouter, Ollama, etc. |
+| `AI_FALLBACK_MODEL` | no | `gpt-4o-mini` | Model name on the fallback provider. |
+| `AI_FALLBACK_TIMEOUT_MS` | no | `90000` | Per-request fallback timeout, clamped 5 s–300 s. |
 | `WHATSAPP_VERIFY_TOKEN` | for WhatsApp | — | Meta webhook verification token. |
 | `WHATSAPP_APP_SECRET` | for WhatsApp | — | Used to verify `X-Hub-Signature-256` (HMAC-SHA256). |
 | `WHATSAPP_ACCESS_TOKEN` | for WhatsApp | — | Long-lived Graph API token for media download/replies. |

@@ -171,6 +171,42 @@ export const env = {
   },
 
   /* ---------------------------------------------------------------------- */
+  /* OpenAI-compatible fallback provider (server-only)                       */
+  /*                                                                         */
+  /* When a fallback API key is set, any AI request that Gemini cannot     */
+  /* serve (missing key, quota, timeout, provider error) is retried once   */
+  /* against an OpenAI-compatible chat-completions endpoint. One config    */
+  /* covers OpenAI itself, DeepSeek, Groq, Together, OpenRouter, Ollama    */
+  /* and other compatible gateways — only the base URL, key and model      */
+  /* differ. Base URL may be given with or without the trailing /v1.       */
+  /* ---------------------------------------------------------------------- */
+
+  /** API key for the OpenAI-compatible fallback provider. */
+  get aiFallbackApiKey(): string | undefined {
+    return str('AI_FALLBACK_API_KEY');
+  },
+  /** Base URL of the fallback endpoint (default: OpenAI). */
+  get aiFallbackBaseUrl(): string {
+    return str('AI_FALLBACK_BASE_URL') ?? 'https://api.openai.com/v1';
+  },
+  /** Model name on the fallback provider (e.g. gpt-4o-mini, deepseek-chat). */
+  get aiFallbackModel(): string {
+    return str('AI_FALLBACK_MODEL') ?? 'gpt-4o-mini';
+  },
+  /** Upper bound for a single fallback request, in milliseconds. */
+  get aiFallbackTimeoutMs(): number {
+    return Math.min(Math.max(num('AI_FALLBACK_TIMEOUT_MS', 90_000), 5_000), 300_000);
+  },
+  /** Whether the OpenAI-compatible fallback provider is configured. */
+  get hasAiFallback(): boolean {
+    return Boolean(str('AI_FALLBACK_API_KEY'));
+  },
+  /** Whether any AI provider (Gemini primary or compatible fallback) is set. */
+  get hasAI(): boolean {
+    return Boolean(str('GEMINI_API_KEY') || str('AI_FALLBACK_API_KEY'));
+  },
+
+  /* ---------------------------------------------------------------------- */
   /* WhatsApp Business Cloud API (server-only)                               */
   /* ---------------------------------------------------------------------- */
 

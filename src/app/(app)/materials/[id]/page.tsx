@@ -161,7 +161,7 @@ export default async function MaterialPage({
             <StudyWorkspace
               materialId={material.id}
               materialTitle={material.title}
-              aiEnabled={env.hasGemini}
+              aiEnabled={env.hasAI}
             />
           ) : null}
 

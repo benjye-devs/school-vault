@@ -1,10 +1,13 @@
 /**
- * Shared Gemini Interactions client for the learning system.
+ * Shared AI client facade for the learning system.
  *
- * There is deliberately only one place that constructs `GoogleGenAI`. Every
- * feature calls through here so the API key stays server-side, every request
- * has the same timeout, duplicate concurrent work is collapsed, and usage is
- * recorded without ever leaking the key or the lecture text into logs.
+ * Gemini is the primary provider and there is deliberately only one place
+ * that constructs `GoogleGenAI`. Every feature calls through here so API
+ * keys stay server-side, every request has the same timeout, duplicate
+ * concurrent work is collapsed, and usage is recorded without ever leaking
+ * a key or the lecture text into logs. When Gemini cannot serve a request
+ * and an OpenAI-compatible fallback is configured (`AI_FALLBACK_*`), the
+ * request is retried once there — see `./openai-compatible`.
  */
 import { GoogleGenAI } from '@google/genai';
 import { env } from '@/lib/env';
@@ -12,6 +15,11 @@ import type { Actor } from '@/lib/types';
 import { isAppError, serviceUnavailable } from '@/server/errors';
 import { logServerError } from '@/server/logging';
 import { withActor } from '@/server/db/client';
+import {
+  fallbackConfigured,
+  fallbackSupportsInput,
+  runCompatibleChat,
+} from '@/server/ai/openai-compatible';
 
 export type GeminiMediaBlock =
   | { type: 'image'; data: string; mime_type: string }
@@ -44,11 +52,16 @@ export function geminiConfigured(): boolean {
   return Boolean(env.geminiApiKey);
 }
 
+/** Whether either AI provider (Gemini primary or compatible fallback) is set. */
+export function aiConfigured(): boolean {
+  return geminiConfigured() || fallbackConfigured();
+}
+
 function client(): GoogleGenAI {
   const apiKey = env.geminiApiKey;
   if (!apiKey) {
     throw serviceUnavailable(
-      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY on the server.',
+      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.',
     );
   }
   return new GoogleGenAI({
@@ -85,6 +98,7 @@ async function recordUsage(
   durationMs: number,
   outputChars: number,
   success: boolean,
+  model: string = env.geminiModel,
 ): Promise<void> {
   const inputChars = JSON.stringify(options.input ?? '').length;
   try {
@@ -98,7 +112,7 @@ async function recordUsage(
           options.actor.id,
           options.materialId ?? null,
           options.operation,
-          env.geminiModel,
+          model,
           inputChars,
           outputChars,
           durationMs,
@@ -112,7 +126,7 @@ async function recordUsage(
   }
 }
 
-async function run(options: GeminiInteractionOptions): Promise<GeminiInteractionResult> {
+async function runPrimary(options: GeminiInteractionOptions): Promise<GeminiInteractionResult> {
   const started = Date.now();
   let outputChars = 0;
 
@@ -150,10 +164,69 @@ async function run(options: GeminiInteractionOptions): Promise<GeminiInteraction
     return result;
   } catch (error) {
     await recordUsage(options, Date.now() - started, outputChars, false);
-    if (isAppError(error)) throw error;
-    logServerError(error, { event: 'ai_gemini_failed', operation: options.operation });
-    throw serviceUnavailable('The AI Study Assistant is temporarily unavailable. Please try again.');
+    throw error;
   }
+}
+
+/**
+ * Run one AI request: Gemini first, then — when an OpenAI-compatible
+ * fallback provider is configured — one automatic retry there.
+ *
+ * The fallback is skipped when the input cannot be translated (video or
+ * document blocks) or when the request continues a Gemini interaction
+ * chain (the previous conversation lives server-side in Gemini, so a
+ * stateless retry would answer without its context). If the primary
+ * produced empty output the empty result is preserved for the caller
+ * when no fallback serves the request, keeping the previous behaviour.
+ */
+async function run(options: GeminiInteractionOptions): Promise<GeminiInteractionResult> {
+  const started = Date.now();
+  let primaryError: unknown = null;
+  let emptyPrimaryResult: GeminiInteractionResult | null = null;
+
+  if (geminiConfigured()) {
+    try {
+      const result = await runPrimary(options);
+      if (result.text) return result;
+      emptyPrimaryResult = result;
+    } catch (error) {
+      primaryError = error;
+    }
+  } else {
+    primaryError = serviceUnavailable(
+      'The AI Study Assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY or AI_FALLBACK_API_KEY on the server.',
+    );
+  }
+
+  const canFallBack =
+    fallbackConfigured() &&
+    !options.previousInteractionId &&
+    fallbackSupportsInput(options.input);
+
+  if (canFallBack) {
+    try {
+      const fallback = await runCompatibleChat({
+        systemInstruction: options.systemInstruction,
+        input: options.input,
+        json: Boolean(options.responseSchema),
+      });
+      const result: GeminiInteractionResult = {
+        text: fallback.text,
+        interactionId: '',
+        durationMs: Date.now() - started,
+      };
+      await recordUsage(options, result.durationMs, fallback.text.length, true, env.aiFallbackModel);
+      return result;
+    } catch (error) {
+      await recordUsage(options, Date.now() - started, 0, false, env.aiFallbackModel);
+      logServerError(error, { event: 'ai_fallback_failed', operation: options.operation });
+    }
+  }
+
+  if (emptyPrimaryResult) return emptyPrimaryResult;
+  if (isAppError(primaryError)) throw primaryError;
+  logServerError(primaryError, { event: 'ai_gemini_failed', operation: options.operation });
+  throw serviceUnavailable('The AI Study Assistant is temporarily unavailable. Please try again.');
 }
 
 /**

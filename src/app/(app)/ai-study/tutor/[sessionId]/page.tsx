@@ -14,7 +14,7 @@ export default async function TutorSessionPage(
   return (
     <IndependentStudyWorkspace
       sessionId={sessionId}
-      aiEnabled={env.hasGemini}
+      aiEnabled={env.hasAI}
       initialTab="chat"
     />
   );
