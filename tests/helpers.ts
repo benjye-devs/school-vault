@@ -110,6 +110,7 @@ export async function clearDatabase(): Promise<void> {
       DELETE FROM public.audit_logs;
       DELETE FROM public.password_reset_requests;
       DELETE FROM public.rate_limits;
+      DELETE FROM public.published_timetable_entries;
       DELETE FROM public.student_timetable_entries;
       DELETE FROM public.student_timetable_uploads;
       DELETE FROM public.timetables;
