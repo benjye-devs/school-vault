@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
+import { fileTypeLabel } from '@/lib/format';
 
 /**
  * The filter bar for the material browser.
@@ -114,17 +115,30 @@ export function MaterialFilters({
         </select>
       </div>
 
-      <div className="sm:w-44">
-        <label className="cv-label text-xs" htmlFor="fileType">File type</label>
-        <select
-          id="fileType"
-          value={params.get('fileType') ?? ''}
-          onChange={(event) => update('fileType', event.target.value)}
-          className={selectClass}
-        >
-          <option value="">All types</option>
-          {fileTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-        </select>
+      <div className="w-full sm:order-last sm:w-auto sm:flex-1 sm:basis-full">
+        <span className="cv-label text-xs" id="file-type-label">File type</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="file-type-label">
+          {[{ value: '', label: 'All types' }, ...fileTypes.map((type) => ({ value: type, label: fileTypeLabel(type) }))].map(
+            (chip) => {
+              const active = (params.get('fileType') ?? '') === chip.value;
+              return (
+                <button
+                  key={chip.value || 'all'}
+                  type="button"
+                  onClick={() => update('fileType', chip.value)}
+                  aria-pressed={active}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-accent text-white shadow-sm hover:bg-accent-hover'
+                      : 'bg-surface-2 text-muted hover:bg-accent-soft hover:text-accent-hover'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            },
+          )}
+        </div>
       </div>
 
       <div className="flex items-center gap-2">

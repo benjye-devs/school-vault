@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Class-based dark mode (toggled on <html>) instead of the media-query default. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * ClassVault design tokens.
  *
@@ -32,6 +35,7 @@
   --color-danger-soft: #FEF3F2;
 
   --font-inter: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
@@ -859,3 +863,54 @@
     transform: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+ * Dark mode (class-based, opt-in via the theme toggle; system preference is
+ * honoured on first visit by the inline script in the root layout).
+ *
+ * The design tokens above flip, so every `bg-canvas` / `bg-surface` /
+ * `text-ink` / `text-muted` / `border-line` utility follows automatically.
+ * `navy` intentionally stays the deep brand green used for hero panels and
+ * filled buttons; text utilities that used navy as a *foreground* colour
+ * are remapped to a soft ivory below (unlayered rules win over utilities).
+ * ------------------------------------------------------------------------ */
+.dark {
+  color-scheme: dark;
+
+  --color-canvas: #0B120E;
+  --color-surface: #131F17;
+  --color-surface-2: #1D2C22;
+
+  --color-ink: #DFEAE2;
+  --color-navy: #102B25;
+  --color-muted: #9DB3A4;
+  --color-faint: #93A894;
+
+  --color-line: #26382C;
+  --color-line-strong: #354A3B;
+
+  --color-accent: #2BB673;
+  --color-accent-hover: #4CC38A;
+  --color-accent-soft: #173328;
+
+  --color-ok: #35C08F;
+  --color-ok-soft: #122B1E;
+  --color-warn: #E3B341;
+  --color-warn-soft: #2B2110;
+  --color-danger: #F97066;
+  --color-danger-soft: #2B1512;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+}
+
+.dark .text-navy {
+  color: #EAF3ED;
+}
+
+.dark h2,
+.dark h3,
+.dark h4,
+.dark .cv-label {
+  color: #EAF3ED;
+}
+

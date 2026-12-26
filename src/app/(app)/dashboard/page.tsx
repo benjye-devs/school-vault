@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookOpen,
   CalendarCheck,
+  CalendarClock,
   ClipboardList,
   FileCheck2,
   FileClock,
@@ -19,6 +20,8 @@ import { getAdminStats, listAuditLogs } from '@/server/services/admin';
 import { listUpcomingAssignments } from '@/server/services/assignments';
 import { getStudentAttendance } from '@/server/services/attendance';
 import { getDashboardInsights, getDashboardStorage } from '@/server/services/dashboard';
+import { getPersonalTimetable } from '@/server/services/student-timetables';
+import { ContinueReadingCard } from '@/components/continue-reading-card';
 import {
   AttendanceOverview,
   DashboardActivityList,
@@ -75,6 +78,7 @@ export default async function DashboardPage({
     studentAttendance,
     adminActivity,
     storage,
+    personalTimetable,
   ] = await withActorSession(actor.id, () =>
     Promise.all([
     getDashboardInsights(actor, { days, academicYear, semester }),
@@ -87,6 +91,9 @@ export default async function DashboardPage({
     actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
     isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
     isAdmin || isRep ? getDashboardStorage(actor) : Promise.resolve(null),
+    actor.role !== 'admin'
+      ? getPersonalTimetable(actor).catch(() => null)
+      : Promise.resolve(null),
     ]),
   );
 
@@ -140,6 +147,49 @@ export default async function DashboardPage({
         { href: '/bookmarks', label: 'Bookmarks', description: 'Open your saved materials', icon: <Bookmark size={18} /> },
       ];
 
+  // ---- Today strip data --------------------------------------------------
+  // Server time is UTC, which matches Ghana (GMT) for student-facing times.
+  const now = new Date();
+  const nowHM = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
+  const todayIndex = now.getUTCDay() === 0 ? 6 : now.getUTCDay() - 1; // Mon=0 … Sun=6
+  const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const ttEntries = (personalTimetable?.entries ?? [])
+    .map((e) => ({ ...e, start: e.startTime.slice(0, 5), end: e.endTime.slice(0, 5) }))
+    .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.start.localeCompare(b.start));
+  let nextClass: (typeof ttEntries)[number] | null = null;
+  let nextClassWhen = '';
+  for (let offset = 0; offset < 7 && !nextClass; offset += 1) {
+    const dayIdx = (todayIndex + offset) % 7;
+    const dayEntries = ttEntries.filter((e) => e.dayOfWeek === dayIdx);
+    const upcoming =
+      offset === 0 ? dayEntries.find((e) => e.end > nowHM) : dayEntries[0];
+    if (upcoming) {
+      nextClass = upcoming;
+      nextClassWhen =
+        offset === 0
+          ? upcoming.start <= nowHM
+            ? 'Now in session'
+            : 'Later today'
+          : offset === 1
+            ? 'Tomorrow'
+            : DAY_NAMES[dayIdx];
+    }
+  }
+
+  const todayISO = now.toISOString().slice(0, 10);
+  const nextAssignment = assignments.find((a) => a.dueOn >= todayISO) ?? assignments[0] ?? null;
+  const daysUntilDue = nextAssignment
+    ? Math.round(
+        (new Date(`${nextAssignment.dueOn.slice(0, 10)}T00:00:00Z`).getTime() -
+          new Date(`${todayISO}T00:00:00Z`).getTime()) /
+          86_400_000,
+      )
+    : null;
+
+  const attendancePct = studentAttendance?.stats.attendancePercentage ?? null;
+  const ringR = 26;
+  const ringC = 2 * Math.PI * ringR;
+
   return (
     <div className="space-y-8 pb-8">
       <section className="relative overflow-hidden rounded-3xl border border-navy/10 bg-navy px-6 py-8 text-white shadow-sm sm:px-8 sm:py-10">
@@ -147,7 +197,7 @@ export default async function DashboardPage({
         <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent-soft/80">{roleName} workspace</p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+            <h1 className="mt-3 font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl">
               Welcome back, {greetingName}
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-white/78 sm:text-base">
@@ -193,6 +243,111 @@ export default async function DashboardPage({
           </div>
         </div>
       </section>
+
+      <section aria-label="Today at a glance" className="grid gap-3 sm:grid-cols-3">
+        <Link
+          href="/my-timetable"
+          className="group cv-card flex items-center gap-4 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-md sm:p-5"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <CalendarClock size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold uppercase tracking-[0.08em] text-accent-hover">
+              {nextClass ? nextClassWhen : 'Timetable'}
+            </span>
+            <span className="mt-0.5 block truncate text-[15px] font-semibold text-navy group-hover:text-accent-hover">
+              {nextClass ? nextClass.courseTitle : 'No upcoming classes'}
+            </span>
+            <span className="mt-0.5 block truncate text-xs text-muted">
+              {nextClass
+                ? `${nextClass.start} – ${nextClass.end}${nextClass.venue ? ` · ${nextClass.venue}` : ''}`
+                : 'Add your timetable to see classes here'}
+            </span>
+          </span>
+          <ArrowUpRight size={16} className="shrink-0 text-faint transition group-hover:text-accent" />
+        </Link>
+
+        <Link
+          href={nextAssignment ? `/assignments/${nextAssignment.id}` : '/assignments'}
+          className="group cv-card flex items-center gap-4 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-md sm:p-5"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <ClipboardList size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold uppercase tracking-[0.08em] text-accent-hover">
+              {nextAssignment ? 'Due soon' : 'Assignments'}
+            </span>
+            <span className="mt-0.5 block truncate text-[15px] font-semibold text-navy group-hover:text-accent-hover">
+              {nextAssignment ? nextAssignment.title : 'Nothing due'}
+            </span>
+            <span className="mt-0.5 block truncate text-xs text-muted">
+              {nextAssignment
+                ? `${nextAssignment.courseName}${
+                    daysUntilDue === null
+                      ? ''
+                      : daysUntilDue < 0
+                        ? ' · overdue'
+                        : daysUntilDue === 0
+                          ? ' · due today'
+                          : daysUntilDue === 1
+                            ? ' · due tomorrow'
+                            : ` · in ${daysUntilDue} days`
+                  }`
+                : 'You are all caught up'}
+            </span>
+          </span>
+          <ArrowUpRight size={16} className="shrink-0 text-faint transition group-hover:text-accent" />
+        </Link>
+
+        <Link
+          href="/attendance"
+          className="group cv-card flex items-center gap-4 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-md sm:p-5"
+        >
+          {attendancePct !== null ? (
+            <span className="relative h-14 w-14 shrink-0" aria-hidden="true">
+              <svg viewBox="0 0 64 64" className="h-14 w-14 -rotate-90">
+                <circle cx="32" cy="32" r={ringR} fill="none" strokeWidth="6" stroke="var(--color-surface-2)" />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r={ringR}
+                  fill="none"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  stroke="var(--color-accent)"
+                  strokeDasharray={ringC}
+                  strokeDashoffset={ringC - (Math.min(100, attendancePct) / 100) * ringC}
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold text-navy">
+                {Math.round(attendancePct)}%
+              </span>
+            </span>
+          ) : (
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <CalendarCheck size={20} />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold uppercase tracking-[0.08em] text-accent-hover">
+              Attendance
+            </span>
+            <span className="mt-0.5 block truncate text-[15px] font-semibold text-navy group-hover:text-accent-hover">
+              {attendancePct !== null ? `${Math.round(attendancePct)}% present` : `${dashboard.courses.length} courses`}
+            </span>
+            <span className="mt-0.5 block truncate text-xs text-muted">
+              {attendancePct !== null
+                ? `${studentAttendance?.stats.presentCount ?? 0} of ${studentAttendance?.stats.totalFinalizedSessions ?? 0} sessions attended`
+                : 'View your course activity'}
+            </span>
+          </span>
+          <ArrowUpRight size={16} className="shrink-0 text-faint transition group-hover:text-accent" />
+        </Link>
+      </section>
+
+      <ContinueReadingCard />
 
       <DashboardSection
         title="Overview"
