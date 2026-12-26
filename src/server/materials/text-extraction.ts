@@ -8,7 +8,7 @@
  *
  * No macro, external relationship or embedded object is ever executed.
  */
-import '@/server/pdf-polyfills';
+import { ensurePdfPolyfills } from '@/server/pdf-polyfills';
 import { env } from '@/lib/env';
 import type { Material } from '@/lib/types';
 import { badRequest } from '@/server/errors';
@@ -130,6 +130,7 @@ async function readPdf(bytes: Buffer): Promise<StudySource> {
     throw badRequest('This file is not a valid PDF or is corrupted.');
   }
 
+  ensurePdfPolyfills();
   const { PDFParse } = await import('pdf-parse');
   let parser: InstanceType<typeof PDFParse> | null = null;
   try {

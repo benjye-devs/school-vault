@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     '@node-rs/argon2',
     'pdf-parse',
     'pdfjs-dist',
+    // pdfjs requires canvas by a computed package name the tracer cannot
+    // see; externalise it and force-trace its files below.
+    '@napi-rs/canvas',
     'tesseract.js',
     'tesseract.js-core',
     // unzipper (via exceljs) lazily requires the AWS SDK in an S3 helper
@@ -19,6 +22,19 @@ const nextConfig: NextConfig = {
       './node_modules/tesseract.js/src/worker-script/node/**/*',
       './node_modules/tesseract.js/dist/**/*',
       './node_modules/tesseract.js-core/**/*',
+      './node_modules/@napi-rs/canvas/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-gnu/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-musl/**/*',
+    ],
+    '/api/materials/**': [
+      './node_modules/@napi-rs/canvas/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-gnu/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-musl/**/*',
+    ],
+    '/api/ai-study/**': [
+      './node_modules/@napi-rs/canvas/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-gnu/**/*',
+      './node_modules/@napi-rs/canvas-linux-x64-musl/**/*',
     ],
   },
   poweredByHeader: false,

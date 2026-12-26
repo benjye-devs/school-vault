@@ -147,14 +147,21 @@ class ImageDataStub {
 
 const globals = globalThis as unknown as Record<string, unknown>;
 
-if (typeof globals.DOMMatrix === 'undefined') {
-  globals.DOMMatrix = DOMMatrixStub;
-}
-if (typeof globals.Path2D === 'undefined') {
-  globals.Path2D = Path2DStub;
-}
-if (typeof globals.ImageData === 'undefined') {
-  globals.ImageData = ImageDataStub;
+/**
+ * Install the stubs when the runtime lacks them. Call this immediately
+ * before dynamically importing pdf-parse so installation does not depend
+ * on side-effect import ordering in the bundle.
+ */
+export function ensurePdfPolyfills(): void {
+  if (typeof globals.DOMMatrix === 'undefined') {
+    globals.DOMMatrix = DOMMatrixStub;
+  }
+  if (typeof globals.Path2D === 'undefined') {
+    globals.Path2D = Path2DStub;
+  }
+  if (typeof globals.ImageData === 'undefined') {
+    globals.ImageData = ImageDataStub;
+  }
 }
 
-export {};
+ensurePdfPolyfills();
