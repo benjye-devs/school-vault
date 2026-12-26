@@ -16,6 +16,7 @@
 import { copyFile, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '@/lib/env';
+import { logServerError } from '@/server/logging';
 
 export interface SignedUpload {
   signedUrl: string;
@@ -198,7 +199,16 @@ class SupabaseStorageDriver implements StorageDriver {
 
   async get(objectPath: string): Promise<Buffer> {
     const { data, error } = await this.client.storage.from(this.bucket).download(objectPath);
-    if (error || !data) throw new Error('Storage object not found.');
+    if (error || !data) {
+      // Log the real failure (network, auth, missing bucket/object) before
+      // masking it — callers surface a generic message to users.
+      logServerError(error ?? new Error('Empty storage response'), {
+        event: 'storage_get_failed',
+        bucket: this.bucket,
+        objectPath,
+      });
+      throw new Error('Storage object not found.');
+    }
     return Buffer.from(await data.arrayBuffer());
   }
 
