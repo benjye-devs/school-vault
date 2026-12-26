@@ -13,7 +13,7 @@ import {
   Type,
 } from 'lucide-react';
 import { SlideReader } from './slide-reader';
-import { saveReadingProgress } from '@/lib/reading-progress';
+import { getReadingProgress, saveReadingProgress } from '@/lib/reading-progress';
 
 /**
  * Read a presentation with its real layout.
@@ -48,6 +48,34 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
     slideRef.current = value;
     setSlideState(value);
   }, []);
+
+  // Resume on the slide the student last read (on-device progress).
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'ready' || view !== 'slides' || restoredRef.current) return;
+    const saved = getReadingProgress(materialId);
+    if (!saved || saved.unit !== 'Slide' || saved.page <= 1) {
+      restoredRef.current = true;
+      return;
+    }
+    restoredRef.current = true;
+    const targetPage = saved.page;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      const frame = containerRef.current?.querySelector<HTMLElement>(
+        `[data-slide-index="${targetPage - 1}"]`,
+      );
+      if (frame) {
+        window.clearInterval(timer);
+        setSlide(targetPage);
+        frame.scrollIntoView({ block: 'start' });
+      } else if (attempts > 20) {
+        window.clearInterval(timer);
+      }
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [status, view, materialId, setSlide]);
 
   useEffect(() => {
     const container = containerRef.current;

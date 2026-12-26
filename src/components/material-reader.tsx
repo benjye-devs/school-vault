@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Maximize2, Minimize2 } from 'lucide-react';
 import { PptxReader } from './pptx-reader';
 import { SlideReader } from './slide-reader';
+import { saveReadingProgress } from '@/lib/reading-progress';
 
 export type ReaderKind = 'pdf' | 'image' | 'video' | 'slides' | 'document';
 
@@ -28,6 +29,14 @@ export function MaterialReader({
   const [fullscreen, setFullscreen] = useState(false);
 
   const fileUrl = `/api/materials/${materialId}/file?disposition=inline`;
+
+  // Remember non-slide materials as "last opened" for Continue Reading.
+  // (Slide readers save precise slide positions themselves.)
+  useEffect(() => {
+    if (kind !== 'slides' && kind !== 'document') {
+      saveReadingProgress({ materialId, title, page: 1, total: 0, unit: 'Page' });
+    }
+  }, [kind, materialId, title]);
 
   useEffect(() => {
     function onChange() {

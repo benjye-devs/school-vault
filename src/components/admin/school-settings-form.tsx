@@ -7,7 +7,10 @@ type School = {
   name: string; shortName: string | null; abbreviation: string | null; address: string | null;
   email: string | null; phone: string | null; website: string | null; country: string | null;
   academicYear: string | null; levelStructure: string | null; logoPath: string | null;
+  brandColor?: string | null;
 };
+
+const DEFAULT_BRAND = '#168568';
 
 export function SchoolSettingsForm({ initial }: { initial: School }) {
   const [form, setForm] = useState({
@@ -22,6 +25,7 @@ export function SchoolSettingsForm({ initial }: { initial: School }) {
     academicYear: initial.academicYear ?? '',
     levelStructure: initial.levelStructure ?? '',
     logoPath: initial.logoPath ?? '',
+    brandColor: initial.brandColor ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -65,6 +69,30 @@ export function SchoolSettingsForm({ initial }: { initial: School }) {
         {field('website','Website','https://...')}
         {field('levelStructure','Level structure','e.g. 100,200,300,400')}
         {field('logoPath','Logo path / URL','/school-logo.png or storage path')}
+        <div>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted">
+            Brand colour (app accent)
+          </span>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Pick brand colour"
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-line-strong bg-surface p-1"
+              value={/^#[0-9a-fA-F]{6}$/.test(form.brandColor) ? form.brandColor : DEFAULT_BRAND}
+              onChange={e => set('brandColor', e.target.value)}
+            />
+            <input
+              className="cv-input"
+              value={form.brandColor}
+              onChange={e=>set('brandColor', e.target.value)}
+              placeholder={`${DEFAULT_BRAND} (ClassVault green)`}
+              aria-label="Brand colour hex value"
+            />
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Tints buttons and highlights for everyone in this school. Clear the hex value to use the ClassVault green.
+          </p>
+        </div>
       </div>
       <div className="flex justify-end">
         <button type="submit" className="cv-btn-primary" disabled={busy}>{busy ? 'Saving...' : 'Save school settings'}</button>

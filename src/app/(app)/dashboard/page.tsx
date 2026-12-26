@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileCheck2,
   FileClock,
+  Flame,
   GraduationCap,
   Users,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { getStudentAttendance } from '@/server/services/attendance';
 import { getDashboardInsights, getDashboardStorage } from '@/server/services/dashboard';
 import { getPersonalTimetable } from '@/server/services/student-timetables';
 import { ContinueReadingCard } from '@/components/continue-reading-card';
+import { attendanceStreak } from '@/lib/attendance-streak';
 import {
   AttendanceOverview,
   DashboardActivityList,
@@ -187,6 +189,7 @@ export default async function DashboardPage({
     : null;
 
   const attendancePct = studentAttendance?.stats.attendancePercentage ?? null;
+  const streak = studentAttendance ? attendanceStreak(studentAttendance.history) : 0;
   const ringR = 26;
   const ringC = 2 * Math.PI * ringR;
 
@@ -337,10 +340,22 @@ export default async function DashboardPage({
             <span className="mt-0.5 block truncate text-[15px] font-semibold text-navy group-hover:text-accent-hover">
               {attendancePct !== null ? `${Math.round(attendancePct)}% present` : `${dashboard.courses.length} courses`}
             </span>
-            <span className="mt-0.5 block truncate text-xs text-muted">
-              {attendancePct !== null
-                ? `${studentAttendance?.stats.presentCount ?? 0} of ${studentAttendance?.stats.totalFinalizedSessions ?? 0} sessions attended`
-                : 'View your course activity'}
+            <span className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
+              {attendancePct !== null ? (
+                <>
+                  <span className="truncate">
+                    {`${studentAttendance?.stats.presentCount ?? 0} of ${studentAttendance?.stats.totalFinalizedSessions ?? 0} sessions attended`}
+                  </span>
+                  {streak >= 2 ? (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent-hover">
+                      <Flame size={12} aria-hidden="true" />
+                      {streak}-class streak
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                'View your course activity'
+              )}
             </span>
           </span>
           <ArrowUpRight size={16} className="shrink-0 text-faint transition group-hover:text-accent" />

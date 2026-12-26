@@ -50,6 +50,11 @@ export function saveReadingProgress(entry: Omit<ReadingProgress, 'updatedAt'>): 
   }
 }
 
+export function getReadingProgress(materialId: string): ReadingProgress | null {
+  if (typeof window === 'undefined') return null;
+  return readMap()[materialId] ?? null;
+}
+
 export function getLatestReadingProgress(): ReadingProgress | null {
   if (typeof window === 'undefined') return null;
   const entries = Object.values(readMap()).sort((a, b) => b.updatedAt - a.updatedAt);

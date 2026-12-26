@@ -200,7 +200,9 @@ export function QRScanner({
         )}
         {status === 'success' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-green-500/90">
-            <CheckCircle2 size={48} className="text-white mb-2" />
+            <span className="cv-pop mb-2 inline-flex">
+              <CheckCircle2 size={56} className="text-white" />
+            </span>
             <p className="text-white text-sm font-medium">QR code scanned</p>
           </div>
         )}

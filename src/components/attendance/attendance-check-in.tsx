@@ -502,7 +502,9 @@ export function AttendanceCheckIn() {
       {success ? (
         <Notice tone="success">
           <span className="flex items-center gap-2">
-            <CheckCircle2 size={16} />
+            <span className="cv-pop inline-flex shrink-0">
+              <CheckCircle2 size={20} />
+            </span>
             {success}
           </span>
         </Notice>

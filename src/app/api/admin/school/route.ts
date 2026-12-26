@@ -15,6 +15,12 @@ const schema = z.object({
   academicYear: z.string().max(40).optional().nullable(),
   levelStructure: z.string().max(120).optional().nullable(),
   logoPath: z.string().max(500).optional().nullable(),
+  brandColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Brand colour must be a 6-digit hex colour like #7C3AED.')
+    .optional()
+    .nullable()
+    .or(z.literal('')),
 });
 
 export async function GET(): Promise<Response> {

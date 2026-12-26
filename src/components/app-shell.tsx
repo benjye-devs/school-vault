@@ -10,10 +10,13 @@ const COLLAPSED_KEY = 'cv-sidebar-collapsed';
 export function AppShell({
   actor,
   unreadCount,
+  brandColor,
   children,
 }: {
   actor: Actor;
   unreadCount: number;
+  /** Per-school accent colour (hex). Null = ClassVault forest-green default. */
+  brandColor?: string | null;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -39,8 +42,17 @@ export function AppShell({
 
   const closeMobile = useCallback(() => setMobileOpen(false), []);
 
+  const brandStyle =
+    brandColor && /^#[0-9a-fA-F]{6}$/.test(brandColor)
+      ? ({
+          '--color-accent': brandColor,
+          '--color-accent-hover': `color-mix(in srgb, ${brandColor} 82%, #000000)`,
+          '--color-accent-soft': `color-mix(in srgb, ${brandColor} 13%, var(--color-surface))`,
+        } as React.CSSProperties)
+      : undefined;
+
   return (
-    <div className="min-h-dvh bg-canvas lg:flex">
+    <div className="min-h-dvh bg-canvas lg:flex" style={brandStyle}>
       <AppSidebar
         actor={actor}
         mobileOpen={mobileOpen}
