@@ -12,7 +12,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, PublishedTimetableEntry, Role, Timetable, TimetableStatus } from '@/lib/types';
 import { aiConfigured } from '@/server/ai/provider';
-import { extractTimetableEntriesFromBuffer } from '@/server/services/student-timetables';
+import {
+  extractTimetableEntriesFromBuffer,
+  validateEntryInput,
+} from '@/server/services/student-timetables';
 import { withActor } from '@/server/db/client';
 import { logServerError } from '@/server/logging';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
@@ -188,6 +191,7 @@ interface PublishedEntryRow {
   venue: string | null;
   lecturer: string | null;
   uncertain: boolean;
+  source: string | null;
 }
 
 function mapPublishedEntry(row: PublishedEntryRow): PublishedTimetableEntry {
@@ -202,16 +206,19 @@ function mapPublishedEntry(row: PublishedEntryRow): PublishedTimetableEntry {
     venue: row.venue,
     lecturer: row.lecturer,
     uncertain: Boolean(row.uncertain),
+    source: row.source === 'manual' ? 'manual' : 'extracted',
   };
 }
 
 /**
  * Structured classes for the school's active published timetable.
  *
- * Entries are extracted once from the uploaded document (by the first
- * viewer who needs them, when `extractIfMissing` is set) and then cached
- * in `published_timetable_entries` for everyone — students never upload
- * anything themselves. `entries_extracted_at` on the timetable row marks
+ * Classes typed in by the rep/admin (`source = 'manual'`, possibly with
+ * no timetable document at all) are shown for everyone and always win
+ * over auto-extracted copies. Otherwise classes are extracted once from
+ * the uploaded document (by the first viewer who needs them, when
+ * `extractIfMissing` is set) and cached — students never upload anything
+ * themselves. `entries_extracted_at` on the timetable row marks
  * a completed attempt (even with zero classes found) so empty results
  * are not re-extracted on every view; publishing a replacement re-arms
  * extraction. Any failure (including the 0034 migration not yet applied)
@@ -237,21 +244,34 @@ export async function getActivePublishedTimetableEntries(
   } catch {
     return [];
   }
-  if (!active) return [];
 
   const activeRow = active;
-  const readEntries = () =>
-    withActor(actor.id, async (tx) => {
+  const readEntries = async (): Promise<PublishedTimetableEntry[]> => {
+    const rows = await withActor(actor.id, async (tx) => {
       const result = await tx.query<PublishedEntryRow>(
         `SELECT id, timetable_id, day_of_week, start_time, end_time, course_code,
-                course_title, venue, lecturer, uncertain
+                course_title, venue, lecturer, uncertain, source
            FROM public.published_timetable_entries
-          WHERE timetable_id = $1
+          WHERE school_id = $1
+            AND (timetable_id = $2 OR (source = 'manual' AND timetable_id IS NULL))
           ORDER BY day_of_week, start_time`,
-        [activeRow.id],
+        [actor.schoolId, activeRow?.id ?? null],
       );
-      return result.rows.map(mapPublishedEntry);
+      return result.rows;
     });
+    // A manually entered class wins over an auto-extracted copy of the
+    // same class (same day, times and title).
+    const byKey = new Map<string, PublishedTimetableEntry>();
+    for (const row of rows) {
+      const entry = mapPublishedEntry(row);
+      const key = `${entry.dayOfWeek}|${entry.startTime}|${entry.endTime}|${entry.courseTitle.trim().toLowerCase()}`;
+      const existing = byKey.get(key);
+      if (!existing || entry.source === 'manual') byKey.set(key, entry);
+    }
+    return [...byKey.values()].sort(
+      (a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime),
+    );
+  };
 
   let cached: PublishedTimetableEntry[];
   try {
@@ -259,7 +279,12 @@ export async function getActivePublishedTimetableEntries(
   } catch {
     return [];
   }
-  if (cached.length > 0 || activeRow.entries_extracted_at || !options.extractIfMissing) {
+  if (
+    cached.length > 0 ||
+    !activeRow ||
+    activeRow.entries_extracted_at ||
+    !options.extractIfMissing
+  ) {
     return cached;
   }
 
@@ -270,15 +295,17 @@ export async function getActivePublishedTimetableEntries(
     const { entries } = await extractTimetableEntriesFromBuffer(actor, extension, buffer);
 
     await withActor(actor.id, async (tx) => {
-      await tx.query('DELETE FROM public.published_timetable_entries WHERE timetable_id = $1', [
-        activeRow.id,
-      ]);
+      // Only auto-read classes are replaced — typed-in classes survive.
+      await tx.query(
+        "DELETE FROM public.published_timetable_entries WHERE timetable_id = $1 AND source = 'extracted'",
+        [activeRow.id],
+      );
       for (const entry of entries) {
         await tx.query(
           `INSERT INTO public.published_timetable_entries
              (timetable_id, school_id, day_of_week, start_time, end_time, course_code,
-              course_title, venue, lecturer, uncertain)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+              course_title, venue, lecturer, uncertain, source, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'extracted', $11)
            ON CONFLICT (timetable_id, day_of_week, start_time, end_time, course_title)
            DO NOTHING`,
           [
@@ -292,6 +319,7 @@ export async function getActivePublishedTimetableEntries(
             entry.venue,
             entry.lecturer,
             entry.uncertain,
+            actor.id,
           ],
         );
       }
@@ -307,6 +335,251 @@ export async function getActivePublishedTimetableEntries(
     });
     return cached;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Classes typed in by the class representative / administrator               */
+/* -------------------------------------------------------------------------- */
+
+export interface PublishedEntryInput {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  courseTitle: string;
+  courseCode?: string | null;
+  venue?: string | null;
+  lecturer?: string | null;
+}
+
+const RETURNING_PUBLISHED_ENTRY =
+  'RETURNING id, timetable_id, day_of_week, start_time, end_time, course_code, course_title, venue, lecturer, uncertain, source';
+
+function assertCanManagePublishedEntries(actor: Actor): void {
+  if (actor.role === 'student') {
+    throw forbidden(
+      'Only a class representative or an administrator can enter the official timetable.',
+    );
+  }
+}
+
+type DbTx = Parameters<Parameters<typeof withActor>[1]>[0];
+
+async function activeTimetableId(tx: DbTx, schoolId: string): Promise<string | null> {
+  const result = await tx.query<{ id: string }>(
+    `SELECT id FROM public.timetables
+      WHERE status = 'active' AND school_id = $1
+      ORDER BY published_at DESC NULLS LAST, created_at DESC
+      LIMIT 1`,
+    [schoolId],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+function duplicateClassError(): Error {
+  return conflict(
+    'A class with this day, time and title already exists. Edit or delete it instead.',
+  );
+}
+
+/**
+ * Add (or replace) a class typed in by the rep/admin. The class is stored
+ * shared for the whole school, so it appears in every member's week view
+ * and dashboard "next class" immediately — no upload or AI extraction
+ * needed. When no timetable document is published yet the class belongs
+ * to the school itself and still shows for everyone.
+ */
+export async function addPublishedTimetableEntry(
+  actor: Actor,
+  input: PublishedEntryInput,
+): Promise<PublishedTimetableEntry> {
+  assertCanManagePublishedEntries(actor);
+  const entry = validateEntryInput({ ...input, uncertain: false });
+
+  try {
+    return await withActor(actor.id, async (tx) => {
+      const timetableId = await activeTimetableId(tx, actor.schoolId);
+
+      const existing = await tx.query<{ id: string }>(
+        `SELECT id FROM public.published_timetable_entries
+          WHERE school_id = $1
+            AND (timetable_id IS NULL OR timetable_id = $2)
+            AND day_of_week = $3 AND start_time = $4 AND end_time = $5
+            AND lower(course_title) = lower($6)
+          ORDER BY (timetable_id IS NOT NULL) DESC
+          LIMIT 1`,
+        [
+          actor.schoolId,
+          timetableId,
+          entry.dayOfWeek,
+          entry.startTime,
+          entry.endTime,
+          entry.courseTitle,
+        ],
+      );
+
+      let row: PublishedEntryRow;
+      if (existing.rows[0]) {
+        const result = await tx.query<PublishedEntryRow>(
+          `UPDATE public.published_timetable_entries
+              SET timetable_id = COALESCE($3, timetable_id),
+                  day_of_week = $4, start_time = $5, end_time = $6,
+                  course_code = $7, course_title = $8, venue = $9, lecturer = $10,
+                  uncertain = false, source = 'manual', created_by = $11, updated_at = now()
+            WHERE id = $1 AND school_id = $2
+            ${RETURNING_PUBLISHED_ENTRY}`,
+          [
+            existing.rows[0].id,
+            actor.schoolId,
+            timetableId,
+            entry.dayOfWeek,
+            entry.startTime,
+            entry.endTime,
+            entry.courseCode,
+            entry.courseTitle,
+            entry.venue,
+            entry.lecturer,
+            actor.id,
+          ],
+        );
+        row = result.rows[0];
+      } else {
+        const result = await tx.query<PublishedEntryRow>(
+          `INSERT INTO public.published_timetable_entries
+             (timetable_id, school_id, day_of_week, start_time, end_time, course_code,
+              course_title, venue, lecturer, uncertain, source, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,false,'manual',$10)
+           ${RETURNING_PUBLISHED_ENTRY}`,
+          [
+            timetableId,
+            actor.schoolId,
+            entry.dayOfWeek,
+            entry.startTime,
+            entry.endTime,
+            entry.courseCode,
+            entry.courseTitle,
+            entry.venue,
+            entry.lecturer,
+            actor.id,
+          ],
+        );
+        row = result.rows[0];
+      }
+
+      if (timetableId) {
+        // Stop automatic extraction from trying to overwrite typed classes.
+        await tx.query('UPDATE public.timetables SET entries_extracted_at = now() WHERE id = $1', [
+          timetableId,
+        ]);
+      }
+
+      await tx.query(`SELECT public.write_audit($1, 'timetable_entry', $2, $3, $4)`, [
+        'timetable.entry_added',
+        row.id,
+        JSON.stringify({
+          dayOfWeek: entry.dayOfWeek,
+          startTime: entry.startTime,
+          endTime: entry.endTime,
+          courseTitle: entry.courseTitle,
+          source: 'manual',
+        }),
+        actor.id,
+      ]);
+
+      return mapPublishedEntry(row);
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateClassError();
+    throw error;
+  }
+}
+
+export async function updatePublishedTimetableEntry(
+  actor: Actor,
+  entryId: string,
+  input: Partial<PublishedEntryInput>,
+): Promise<PublishedTimetableEntry> {
+  assertCanManagePublishedEntries(actor);
+
+  try {
+    return await withActor(actor.id, async (tx) => {
+      const existing = await tx.query<PublishedEntryRow>(
+        `SELECT id, timetable_id, day_of_week, start_time, end_time, course_code,
+                course_title, venue, lecturer, uncertain, source
+           FROM public.published_timetable_entries
+          WHERE id = $1 AND school_id = $2`,
+        [entryId, actor.schoolId],
+      );
+      const current = existing.rows[0];
+      if (!current) throw notFound('That class could not be found.');
+
+      const merged = validateEntryInput({
+        dayOfWeek: input.dayOfWeek ?? Number(current.day_of_week),
+        startTime: input.startTime ?? String(current.start_time).slice(0, 5),
+        endTime: input.endTime ?? String(current.end_time).slice(0, 5),
+        courseTitle: input.courseTitle ?? current.course_title,
+        courseCode: input.courseCode ?? current.course_code,
+        venue: input.venue ?? current.venue,
+        lecturer: input.lecturer ?? current.lecturer,
+        uncertain: false,
+      });
+
+      const result = await tx.query<PublishedEntryRow>(
+        `UPDATE public.published_timetable_entries
+            SET day_of_week = $3, start_time = $4, end_time = $5, course_code = $6,
+                course_title = $7, venue = $8, lecturer = $9, uncertain = false,
+                source = 'manual', created_by = $10, updated_at = now()
+          WHERE id = $1 AND school_id = $2
+          ${RETURNING_PUBLISHED_ENTRY}`,
+        [
+          entryId,
+          actor.schoolId,
+          merged.dayOfWeek,
+          merged.startTime,
+          merged.endTime,
+          merged.courseCode,
+          merged.courseTitle,
+          merged.venue,
+          merged.lecturer,
+          actor.id,
+        ],
+      );
+      const row = result.rows[0];
+
+      await tx.query(`SELECT public.write_audit($1, 'timetable_entry', $2, $3, $4)`, [
+        'timetable.entry_updated',
+        row.id,
+        JSON.stringify({ courseTitle: merged.courseTitle, source: 'manual' }),
+        actor.id,
+      ]);
+
+      return mapPublishedEntry(row);
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateClassError();
+    throw error;
+  }
+}
+
+export async function deletePublishedTimetableEntry(
+  actor: Actor,
+  entryId: string,
+): Promise<void> {
+  assertCanManagePublishedEntries(actor);
+
+  await withActor(actor.id, async (tx) => {
+    const result = await tx.query(
+      'DELETE FROM public.published_timetable_entries WHERE id = $1 AND school_id = $2',
+      [entryId, actor.schoolId],
+    );
+    if (result.rowCount === 0) throw notFound('That class could not be found.');
+
+    await tx.query(`SELECT public.write_audit($1, 'timetable_entry', $2, $3, $4)`, [
+      'timetable.entry_deleted',
+      entryId,
+      JSON.stringify({ source: 'manual-entry' }),
+      actor.id,
+    ]);
+  });
 }
 
 /* -------------------------------------------------------------------------- */

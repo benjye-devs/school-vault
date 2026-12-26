@@ -8,6 +8,7 @@ import { WEEKDAY_NAMES } from '@/lib/timetable-next';
 import type { PublishedTimetableEntry } from '@/lib/types';
 import { timetablePreviewKind } from '@/server/timetables/file-policy';
 import { PersonalTimetableManager } from '@/components/personal-timetable-manager';
+import { PublishedTimetableManager } from '@/components/published-timetable-manager';
 import { TimetablePreview } from '@/components/timetable-preview';
 import { Badge, EmptyState, PageHeader } from '@/components/ui';
 import { formatBytes, formatDate, semesterLabel, uploaderLabel } from '@/lib/format';
@@ -28,6 +29,8 @@ export default async function MyTimetablePage() {
     ),
   ]);
   const active = board?.active ?? null;
+  const canManage = actor.role === 'admin' || actor.role === 'course_rep';
+  const hasManualEntries = publishedEntries.some((entry) => entry.source === 'manual');
   const previewKind = active ? timetablePreviewKind(active.originalFilename) : null;
 
   return (
@@ -107,12 +110,16 @@ export default async function MyTimetablePage() {
         />
       )}
 
+      {canManage ? <PublishedTimetableManager initialEntries={publishedEntries} /> : null}
+
       {publishedEntries.length > 0 ? (
         <section className="space-y-3" aria-label="Official timetable week view">
           <div>
             <h2 className="font-display text-xl font-semibold text-navy sm:text-2xl">Week view</h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
-              Classes read from the official timetable — the same for everyone in the class.
+              {hasManualEntries
+                ? 'Classes entered by your class rep or administrator — the same for everyone in the class.'
+                : 'Classes read from the official timetable — the same for everyone in the class.'}
             </p>
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -147,8 +154,9 @@ export default async function MyTimetablePage() {
         </section>
       ) : active ? (
         <p className="text-sm text-muted">
-          We couldn&apos;t read structured classes from the official document yet — the preview
-          above is the source of truth.
+          {canManage
+            ? 'No classes yet — type the timetable in using the form above and it will show for everyone.'
+            : 'No classes have been added yet. When your class rep or administrator adds them, they will appear here and on your dashboard.'}
         </p>
       ) : null}
 

@@ -113,6 +113,8 @@ export interface PublishedTimetableEntry {
   venue: string | null;
   lecturer: string | null;
   uncertain: boolean;
+  /** 'manual' = typed in by a rep/admin; 'extracted' = read from the document by AI. */
+  source: 'manual' | 'extracted';
 }
 
 export interface Timetable {

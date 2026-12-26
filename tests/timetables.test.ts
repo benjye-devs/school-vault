@@ -19,7 +19,12 @@ import {
   textPdf,
 } from './helpers';
 import { aiRequests, installAiFetchMock, queueAiResponse, resetAiMock } from './ai-mock';
-import { getActivePublishedTimetableEntries } from '@/server/services/timetables';
+import {
+  addPublishedTimetableEntry,
+  deletePublishedTimetableEntry,
+  getActivePublishedTimetableEntries,
+  updatePublishedTimetableEntry,
+} from '@/server/services/timetables';
 import type { Actor } from '@/lib/types';
 
 import { GET as listRoute, POST as uploadRoute } from '@/app/api/timetables/route';
@@ -374,6 +379,124 @@ describe('timetables', () => {
       expect(second).toHaveLength(1);
       expect(second[0].courseTitle).toBe('Algorithms');
       expect(aiRequests).toHaveLength(1);
+    } finally {
+      delete process.env.AI_API_KEY;
+      vi.unstubAllGlobals();
+      resetAiMock();
+    }
+  });
+
+  it('lets the rep/admin type classes in manually and shows them to everyone, without any upload', async () => {
+    const fx = await fixture();
+
+    // Students cannot enter the official timetable themselves.
+    await expect(
+      addPublishedTimetableEntry(fx.student, {
+        dayOfWeek: 0,
+        startTime: '08:00',
+        endTime: '10:00',
+        courseTitle: 'Algorithms',
+      }),
+    ).rejects.toThrow(/class representative or an administrator/i);
+
+    // The rep types in a class before any document has been published.
+    const added = await addPublishedTimetableEntry(fx.rep, {
+      dayOfWeek: 0,
+      startTime: '08:00',
+      endTime: '10:00',
+      courseTitle: 'Algorithms',
+      courseCode: 'CS 101',
+      venue: 'Room B12',
+      lecturer: 'Dr. Mensah',
+    });
+    expect(added).toMatchObject({
+      courseTitle: 'Algorithms',
+      source: 'manual',
+      venue: 'Room B12',
+    });
+
+    // Every member sees it immediately (cache-only read, no extraction).
+    const forStudent = await getActivePublishedTimetableEntries(fx.student, {
+      extractIfMissing: false,
+    });
+    expect(forStudent).toHaveLength(1);
+    expect(forStudent[0].courseTitle).toBe('Algorithms');
+
+    // The admin can correct it...
+    const updated = await updatePublishedTimetableEntry(fx.admin, added.id, {
+      venue: 'Room C4',
+      startTime: '09:00',
+    });
+    expect(updated.venue).toBe('Room C4');
+    expect(updated.startTime).toBe('09:00');
+
+    // ...and the rep can remove it for everyone.
+    await deletePublishedTimetableEntry(fx.rep, added.id);
+    expect(
+      await getActivePublishedTimetableEntries(fx.student, { extractIfMissing: false }),
+    ).toEqual([]);
+  });
+
+  it('manual entries replace the auto-extracted copy of the same class', async () => {
+    const fx = await fixture();
+
+    await signIn('ADMIN/TT1', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(
+        fields({ title: 'Official timetable' }),
+        pdfFile(
+          'official.pdf',
+          textPdf('Monday 08:00 to 10:00 CS 101 Algorithms in Room B12 with Dr Mensah.'),
+        ),
+      ),
+    );
+    expect(uploaded.status).toBe(201);
+    signOut();
+
+    installAiFetchMock();
+    resetAiMock();
+    process.env.AI_API_KEY = 'test-ai-key';
+    try {
+      queueAiResponse(
+        JSON.stringify({
+          entries: [
+            {
+              dayOfWeek: 0,
+              startTime: '08:00',
+              endTime: '10:00',
+              courseCode: 'CS 101',
+              courseTitle: 'Algorithms',
+              venue: 'Room B12',
+              lecturer: 'Dr. Mensah',
+              uncertain: false,
+            },
+          ],
+          warnings: [],
+        }),
+      );
+      const extracted = await getActivePublishedTimetableEntries(fx.student, {
+        extractIfMissing: true,
+      });
+      expect(extracted).toHaveLength(1);
+      expect(extracted[0].source).toBe('extracted');
+
+      // The rep corrects the room by typing the class in; no duplicate appears.
+      const manual = await addPublishedTimetableEntry(fx.rep, {
+        dayOfWeek: 0,
+        startTime: '08:00',
+        endTime: '10:00',
+        courseTitle: 'Algorithms',
+        courseCode: 'CS 101',
+        venue: 'Main Hall',
+        lecturer: 'Dr. Mensah',
+      });
+      expect(manual.source).toBe('manual');
+
+      const all = await getActivePublishedTimetableEntries(fx.student, {
+        extractIfMissing: false,
+      });
+      expect(all).toHaveLength(1);
+      expect(all[0].venue).toBe('Main Hall');
     } finally {
       delete process.env.AI_API_KEY;
       vi.unstubAllGlobals();

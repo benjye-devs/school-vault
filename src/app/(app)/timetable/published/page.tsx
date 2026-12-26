@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CalendarDays, Download, Eye, Upload } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
-import { listTimetables } from '@/server/services/timetables';
+import { getActivePublishedTimetableEntries, listTimetables } from '@/server/services/timetables';
+import type { PublishedTimetableEntry } from '@/lib/types';
+import { PublishedTimetableManager } from '@/components/published-timetable-manager';
 import { timetablePreviewKind } from '@/server/timetables/file-policy';
 import { Badge, EmptyState, Notice, PageHeader, StatusBadge } from '@/components/ui';
 import { TimetableActions } from '@/components/timetable-actions';
@@ -24,7 +26,12 @@ export default async function PublishedTimetablePage({
 }) {
   const actor = await requirePageActor();
   const params = await searchParams;
-  const board = await listTimetables(actor);
+  const [board, publishedEntries] = await Promise.all([
+    listTimetables(actor),
+    getActivePublishedTimetableEntries(actor, { extractIfMissing: false }).catch(
+      () => [] as PublishedTimetableEntry[],
+    ),
+  ]);
 
   const canUpload = actor.role === 'admin' || actor.role === 'course_rep';
 
@@ -132,6 +139,8 @@ export default async function PublishedTimetablePage({
           }
         />
       )}
+
+      {canUpload ? <PublishedTimetableManager initialEntries={publishedEntries} /> : null}
 
       {board.awaitingReview.length > 0 ? (
         <section className="space-y-3">
