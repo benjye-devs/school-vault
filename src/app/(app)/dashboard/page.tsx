@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
+import { withActorSession } from '@/server/db/client';
 import { listMaterials, listOwnSubmissions } from '@/server/services/materials';
 import { listRequests } from '@/server/services/requests';
 import { getAdminStats, listAuditLogs } from '@/server/services/admin';
@@ -74,7 +75,8 @@ export default async function DashboardPage({
     studentAttendance,
     adminActivity,
     storage,
-  ] = await Promise.all([
+  ] = await withActorSession(actor.id, () =>
+    Promise.all([
     getDashboardInsights(actor, { days, academicYear, semester }),
     isAdmin ? getAdminStats(actor) : Promise.resolve(null),
     isAdmin || isRep ? listOwnSubmissions(actor) : Promise.resolve([]),
@@ -85,7 +87,8 @@ export default async function DashboardPage({
     actor.role === 'student' ? getStudentAttendance(actor) : Promise.resolve(null),
     isAdmin ? listAuditLogs(actor, { pageSize: 8 }) : Promise.resolve(null),
     isAdmin || isRep ? getDashboardStorage(actor) : Promise.resolve(null),
-  ]);
+    ]),
+  );
 
   const approvedMaterials = dashboard.courses.reduce((total, course) => total + course.materials, 0);
   const activeAssignments = dashboard.courses.reduce((total, course) => total + course.assignments, 0);

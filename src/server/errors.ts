@@ -8,12 +8,14 @@
 export class AppError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, status = 400, code = 'bad_request') {
+  constructor(message: string, status = 400, code = 'bad_request', retryAfterSeconds?: number) {
     super(message);
     this.name = 'AppError';
     this.status = status;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -39,6 +41,13 @@ export function conflict(message: string): AppError {
 
 export function badRequest(message: string): AppError {
   return new AppError(message, 400, 'bad_request');
+}
+
+export function tooManyRequests(
+  message = 'Too many requests. Please wait and try again.',
+  retryAfterSeconds = 60,
+): AppError {
+  return new AppError(message, 429, 'rate_limited', retryAfterSeconds);
 }
 
 /**
