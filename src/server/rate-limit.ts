@@ -6,7 +6,7 @@
  * Postgres-backed counters when Redis is not configured.
  */
 import { Ratelimit } from '@upstash/ratelimit';
-import { withActor } from '@/server/db/client';
+import { withActor, type Db } from '@/server/db/client';
 import { getRedis } from '@/server/redis';
 
 export interface RateLimitOutcome {
@@ -98,6 +98,132 @@ async function rateLimitManyPg(checks: RateLimitCheck[]): Promise<RateLimitOutco
       retryAfterSeconds: blocked
         ? Math.max(1, Math.ceil((new Date(row.blocked_until as string).getTime() - Date.now()) / 1000))
         : check.windowSeconds,
+    };
+  });
+}
+
+interface RateLimitRow {
+  key: string;
+  hits: number;
+  window_started_at: string | Date;
+  blocked_until: string | Date | null;
+}
+
+/**
+ * Read-only check of the Postgres counters — no mutation, no row locks.
+ *
+ * Used by the login flow inside the same transaction as the profile lookup,
+ * so legitimate logins cost one indexed SELECT and never contend on a
+ * shared campus-IP row. (Login deliberately uses these Postgres helpers
+ * even when Redis serves other routes: the check must run inside the login
+ * transaction, and failed attempts are recorded with `recordRateLimitHits`.)
+ */
+export async function checkRateLimitsReadOnly(
+  checks: RateLimitCheck[],
+  tx?: Db,
+): Promise<RateLimitOutcome[]> {
+  if (checks.length === 0) return [];
+
+  const run = async (db: Db) => {
+    const keys = checks.map((c) => c.key);
+    const result = await db.query<RateLimitRow>(
+      `SELECT key, hits, window_started_at, blocked_until
+         FROM rate_limits
+        WHERE key = ANY($1::text[])`,
+      [keys],
+    );
+    return result.rows;
+  };
+
+  const rows = tx ? await run(tx) : await withActor(null, run);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const nowMs = Date.now();
+
+  return checks.map((check) => {
+    const row = byKey.get(check.key);
+    if (!row) {
+      return { allowed: true, hits: 0, limit: check.limit, retryAfterSeconds: 0 };
+    }
+
+    const blockedUntilMs = row.blocked_until ? new Date(row.blocked_until).getTime() : 0;
+    if (blockedUntilMs > nowMs) {
+      return {
+        allowed: false,
+        hits: row.hits,
+        limit: check.limit,
+        retryAfterSeconds: Math.max(1, Math.ceil((blockedUntilMs - nowMs) / 1000)),
+      };
+    }
+
+    const windowStartMs = new Date(row.window_started_at).getTime();
+    const windowEndMs = windowStartMs + check.windowSeconds * 1000;
+    const inWindow = windowEndMs > nowMs;
+    const effectiveHits = inWindow ? row.hits : 0;
+    const allowed = effectiveHits < check.limit;
+
+    return {
+      allowed,
+      hits: effectiveHits,
+      limit: check.limit,
+      retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((windowEndMs - nowMs) / 1000)),
+    };
+  });
+}
+
+/**
+ * Record failed-attempt hits in the Postgres counters (login failure path
+ * only). The upsert is atomic, so concurrent failures cannot race.
+ */
+export async function recordRateLimitHits(
+  checks: RateLimitCheck[],
+  tx?: Db,
+): Promise<RateLimitOutcome[]> {
+  if (checks.length === 0) return [];
+
+  const run = async (db: Db) => {
+    const results: RateLimitRow[] = [];
+    for (const check of checks) {
+      const result = await db.query<RateLimitRow>(
+        `INSERT INTO rate_limits (key, hits, window_started_at)
+         VALUES ($1, 1, now())
+         ON CONFLICT (key) DO UPDATE SET
+           hits = CASE
+             WHEN rate_limits.window_started_at < now() - make_interval(secs => $2::double precision)
+               THEN 1
+             ELSE rate_limits.hits + 1
+           END,
+           window_started_at = CASE
+             WHEN rate_limits.window_started_at < now() - make_interval(secs => $2::double precision)
+               THEN now()
+             ELSE rate_limits.window_started_at
+           END
+         RETURNING hits, window_started_at, blocked_until`,
+        [check.key, check.windowSeconds],
+      );
+      results.push(
+        result.rows[0] ?? { key: check.key, hits: 0, window_started_at: new Date(), blocked_until: null },
+      );
+    }
+    return results;
+  };
+
+  const rows = tx ? await run(tx) : await withActor(null, run);
+  const nowMs = Date.now();
+
+  return rows.map((row, index) => {
+    const check = checks[index];
+    const blockedUntilMs = row.blocked_until ? new Date(row.blocked_until).getTime() : 0;
+    const blocked = blockedUntilMs > nowMs;
+    const allowed = !blocked && row.hits <= check.limit;
+    const windowEndMs = new Date(row.window_started_at).getTime() + check.windowSeconds * 1000;
+
+    return {
+      allowed,
+      hits: row.hits,
+      limit: check.limit,
+      retryAfterSeconds: blocked
+        ? Math.max(1, Math.ceil((blockedUntilMs - nowMs) / 1000))
+        : Math.max(1, Math.ceil((windowEndMs - nowMs) / 1000)),
     };
   });
 }

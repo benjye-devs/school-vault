@@ -13,8 +13,9 @@
  * request. Every request runs inside a transaction that switches to the
  * `classvault_app` role, which is subject to RLS.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir } from 'node:fs/promises';
-import { env } from '@/lib/env';
+import { env, getDatabaseModeDiagnostics } from '@/lib/env';
 import { logDatabase, requestCorrelationId, safeErrorSummary } from '@/server/logging';
 
 export interface QueryResult<T> {
@@ -58,11 +59,11 @@ class PgDb implements Db {
   private pool: import('pg').Pool;
 
   /**
-   * Production runs one pooled connection per instance. Next.js renders a page
-   * and prefetches sibling routes concurrently, so several transactions arrive
-   * at once. Queue them in JavaScript: the pool's own waiter timeout would
-   * otherwise abort dashboard transactions that were merely waiting behind a
-   * legitimate query.
+   * On Session Mode the pool is clamped to one connection per instance, so
+   * transactions are queued in JavaScript (see `transaction()`): the pool's
+   * own waiter timeout would otherwise abort transactions that were merely
+   * waiting behind a legitimate query. With a larger Transaction-Mode pool
+   * the queue is bypassed and `pg` provides the connections.
    */
   private transactions: Promise<unknown> = Promise.resolve();
 
@@ -72,13 +73,30 @@ class PgDb implements Db {
       connectionString,
       max: env.dbPoolMax,
       // Release Supabase pooler slots quickly between bursts of requests.
-      idleTimeoutMillis: env.isProduction ? 2_500 : 5_000,
-      // With transactions queued below, this only bounds a real handshake.
-      connectionTimeoutMillis: 10_000,
+      // On Session Mode (pool clamped to 1), keep the idle timeout shorter
+      // than the connect-retry window so waiting instances can claim freed
+      // slots instead of timing out with EMAXCONNSESSION.
+      idleTimeoutMillis: env.isProduction
+        ? env.isTransactionPooler
+          ? 2_000
+          : 800
+        : 5_000,
+      // Bounds waiting for a free pooled connection. Callers that time out
+      // here surface as a 503 with a Retry-After header (see http.ts).
+      connectionTimeoutMillis: 8_000,
       statement_timeout: 30_000,
       ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
         ? undefined
         : { rejectUnauthorized: false },
+    });
+    // Safe diagnostics — never logs DATABASE_URL, hostname, username,
+    // password, or query string. (Kept OUTSIDE the Pool options object.)
+    const mode = getDatabaseModeDiagnostics();
+    logDatabase('database_config', {
+      transactionMode: mode.transactionMode,
+      poolPort: mode.poolPort,
+      pgbouncer: mode.pgbouncer,
+      poolMax: env.dbPoolMax,
     });
     this.pool.on('error', (error) => {
       logDatabase('pool_error', safeErrorSummary(error));
@@ -136,6 +154,10 @@ class PgDb implements Db {
 
   async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
     const correlationId = await requestCorrelationId();
+
+    if (env.dbPoolMax > 1) {
+      return this.runTransaction(fn, correlationId);
+    }
 
     const operation = this.transactions.then(
       () => this.runTransaction(fn, correlationId),
@@ -314,31 +336,75 @@ export async function resetDb(): Promise<void> {
  * row-level security policies for that principal. The browser has no way to
  * influence either value.
  */
+const actorScopeStorage = new AsyncLocalStorage<{ actorId: string; tx: Db }>();
+
+async function applyActorTransactionContext(
+  tx: Db,
+  actorId: string | null,
+  options: { allowAuth?: boolean; schoolId?: string | null },
+): Promise<void> {
+  await tx.query('SET LOCAL ROLE classvault_app');
+  if (options.allowAuth) {
+    await tx.query("SELECT set_config('app.allow_auth', '1', true)");
+  }
+  if (actorId) {
+    await tx.query('SELECT set_config($1, $2, true)', ['app.user_id', actorId]);
+  }
+  let schoolId = options.schoolId ?? null;
+  if (!schoolId && actorId) {
+    const r = await tx.query<{ school_id: string | null }>(
+      'SELECT school_id FROM public.profiles WHERE id = $1',
+      [actorId],
+    );
+    schoolId = r.rows[0]?.school_id ?? null;
+  }
+  if (schoolId) {
+    await tx.query('SELECT set_config($1, $2, true)', ['app.school_id', schoolId]);
+  }
+}
+
+/**
+ * Share a single RLS-scoped transaction across multiple service calls in the
+ * same request (e.g. the dashboard page), avoiding redundant
+ * BEGIN / SET LOCAL / COMMIT round-trips per call. Nested `withActor` calls
+ * for the same actor reuse the scoped transaction; a nested call for a
+ * different actor (or with `allowAuth`) fails fast instead of deadlocking
+ * or silently sharing the wrong RLS context.
+ */
+export async function withActorSession<T>(
+  actorId: string,
+  fn: () => Promise<T>,
+  options: { schoolId?: string | null } = {},
+): Promise<T> {
+  const existing = actorScopeStorage.getStore();
+  if (existing && existing.actorId === actorId) {
+    return fn();
+  }
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    await applyActorTransactionContext(tx, actorId, options);
+    return actorScopeStorage.run({ actorId, tx }, fn);
+  });
+}
+
 export async function withActor<T>(
   actorId: string | null,
   fn: (tx: Db) => Promise<T>,
   options: { allowAuth?: boolean; schoolId?: string | null } = {},
 ): Promise<T> {
+  const scoped = actorScopeStorage.getStore();
+  if (scoped) {
+    if (actorId !== scoped.actorId || options.allowAuth) {
+      throw new Error(
+        'Cannot open a nested transaction for a different actor or allowAuth inside withActorSession.',
+      );
+    }
+    return fn(scoped.tx);
+  }
+
   const db = await getDb();
   return db.transaction(async (tx) => {
-    await tx.query('SET LOCAL ROLE classvault_app');
-    if (options.allowAuth) {
-      await tx.query("SELECT set_config('app.allow_auth', '1', true)");
-    }
-    if (actorId) {
-      await tx.query('SELECT set_config($1, $2, true)', ['app.user_id', actorId]);
-    }
-    let schoolId = options.schoolId ?? null;
-    if (!schoolId && actorId) {
-      const r = await tx.query<{ school_id: string | null }>(
-        'SELECT school_id FROM public.profiles WHERE id = $1',
-        [actorId],
-      );
-      schoolId = r.rows[0]?.school_id ?? null;
-    }
-    if (schoolId) {
-      await tx.query('SELECT set_config($1, $2, true)', ['app.school_id', schoolId]);
-    }
+    await applyActorTransactionContext(tx, actorId, options);
     return fn(tx);
   });
 }

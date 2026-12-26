@@ -129,7 +129,16 @@ export function LoginForm() {
     });
 
     if (!result.ok) {
-      setError(result.error ?? 'Could not sign in.');
+      if (result.status === 503 || result.status === 429) {
+        const wait = result.retryAfterSeconds;
+        setError(
+          wait
+            ? `${result.error ?? 'Sign-in is busy right now.'} Please wait about ${wait} second${wait === 1 ? '' : 's'} and try again.`
+            : `${result.error ?? 'Sign-in is busy right now.'} Please wait a moment and try again.`,
+        );
+      } else {
+        setError(result.error ?? 'Could not sign in.');
+      }
       setBusy(false);
       return;
     }

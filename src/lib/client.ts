@@ -73,7 +73,15 @@ export async function apiGet<T = unknown>(
 export async function apiPost<T = unknown>(
   url: string,
   body: unknown,
-): Promise<{ ok: boolean; error?: string; data?: T }> {
+): Promise<{
+  ok: boolean;
+  error?: string;
+  data?: T;
+  /** HTTP status of the response (e.g. 429 / 503), when available. */
+  status?: number;
+  /** Parsed `Retry-After` header (seconds) for 429/503 responses. */
+  retryAfterSeconds?: number;
+}> {
   const response = await fetch(url, {
     method: 'POST',
     credentials: 'include',
@@ -89,14 +97,21 @@ export async function apiPost<T = unknown>(
   }
 
   if (!response.ok) {
+    const retryAfterHeader = response.headers.get('Retry-After');
+    const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : undefined;
     return {
       ok: false,
+      status: response.status,
+      retryAfterSeconds:
+        retryAfterSeconds !== undefined && Number.isFinite(retryAfterSeconds)
+          ? retryAfterSeconds
+          : undefined,
       error:
         typeof payload.error === 'string' ? payload.error : 'Something went wrong. Please try again.',
     };
   }
 
-  return { ok: true, data: payload as T };
+  return { ok: true, status: response.status, data: payload as T };
 }
 
 /** PATCH JSON to an API route and normalise the response. */

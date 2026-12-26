@@ -9,7 +9,12 @@
 import type { Actor } from '@/lib/types';
 import { withActor, withOwner } from '@/server/db/client';
 import { toBoolean, toIsoOrNull } from '@/server/db/values';
-import { badRequest, isAppError, unauthorized } from '@/server/errors';
+import { badRequest, isAppError, tooManyRequests, unauthorized } from '@/server/errors';
+import {
+  checkRateLimitsReadOnly,
+  recordRateLimitHits,
+  type RateLimitCheck,
+} from '@/server/rate-limit';
 import { hashPassword, normaliseIndexNumber, validatePasswordStrength, verifyPassword } from '@/server/auth/password';
 import {
   createSession,
@@ -176,6 +181,13 @@ export interface LoginInput {
   password: string;
   ip?: string | null;
   userAgent?: string | null;
+  /**
+   * Account + IP brute-force counters for this attempt. Checked (read-only)
+   * inside the login transaction and incremented only when credentials are
+   * invalid — a successful sign-in never consumes quota, so a whole campus
+   * behind one NAT cannot lock itself out.
+   */
+  rateLimitChecks?: RateLimitCheck[];
 }
 
 export interface LoginResult {
@@ -190,10 +202,62 @@ export async function login(input: LoginInput): Promise<LoginResult> {
 
   logAuth('login_started', { correlationId, indexNumber: maskedIndex });
 
+  const rateLimitChecks = input.rateLimitChecks ?? [];
+
+  async function failInvalidCredentials(): Promise<never> {
+    // Count the failure (atomically) and surface the 429 directly if the
+    // attempt budget is exhausted — so the offending attempt itself is
+    // rejected, not only subsequent ones.
+    if (rateLimitChecks.length > 0) {
+      const outcomes = await recordRateLimitHits(rateLimitChecks);
+      const exceededIndex = outcomes.findIndex((o) => !o.allowed);
+      if (exceededIndex >= 0) {
+        const exceeded = outcomes[exceededIndex];
+        const scope = rateLimitChecks[exceededIndex]?.key.startsWith('login:ip:')
+          ? 'address'
+          : 'account';
+        logAuth('login_rate_limit_exceeded', {
+          correlationId,
+          indexNumber: maskedIndex,
+          scope,
+          retryAfterSeconds: exceeded.retryAfterSeconds,
+        });
+        throw tooManyRequests(
+          'Too many sign-in attempts. Please wait a few minutes and try again.',
+          exceeded.retryAfterSeconds,
+        );
+      }
+    }
+    throw unauthorized('Incorrect index number or password.');
+  }
+
   try {
     const rows = await withActor(
       null,
       async (tx) => {
+        // Read-only brute-force check inside the same transaction as the
+        // lookup. Successful logins never touch a shared IP counter row, and
+        // there is no extra transaction round-trip before verification.
+        if (rateLimitChecks.length > 0) {
+          const outcomes = await checkRateLimitsReadOnly(rateLimitChecks, tx);
+          const exceededIndex = outcomes.findIndex((o) => !o.allowed);
+          if (exceededIndex >= 0) {
+            const exceeded = outcomes[exceededIndex];
+            const scope = rateLimitChecks[exceededIndex]?.key.startsWith('login:ip:')
+              ? 'address'
+              : 'account';
+            logAuth('login_rate_limited', {
+              correlationId,
+              indexNumber: maskedIndex,
+              scope,
+              retryAfterSeconds: exceeded.retryAfterSeconds,
+            });
+            throw tooManyRequests(
+              'Too many sign-in attempts. Please wait a few minutes and try again.',
+              exceeded.retryAfterSeconds,
+            );
+          }
+        }
         const result = await tx.query<LoginRecordRow>(
           `SELECT profile_id, index_number, display_name, password_hash, role, account_status,
                   registration_status, rejection_reason, must_change_password,
@@ -218,7 +282,7 @@ export async function login(input: LoginInput): Promise<LoginResult> {
         indexNumber: maskedIndex,
         reason: 'invalid_credentials',
       });
-      throw unauthorized('Incorrect index number or password.');
+      await failInvalidCredentials();
     }
 
     if (record.account_status !== 'active') {

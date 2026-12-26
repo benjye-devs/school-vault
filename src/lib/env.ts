@@ -35,6 +35,74 @@ const databaseUrl = str('DATABASE_URL');
 const supabaseUrl = str('SUPABASE_URL');
 const supabaseServiceKey = str('SUPABASE_SERVICE_ROLE_KEY');
 
+/**
+ * Supabase exposes two pooler modes on different ports:
+ *
+ *  - Session Mode (5432): one server connection per client connection, with a
+ *    hard cap of 15 clients on this plan. Production must stay at 1
+ *    connection per serverless instance or warm instances exhaust the cap
+ *    (`EMAXCONNSESSION`).
+ *  - Transaction Mode (6543, or `?pgbouncer=true`): client connections are
+ *    multiplexed onto a few server connections, so a larger per-instance
+ *    pool is safe — and necessary, otherwise a login burst serializes
+ *    behind a single socket and times out.
+ */
+function detectTransactionPooler(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.port === '6543' || parsed.searchParams.get('pgbouncer') === 'true';
+  } catch {
+    return false;
+  }
+}
+
+const isTransactionPooler = detectTransactionPooler(databaseUrl);
+
+/**
+ * Returns only safe, non-sensitive diagnostics about the database connection
+ * mode. Never logs or exposes the DATABASE_URL, hostname, username,
+ * password, or query strings.
+ */
+export function getDatabaseModeDiagnostics(): {
+  transactionMode: boolean;
+  poolPort: number | undefined;
+  pgbouncer: boolean | undefined;
+} {
+  const url = databaseUrl;
+  if (!url) return { transactionMode: false, poolPort: undefined, pgbouncer: undefined };
+  try {
+    const parsed = new URL(url);
+    const hasPgbouncerParam = parsed.searchParams.has('pgbouncer');
+    return {
+      transactionMode: parsed.port === '6543' || hasPgbouncerParam,
+      poolPort: parsed.port ? Number(parsed.port) : undefined,
+      pgbouncer: hasPgbouncerParam ? parsed.searchParams.get('pgbouncer') === 'true' : undefined,
+    };
+  } catch {
+    return { transactionMode: false, poolPort: undefined, pgbouncer: undefined };
+  }
+}
+
+/** Hard cap for Transaction Mode pools — see `dbPoolMax` below. */
+export const DB_POOL_MAX_TRANSACTION_CAP = 12;
+
+/**
+ * Resolve the per-instance pool size for a given environment/mode.
+ * Exported as a pure function so the mode logic is unit-testable without
+ * reloading the module.
+ */
+export function poolMaxForMode(input: {
+  isProduction: boolean;
+  transactionPooler: boolean;
+  configured: number;
+}): number {
+  const configured = Math.max(1, Math.floor(input.configured) || 1);
+  if (!input.isProduction) return configured;
+  if (input.transactionPooler) return Math.min(configured, DB_POOL_MAX_TRANSACTION_CAP);
+  return 1;
+}
+
 export const env = {
   nodeEnv,
   isProduction,
@@ -47,6 +115,10 @@ export const env = {
   get usePglite(): boolean {
     return databaseUrl === undefined;
   },
+  /** Whether DATABASE_URL targets Supabase Transaction Mode (port 6543). */
+  get isTransactionPooler(): boolean {
+    return isTransactionPooler;
+  },
   get pgliteDataDir(): string {
     return str('PGLITE_DATA_DIR') ?? '.data/pgdata';
   },
@@ -57,16 +129,25 @@ export const env = {
   /**
    * Database connections per serverless instance.
    *
-   * Keep this small. Supabase session pooler caps concurrent clients (15 on the
-   * plan that caused `(EMAXCONNSESSION) max clients reached...`), so production
-   * is clamped to 1 connection per serverless instance to avoid exhausting the
-   * pooler across warm instances. For real burst capacity (e.g. ~200 simultaneous
-   * sign-ins), use Supabase's transaction pooler and revisit this cap only when
-   * instances * DB_POOL_MAX stays below the pooler limit.
+   * Session Mode (5432): production is clamped to 1 — the pooler caps
+   * concurrent clients at 15 across ALL instances, so a bigger per-instance
+   * pool exhausts it (`EMAXCONNSESSION`).
+   *
+   * Transaction Mode (6543 / `?pgbouncer=true`): client connections are
+   * multiplexed, so production defaults to 5 (override with DB_POOL_MAX,
+   * clamped to 1..12). Load testing showed a cap of 4 still fails most of a
+   * 250-login burst on one instance; if your Vercel project sets
+   * DB_POOL_MAX explicitly, raise it (or delete it to use the default).
+   *
+   * Outside production the configured value is used as-is.
    */
   get dbPoolMax(): number {
-    const configured = num('DB_POOL_MAX', 1);
-    return isProduction ? 1 : configured;
+    const fallback = isProduction && isTransactionPooler ? 5 : 1;
+    return poolMaxForMode({
+      isProduction,
+      transactionPooler: isTransactionPooler,
+      configured: num('DB_POOL_MAX', fallback),
+    });
   },
 
   get supabaseUrl(): string | undefined {

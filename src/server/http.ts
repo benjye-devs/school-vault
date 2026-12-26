@@ -32,6 +32,13 @@ export function errorResponse(error: unknown, correlationId?: string): NextRespo
       logServerError(error, { correlationId, event: 'request_failed' });
     }
     response = fail(error.message, error.status, error.code);
+    if (error.status === 429) {
+      response.headers.set('Retry-After', String(error.retryAfterSeconds ?? 60));
+    } else if (error.status === 503) {
+      // Busy infrastructure (e.g. database connection wait timed out under a
+      // login burst): tell clients when to retry instead of hammering.
+      response.headers.set('Retry-After', String(error.retryAfterSeconds ?? 5));
+    }
   } else if (error instanceof ZodError) {
     const first = error.issues[0];
     response = fail(first?.message ?? 'Invalid request.', 400, 'validation_error');
