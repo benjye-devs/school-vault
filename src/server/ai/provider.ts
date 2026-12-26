@@ -294,6 +294,66 @@ export async function runAiInteraction(
 }
 
 /** Parse and validate the JSON object the provider returned. */
+/**
+ * Best-effort JSON extraction for free-tier models that wrap replies in
+ * markdown fences or add a sentence of commentary around the payload.
+ * Returns the text unchanged when it already parses as JSON.
+ */
+function extractJsonCandidate(text: string): string {
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  try {
+    JSON.parse(trimmed);
+    return trimmed;
+  } catch {
+    const start = Math.min(
+      ...[trimmed.indexOf('{'), trimmed.indexOf('[')].filter((i) => i >= 0),
+    );
+    const end = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'));
+    return Number.isFinite(start) && end > start ? trimmed.slice(start, end + 1) : trimmed;
+  }
+}
+
+const STRUCTURED_REPAIR_SUFFIX =
+  '\n\nIMPORTANT: A previous attempt returned a response that could not be used. ' +
+  'Reply with ONLY valid JSON matching the requested schema — no markdown fences, ' +
+  'no commentary before or after the JSON.';
+
+/**
+ * Run a structured (JSON) interaction and parse the reply, retrying once
+ * with a repair instruction when the model returns unreadable or
+ * schema-invalid output. Free-tier gateway models frequently drift from
+ * strict JSON; one guided retry fixes most cases. Transport failures and
+ * timeouts are NOT retried here (they already surface as unavailable).
+ */
+export async function runAiStructured<T>(
+  options: AiInteractionOptions,
+  dedupeKey: string | undefined,
+  parse: (value: unknown) => T,
+): Promise<T> {
+  const first = await runAiInteraction(options, dedupeKey);
+  try {
+    return parseStructuredOutput(first, parse);
+  } catch (error) {
+    const retryable =
+      isAppError(error) &&
+      error.status === 503 &&
+      /unreadable|incomplete|did not return any output/.test(error.message);
+    if (!retryable) throw error;
+
+    const second = await runAiInteraction(
+      {
+        ...options,
+        systemInstruction: `${options.systemInstruction}${STRUCTURED_REPAIR_SUFFIX}`,
+      },
+      dedupeKey ? `${dedupeKey}:repair` : undefined,
+    );
+    return parseStructuredOutput(second, parse);
+  }
+}
+
 export function parseStructuredOutput<T>(
   result: AiInteractionResult,
   parse: (value: unknown) => T,
@@ -304,7 +364,7 @@ export function parseStructuredOutput<T>(
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(result.text);
+    parsed = JSON.parse(extractJsonCandidate(result.text));
   } catch {
     throw serviceUnavailable(
       'The AI Study Assistant returned an unreadable response. Please try again.',

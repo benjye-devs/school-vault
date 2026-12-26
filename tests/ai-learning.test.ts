@@ -1151,7 +1151,9 @@ describe('AI Learning System', () => {
 
     it('rejects an unreadable structured response', async () => {
       await signIn(fx.studentA.indexNumber, PASSWORD);
+      // The structured repair retry also gets an unreadable reply.
       queueAiResponse('not json at all');
+      queueAiResponse('still not json at all');
 
       const response = await postTopics(
         jsonRequest(`/api/materials/${fx.pptxId}/study/topics`, 'POST', { refresh: false }),
