@@ -8,6 +8,7 @@
  *
  * No macro, external relationship or embedded object is ever executed.
  */
+import '@/server/pdf-polyfills';
 import { env } from '@/lib/env';
 import type { Material } from '@/lib/types';
 import { badRequest } from '@/server/errors';
