@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { withActor } from '@/server/db/client';
 import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
-import { aiConfigured, parseStructuredOutput, runAiInteraction } from '@/server/ai/provider';
+import { aiConfigured, runAiStructured } from '@/server/ai/provider';
 import { canonicalMime } from '@/server/materials/file-policy';
 import { logServerError } from '@/server/logging';
 import { getStorage } from '@/server/storage';
@@ -435,7 +435,7 @@ async function extractWithAi(
     ];
   }
 
-  const result = await runAiInteraction({
+  const parsed = await runAiStructured({
     actor,
     operation: 'timetable_extract',
     systemInstruction:
@@ -444,10 +444,7 @@ async function extractWithAi(
       'Use 24-hour HH:MM times. Set uncertain=true if any field is hard to read. ' +
       'Return only classes clearly visible in the timetable.',
     input,
-    responseSchema: TIMETABLE_RESPONSE_SCHEMA,
-  });
-
-  const parsed = parseStructuredOutput(result, (val) => aiTimetableSchema.parse(val));
+    responseSchema: TIMETABLE_RESPONSE_SCHEMA,}, undefined, (val) => aiTimetableSchema.parse(val));
   const raw: ExtractedTimetableEntry[] = [];
   for (const item of parsed.entries) {
     const startTime = normaliseTimeToken(item.startTime);

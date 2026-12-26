@@ -57,23 +57,22 @@ describe('timetable extract', () => {
     await signIn('STU/EXT/4', PASSWORD);
 
     vi.spyOn(aiProvider, 'aiConfigured').mockReturnValue(true);
-    const runSpy = vi.spyOn(aiProvider, 'runAiInteraction').mockResolvedValue({
-      text: JSON.stringify({
-        entries: [
-          {
-            dayOfWeek: 0,
-            startTime: '08:00',
-            endTime: '10:00',
-            courseCode: 'CS 101',
-            courseTitle: 'Algorithms',
-            venue: 'Room B12',
-            lecturer: 'Dr. Mensah',
-            uncertain: false,
-          },
-        ],
-        warnings: [],
-      }),
-      durationMs: 120,
+    // The service now goes through runAiStructured, which returns the parsed
+    // value directly (no { text } envelope).
+    const runSpy = vi.spyOn(aiProvider, 'runAiStructured').mockResolvedValue({
+      entries: [
+        {
+          dayOfWeek: 0,
+          startTime: '08:00',
+          endTime: '10:00',
+          courseCode: 'CS 101',
+          courseTitle: 'Algorithms',
+          venue: 'Room B12',
+          lecturer: 'Dr. Mensah',
+          uncertain: false,
+        },
+      ],
+      warnings: [],
     });
 
     try {

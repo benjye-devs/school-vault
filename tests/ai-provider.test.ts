@@ -14,6 +14,7 @@ import {
   aiConfigured,
   parseStructuredOutput,
   runAiInteraction,
+  runAiStructured,
 } from '@/server/ai/provider';
 
 const PASSWORD = 'password123';
@@ -337,5 +338,46 @@ describe('AI provider (OpenAI-compatible, Arena by default)', () => {
     expect(() =>
       parseStructuredOutput({ text: '', durationMs: 1 }, (value) => value),
     ).toThrow(/did not return any output/i);
+  });
+
+  it('extracts JSON wrapped in markdown fences or surrounding prose', () => {
+    const parse = (value: unknown) => value as { n: number };
+    expect(
+      parseStructuredOutput({ text: '```json\n{"n":2}\n```', durationMs: 1 }, parse),
+    ).toEqual({ n: 2 });
+    expect(
+      parseStructuredOutput({ text: 'Here is the result: {"n":3} — done', durationMs: 1 }, parse),
+    ).toEqual({ n: 3 });
+  });
+
+  it('retries once with a repair instruction when the reply misses the schema', async () => {
+    const actor = await fixture();
+    const replies = ['{"wrong":true}', '{"n":7}'];
+    const fetchMock = vi.fn(async () => chatResponse(replies.shift() ?? '{"n":7}'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const parsed = await runAiStructured(
+      {
+        actor,
+        operation: 'test_repair',
+        systemInstruction: 'Return JSON with a numeric n.',
+        input: [{ type: 'text', text: 'give me n' }],
+        responseSchema: { type: 'object' },
+      },
+      undefined,
+      (value) => {
+        const n = (value as { n?: unknown }).n;
+        if (typeof n !== 'number') throw new Error('missing n');
+        return { n };
+      },
+    );
+
+    expect(parsed).toEqual({ n: 7 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondInit = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1];
+    const secondBody = JSON.parse(String(secondInit.body)) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(secondBody.messages[0].content).toContain('previous attempt');
   });
 });

@@ -32,8 +32,8 @@ import {
 import {
   AI_NOT_CONFIGURED_MESSAGE,
   aiConfigured,
-  parseStructuredOutput,
   runAiInteraction,
+  runAiStructured,
   type AiInteractionResult,
 } from '@/server/ai/provider';
 import type { Actor } from '@/lib/types';
@@ -451,19 +451,17 @@ export async function generateTopicMap(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: material.id,
       operation: 'topics',
       systemInstruction: systemInstruction(material, source, allowed),
       input: promptInput(material, source, instructions),
-      responseSchema: TOPICS_JSON_SCHEMA,
-    },
+      responseSchema: TOPICS_JSON_SCHEMA,},
     key,
+    (value) => topicsSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => topicsSchema.parse(value));
   const topics = parsed.topics.slice(0, 8).map((topic) => ({
     title: text(topic.title, 200),
     description: text(topic.description, 2_000),
@@ -566,7 +564,7 @@ export async function generateTopicsForIndependent(
     'Use only generic academic references. Do not invent specific page or slide numbers from a non-existent lecture.',
   ].join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: undefined,
@@ -576,9 +574,8 @@ export async function generateTopicsForIndependent(
       responseSchema: INDEPENDENT_TOPICS_JSON_SCHEMA,
     },
     `independent:${actor.id}:${course.id}:${topicTitle}:${difficulty}`,
+    (value) => topicsSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => topicsSchema.parse(value));
   const topics = parsed.topics.slice(0, 6).map((topic) => ({
     title: text(topic.title, 200),
     description: text(topic.description, 2_000),
@@ -737,19 +734,17 @@ export async function generateExplanation(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: material.id,
       operation: `explanation:${kind}`,
       systemInstruction: systemInstruction(material, source, allowed),
       input: promptInput(material, source, instructions),
-      responseSchema: EXPLANATION_JSON_SCHEMA,
-    },
+      responseSchema: EXPLANATION_JSON_SCHEMA,},
     key,
+    (value) => explanationSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => explanationSchema.parse(value));
   const explanation = normaliseExplanation(parsed, allowed);
   await writeCache(actor, material.id, key, explanation);
   return { ...explanation, cached: false };
@@ -882,19 +877,17 @@ export async function generateFlashcards(
     'Do not create two cards that test the same fact.',
   ].join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: material.id,
       operation: 'flashcards',
       systemInstruction: systemInstruction(material, source, allowed),
       input: promptInput(material, source, instructions),
-      responseSchema: FLASHCARDS_JSON_SCHEMA,
-    },
+      responseSchema: FLASHCARDS_JSON_SCHEMA,},
     key,
+    (value) => flashcardsSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => flashcardsSchema.parse(value));
   const cards = parsed.cards.slice(0, count).map((card) => ({
     front: text(card.front, 500),
     back: text(card.back, 2_000),
@@ -1020,7 +1013,7 @@ export async function generateQuiz(
     'Every question needs a concise explanation grounded in the lecture and a source reference when possible.',
   ].join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: material.id,
@@ -1032,9 +1025,8 @@ export async function generateQuiz(
     // Duplicate-request protection: an identical generation request that lands
     // at the same time shares this one call, but later attempts generate anew.
     undefined,
+    (value) => quizSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => quizSchema.parse(value));
   const questions: GeneratedQuizQuestion[] = [];
 
   for (const item of parsed.questions) {
@@ -1159,19 +1151,17 @@ export async function answerStudyQuestion(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: material.id,
       operation: 'chat',
       systemInstruction: systemInstruction(material, source, allowed),
       input: promptInput(material, source, instructions),
-      responseSchema: CHAT_JSON_SCHEMA,
-    },
+      responseSchema: CHAT_JSON_SCHEMA,},
     undefined,
+    (value) => chatSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => chatSchema.parse(value));
   const lectureAnswer = text(parsed.lectureAnswer, 8_000);
   const extraContext = text(parsed.extraContext, 6_000);
 
@@ -1233,19 +1223,17 @@ export async function answerIndependentStudyQuestion(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: undefined,
       operation: 'independent_chat',
       systemInstruction,
       input: [{ type: 'text', text: instructions }],
-      responseSchema: CHAT_JSON_SCHEMA,
-    },
+      responseSchema: CHAT_JSON_SCHEMA,},
     undefined,
+    (value) => chatSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => chatSchema.parse(value));
   const lectureAnswer = text(parsed.lectureAnswer, 8_000);
   const extraContext = text(parsed.extraContext, 6_000);
 
@@ -1303,19 +1291,17 @@ export async function generateIndependentExplanation(
     .filter((line): line is string => line !== null)
     .join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: undefined,
       operation: `independent_explanation:${kind}`,
       systemInstruction: independentSystemInstruction(course, studyTopic),
       input: [{ type: 'text', text: instructions }],
-      responseSchema: EXPLANATION_JSON_SCHEMA,
-    },
+      responseSchema: EXPLANATION_JSON_SCHEMA,},
     undefined,
+    (value) => explanationSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => explanationSchema.parse(value));
   return {
     content: text(parsed.content, 12_000),
     terminology: parsed.terminology.slice(0, 15).map((item) => ({
@@ -1355,19 +1341,17 @@ export async function generateIndependentFlashcards(
     'Do not create two cards that test the same fact.',
   ].join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: undefined,
       operation: 'independent_flashcards',
       systemInstruction: independentSystemInstruction(course, studyTopic),
       input: [{ type: 'text', text: instructions }],
-      responseSchema: FLASHCARDS_JSON_SCHEMA,
-    },
+      responseSchema: FLASHCARDS_JSON_SCHEMA,},
     undefined,
+    (value) => flashcardsSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => flashcardsSchema.parse(value));
   const cards = parsed.cards.slice(0, count).map((card) => ({
     front: text(card.front, 500),
     back: text(card.back, 2_000),
@@ -1414,19 +1398,17 @@ export async function generateIndependentQuiz(
     'Every question needs a concise explanation.',
   ].join('\n');
 
-  const result = await runAiInteraction(
+  const parsed = await runAiStructured(
     {
       actor,
       materialId: undefined,
       operation: 'independent_quiz',
       systemInstruction: independentSystemInstruction(course, studyTopic),
       input: [{ type: 'text', text: instructions }],
-      responseSchema: QUIZ_JSON_SCHEMA,
-    },
+      responseSchema: QUIZ_JSON_SCHEMA,},
     undefined,
+    (value) => quizSchema.parse(value),
   );
-
-  const parsed = parseStructuredOutput(result, (value) => quizSchema.parse(value));
   const questions: GeneratedQuizQuestion[] = [];
 
   for (const item of parsed.questions) {

@@ -245,9 +245,13 @@ export const env = {
   get aiModel(): string {
     return str('AI_MODEL') ?? str('AI_FALLBACK_MODEL') ?? 'arena-auto';
   },
-  /** Upper bound for a single AI request, in milliseconds. */
+  /**
+   * Upper bound for a single AI request, in milliseconds. The default sits
+   * under the 60s serverless function cap so a slow free-tier model fails
+   * with a logged, graceful error instead of a platform timeout kill.
+   */
   get aiTimeoutMs(): number {
-    const configured = num('AI_TIMEOUT_MS', num('AI_FALLBACK_TIMEOUT_MS', 90_000));
+    const configured = num('AI_TIMEOUT_MS', num('AI_FALLBACK_TIMEOUT_MS', 50_000));
     return Math.min(Math.max(configured, 5_000), 300_000);
   },
   /**
