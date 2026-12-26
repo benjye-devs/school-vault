@@ -914,3 +914,19 @@
   color: #EAF3ED;
 }
 
+/* Check-in celebration pop (attendance success moments). */
+@keyframes cv-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.cv-pop {
+  animation: cv-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-pop {
+    animation: none;
+  }
+}

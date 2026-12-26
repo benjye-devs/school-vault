@@ -1,4 +1,5 @@
 import { getActor } from '@/server/auth/session';
+import { withActor, withActorSession } from '@/server/db/client';
 import { AppShell } from '@/components/app-shell';
 import { InstallPrompt } from '@/components/install-prompt';
 import { SiteHeader } from '@/components/site-header';
@@ -20,8 +21,27 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   }
 
+  // Per-school accent colour (Admin → Settings). Best-effort: any failure
+  // (including the 0033 migration not yet applied) falls back to the
+  // ClassVault forest-green default.
+  let brandColor: string | null = null;
+  try {
+    brandColor = await withActorSession(actor.id, () =>
+      withActor(actor.id, async (tx) => {
+        const r = await tx.query<{ brand_color: string | null }>(
+          'SELECT brand_color FROM public.schools WHERE id = $1',
+          [actor.schoolId],
+        );
+        return r.rows[0]?.brand_color ?? null;
+      }),
+    );
+    if (brandColor && !/^#[0-9a-fA-F]{6}$/.test(brandColor)) brandColor = null;
+  } catch {
+    brandColor = null;
+  }
+
   return (
-    <AppShell actor={actor} unreadCount={unreadCount}>
+    <AppShell actor={actor} unreadCount={unreadCount} brandColor={brandColor}>
       {children}
       <InstallPrompt />
     </AppShell>

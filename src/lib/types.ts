@@ -26,6 +26,8 @@ export interface SchoolBranding {
   shortName: string | null;
   abbreviation: string | null;
   logoPath: string | null;
+  /** Optional per-school accent colour (hex); null = ClassVault default. */
+  brandColor?: string | null;
   address?: string | null;
   email?: string | null;
   phone?: string | null;

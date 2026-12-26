@@ -23,7 +23,7 @@ export function ContinueReadingCard() {
   const position =
     progress.total > 0
       ? `${progress.unit} ${progress.page} of ${progress.total}`
-      : `${progress.unit} ${progress.page}`;
+      : 'Last opened — tap to continue';
 
   return (
     <Link
