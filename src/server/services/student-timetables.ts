@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import '@/server/pdf-polyfills';
 import { withActor } from '@/server/db/client';
 import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
 import { aiConfigured, runAiStructured } from '@/server/ai/provider';
