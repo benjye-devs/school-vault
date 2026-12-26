@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { CalendarDays, Download, Eye } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
 import { getPersonalTimetable } from '@/server/services/student-timetables';
-import { listTimetables } from '@/server/services/timetables';
+import { getActivePublishedTimetableEntries, listTimetables } from '@/server/services/timetables';
+import { WEEKDAY_NAMES } from '@/lib/timetable-next';
+import type { PublishedTimetableEntry } from '@/lib/types';
 import { timetablePreviewKind } from '@/server/timetables/file-policy';
 import { PersonalTimetableManager } from '@/components/personal-timetable-manager';
 import { TimetablePreview } from '@/components/timetable-preview';
@@ -14,11 +16,16 @@ export const metadata: Metadata = { title: 'My timetable' };
 
 export default async function MyTimetablePage() {
   const actor = await requirePageActor();
-  const [data, board] = await Promise.all([
+  const [data, board, publishedEntries] = await Promise.all([
     getPersonalTimetable(actor),
     // The official timetable is the same document for everyone; personal
     // uploads are optional personalisation on top of it.
     listTimetables(actor).catch(() => null),
+    // Extract structured classes from the published document once (cached
+    // afterwards for every member). Never blocks the document preview.
+    getActivePublishedTimetableEntries(actor, { extractIfMissing: true }).catch(
+      () => [] as PublishedTimetableEntry[],
+    ),
   ]);
   const active = board?.active ?? null;
   const previewKind = active ? timetablePreviewKind(active.originalFilename) : null;
@@ -99,6 +106,51 @@ export default async function MyTimetablePage() {
           }
         />
       )}
+
+      {publishedEntries.length > 0 ? (
+        <section className="space-y-3" aria-label="Official timetable week view">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-navy sm:text-2xl">Week view</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
+              Classes read from the official timetable — the same for everyone in the class.
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {WEEKDAY_NAMES.map((day, dayIdx) => {
+              const dayEntries = publishedEntries.filter((e) => e.dayOfWeek === dayIdx);
+              if (dayEntries.length === 0) return null;
+              return (
+                <div key={day} className="cv-card p-4">
+                  <h3 className="text-sm font-semibold text-navy">{day}</h3>
+                  <ul className="mt-2 space-y-2.5">
+                    {dayEntries.map((entry) => (
+                      <li key={entry.id} className="text-sm">
+                        <span className="font-medium tabular-nums text-accent-hover">
+                          {entry.startTime}–{entry.endTime}
+                        </span>{' '}
+                        <span className="font-medium text-navy">{entry.courseTitle}</span>
+                        {entry.courseCode ? (
+                          <span className="text-muted"> ({entry.courseCode})</span>
+                        ) : null}
+                        {entry.venue || entry.lecturer ? (
+                          <span className="block text-xs text-muted">
+                            {[entry.venue, entry.lecturer].filter(Boolean).join(' · ')}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : active ? (
+        <p className="text-sm text-muted">
+          We couldn&apos;t read structured classes from the official document yet — the preview
+          above is the source of truth.
+        </p>
+      ) : null}
 
       <section className="space-y-4" aria-label="Your personal timetable">
         <div>

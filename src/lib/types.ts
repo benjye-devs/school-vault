@@ -102,6 +102,19 @@ export interface Material {
   bookmarked?: boolean;
 }
 
+export interface PublishedTimetableEntry {
+  id: string;
+  timetableId: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  courseCode: string | null;
+  courseTitle: string;
+  venue: string | null;
+  lecturer: string | null;
+  uncertain: boolean;
+}
+
 export interface Timetable {
   id: string;
   title: string;

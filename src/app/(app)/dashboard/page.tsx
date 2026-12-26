@@ -22,6 +22,8 @@ import { listUpcomingAssignments } from '@/server/services/assignments';
 import { getStudentAttendance } from '@/server/services/attendance';
 import { getDashboardInsights, getDashboardStorage } from '@/server/services/dashboard';
 import { getPersonalTimetable } from '@/server/services/student-timetables';
+import { getActivePublishedTimetableEntries } from '@/server/services/timetables';
+import { pickNextClass } from '@/lib/timetable-next';
 import { ContinueReadingCard } from '@/components/continue-reading-card';
 import { attendanceStreak } from '@/lib/attendance-streak';
 import {
@@ -81,6 +83,7 @@ export default async function DashboardPage({
     adminActivity,
     storage,
     personalTimetable,
+    publishedEntries,
   ] = await withActorSession(actor.id, () =>
     Promise.all([
     getDashboardInsights(actor, { days, academicYear, semester }),
@@ -96,6 +99,9 @@ export default async function DashboardPage({
     actor.role !== 'admin'
       ? getPersonalTimetable(actor).catch(() => null)
       : Promise.resolve(null),
+    // Cached published-timetable classes only — extraction happens on the
+    // My Timetable page, never inline in the dashboard render.
+    getActivePublishedTimetableEntries(actor, { extractIfMissing: false }).catch(() => null),
     ]),
   );
 
@@ -150,33 +156,24 @@ export default async function DashboardPage({
       ];
 
   // ---- Today strip data --------------------------------------------------
-  // Server time is UTC, which matches Ghana (GMT) for student-facing times.
+  // Next class: the student's personal entries first, then the classes
+  // extracted from the official published timetable (same for everyone).
   const now = new Date();
-  const nowHM = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
-  const todayIndex = now.getUTCDay() === 0 ? 6 : now.getUTCDay() - 1; // Mon=0 … Sun=6
-  const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const ttEntries = (personalTimetable?.entries ?? [])
-    .map((e) => ({ ...e, start: e.startTime.slice(0, 5), end: e.endTime.slice(0, 5) }))
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.start.localeCompare(b.start));
-  let nextClass: (typeof ttEntries)[number] | null = null;
-  let nextClassWhen = '';
-  for (let offset = 0; offset < 7 && !nextClass; offset += 1) {
-    const dayIdx = (todayIndex + offset) % 7;
-    const dayEntries = ttEntries.filter((e) => e.dayOfWeek === dayIdx);
-    const upcoming =
-      offset === 0 ? dayEntries.find((e) => e.end > nowHM) : dayEntries[0];
-    if (upcoming) {
-      nextClass = upcoming;
-      nextClassWhen =
-        offset === 0
-          ? upcoming.start <= nowHM
-            ? 'Now in session'
-            : 'Later today'
-          : offset === 1
-            ? 'Tomorrow'
-            : DAY_NAMES[dayIdx];
-    }
-  }
+  const toClassLike = <T extends { dayOfWeek: number; startTime: string; endTime: string; courseTitle: string; venue: string | null }>(
+    entries: T[],
+  ) =>
+    entries.map((e) => ({
+      dayOfWeek: e.dayOfWeek,
+      startTime: e.startTime.slice(0, 5),
+      endTime: e.endTime.slice(0, 5),
+      courseTitle: e.courseTitle,
+      venue: e.venue,
+    }));
+  const nextClassPick =
+    pickNextClass(toClassLike(personalTimetable?.entries ?? []), now) ??
+    pickNextClass(toClassLike(publishedEntries ?? []), now);
+  const nextClass = nextClassPick?.entry ?? null;
+  const nextClassWhen = nextClassPick?.when ?? '';
 
   const todayISO = now.toISOString().slice(0, 10);
   const nextAssignment = assignments.find((a) => a.dueOn >= todayISO) ?? assignments[0] ?? null;
@@ -264,7 +261,7 @@ export default async function DashboardPage({
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted">
               {nextClass
-                ? `${nextClass.start} – ${nextClass.end}${nextClass.venue ? ` · ${nextClass.venue}` : ''}`
+                ? `${nextClass.startTime} – ${nextClass.endTime}${nextClass.venue ? ` · ${nextClass.venue}` : ''}`
                 : 'The official timetable is shown for everyone'}
             </span>
           </span>

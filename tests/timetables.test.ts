@@ -5,7 +5,7 @@
  * representatives propose a replacement that needs approval, and every
  * replacement keeps the previous version in the history.
  */
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   appointRepresentative,
   clearDatabase,
@@ -16,7 +16,10 @@ import {
   registerTestStudent,
   signIn,
   signOut,
+  textPdf,
 } from './helpers';
+import { aiRequests, installAiFetchMock, queueAiResponse, resetAiMock } from './ai-mock';
+import { getActivePublishedTimetableEntries } from '@/server/services/timetables';
 import type { Actor } from '@/lib/types';
 
 import { GET as listRoute, POST as uploadRoute } from '@/app/api/timetables/route';
@@ -310,5 +313,71 @@ describe('timetables', () => {
     const repBoard = await board();
     expect(repBoard.active).toBeNull();
     expect(repBoard.myProposals).toHaveLength(1);
+  });
+
+  it('extracts structured entries from the published document once, then serves them from cache', async () => {
+    const fx = await fixture();
+
+    await signIn('ADMIN/TT1', PASSWORD);
+    const uploaded = await uploadRoute(
+      uploadRequest(
+        fields({ title: 'Official timetable' }),
+        pdfFile(
+          'official.pdf',
+          textPdf('Monday 08:00 to 10:00 CS 101 Algorithms in Room B12 with Dr Mensah.'),
+        ),
+      ),
+    );
+    expect(uploaded.status).toBe(201);
+    signOut();
+
+    installAiFetchMock();
+    resetAiMock();
+    process.env.AI_API_KEY = 'test-ai-key';
+    try {
+      // Cache-only read before any extraction: nothing stored yet.
+      expect(await getActivePublishedTimetableEntries(fx.student, { extractIfMissing: false })).toEqual([]);
+
+      queueAiResponse(
+        JSON.stringify({
+          entries: [
+            {
+              dayOfWeek: 0,
+              startTime: '08:00',
+              endTime: '10:00',
+              courseCode: 'CS 101',
+              courseTitle: 'Algorithms',
+              venue: 'Room B12',
+              lecturer: 'Dr. Mensah',
+              uncertain: false,
+            },
+          ],
+          warnings: [],
+        }),
+      );
+
+      const first = await getActivePublishedTimetableEntries(fx.student, { extractIfMissing: true });
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({
+        dayOfWeek: 0,
+        startTime: '08:00',
+        endTime: '10:00',
+        courseCode: 'CS 101',
+        courseTitle: 'Algorithms',
+        venue: 'Room B12',
+      });
+      expect(aiRequests).toHaveLength(1);
+
+      // Second read (another member, extraction enabled) hits the cache:
+      // no further AI call is made.
+      const second = await getActivePublishedTimetableEntries(fx.rep, { extractIfMissing: true });
+      expect(second).toHaveLength(1);
+      expect(second[0].courseTitle).toBe('Algorithms');
+      expect(aiRequests).toHaveLength(1);
+    } finally {
+      delete process.env.AI_API_KEY;
+      vi.unstubAllGlobals();
+      resetAiMock();
+    }
   });
 });

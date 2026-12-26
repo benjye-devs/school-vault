@@ -400,6 +400,21 @@ async function extractWithAi(
   extension: string,
   buffer: Buffer,
 ): Promise<{ entries: ExtractedTimetableEntry[]; warnings: string[] }> {
+  return extractTimetableEntriesFromBuffer(actor, extension, buffer);
+}
+
+/**
+ * Structured timetable extraction from any supported document buffer.
+ * Shared by personal uploads and the official published timetable:
+ * PDFs contribute their text layer, images go to the AI vision block,
+ * Office documents contribute their outline text, and spreadsheets are
+ * flattened cell-by-cell.
+ */
+export async function extractTimetableEntriesFromBuffer(
+  actor: Actor,
+  extension: string,
+  buffer: Buffer,
+): Promise<{ entries: ExtractedTimetableEntry[]; warnings: string[] }> {
   // The AI provider accepts images directly, but not PDF files, so PDFs go
   // through text extraction first. A scanned PDF with no text layer throws
   // here and the caller falls back to its existing manual-review warning.
@@ -426,7 +441,7 @@ async function extractWithAi(
     } finally {
       await parser.destroy().catch(() => undefined);
     }
-  } else {
+  } else if (['png', 'jpg', 'jpeg', 'webp'].includes(extension)) {
     input = [
       {
         type: 'image',
@@ -435,6 +450,65 @@ async function extractWithAi(
       },
       { type: 'text', text: 'Extract all scheduled classes into the JSON schema.' },
     ];
+  } else if (['ppt', 'pptx', 'odp', 'doc', 'docx', 'odt'].includes(extension)) {
+    const { readOfficeOutline } = await import('@/server/materials/office-preview');
+    const outline = readOfficeOutline(buffer, extension);
+    const text = outline
+      ? outline.kind === 'slides'
+        ? outline.slides
+            .map((slide) => [slide.title, ...slide.paragraphs].filter(Boolean).join('\n'))
+            .join('\n\n')
+        : outline.paragraphs.join('\n')
+      : '';
+    if (!text.trim()) {
+      throw new Error('Timetable document has no readable text.');
+    }
+    input = [
+      {
+        type: 'text',
+        text: `Timetable text extracted from the uploaded document:\n\n${text}\n\nExtract all scheduled classes into the JSON schema.`,
+      },
+    ];
+  } else if (['xlsx', 'xls', 'csv'].includes(extension)) {
+    let text: string;
+    if (extension === 'csv') {
+      text = buffer.toString('utf8');
+    } else {
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(buffer as never);
+      const lines: string[] = [];
+      workbook.eachSheet((sheet) => {
+        sheet.eachRow({ includeEmpty: false }, (row) => {
+          const values = Array.isArray(row.values) ? row.values.slice(1) : [];
+          const line = values
+            .map((value) => {
+              if (value === null || value === undefined) return '';
+              if (typeof value === 'object') {
+                if ('text' in value && typeof value.text === 'string') return value.text;
+                if ('result' in value && value.result !== undefined) return String(value.result);
+                return '';
+              }
+              return String(value);
+            })
+            .filter(Boolean)
+            .join(' | ');
+          if (line.trim()) lines.push(line);
+        });
+      });
+      text = lines.join('\n');
+    }
+    if (!text.trim()) {
+      throw new Error('Timetable spreadsheet has no readable text.');
+    }
+    input = [
+      {
+        type: 'text',
+        text: `Timetable text extracted from the uploaded spreadsheet:\n\n${text}\n\nExtract all scheduled classes into the JSON schema.`,
+      },
+    ];
+  } else {
+    throw badRequest('Unsupported timetable file type for extraction.');
   }
 
   const parsed = await runAiStructured({

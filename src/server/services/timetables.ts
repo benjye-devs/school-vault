@@ -10,7 +10,9 @@
  * row-level security policies are the backstop.
  */
 import { randomUUID } from 'node:crypto';
-import type { Actor, Role, Timetable, TimetableStatus } from '@/lib/types';
+import type { Actor, PublishedTimetableEntry, Role, Timetable, TimetableStatus } from '@/lib/types';
+import { aiConfigured } from '@/server/ai/provider';
+import { extractTimetableEntriesFromBuffer } from '@/server/services/student-timetables';
 import { withActor } from '@/server/db/client';
 import { logServerError } from '@/server/logging';
 import { toIso, toIsoOrNull, toNumber } from '@/server/db/values';
@@ -162,6 +164,149 @@ export async function getTimetable(actor: Actor, timetableId: string): Promise<T
   const row = rows[0];
   if (!row) throw notFound('That timetable is not available.');
   return mapTimetable(row);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Structured entries extracted from the published document                   */
+/* -------------------------------------------------------------------------- */
+
+interface ActiveTimetableRow {
+  id: string;
+  storage_path: string;
+  original_filename: string;
+  entries_extracted_at: unknown;
+}
+
+interface PublishedEntryRow {
+  id: string;
+  timetable_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  course_code: string | null;
+  course_title: string;
+  venue: string | null;
+  lecturer: string | null;
+  uncertain: boolean;
+}
+
+function mapPublishedEntry(row: PublishedEntryRow): PublishedTimetableEntry {
+  return {
+    id: row.id,
+    timetableId: row.timetable_id,
+    dayOfWeek: Number(row.day_of_week),
+    startTime: String(row.start_time).slice(0, 5),
+    endTime: String(row.end_time).slice(0, 5),
+    courseCode: row.course_code,
+    courseTitle: row.course_title,
+    venue: row.venue,
+    lecturer: row.lecturer,
+    uncertain: Boolean(row.uncertain),
+  };
+}
+
+/**
+ * Structured classes for the school's active published timetable.
+ *
+ * Entries are extracted once from the uploaded document (by the first
+ * viewer who needs them, when `extractIfMissing` is set) and then cached
+ * in `published_timetable_entries` for everyone — students never upload
+ * anything themselves. `entries_extracted_at` on the timetable row marks
+ * a completed attempt (even with zero classes found) so empty results
+ * are not re-extracted on every view; publishing a replacement re-arms
+ * extraction. Any failure (including the 0034 migration not yet applied)
+ * degrades to an empty list — callers fall back to the document itself.
+ */
+export async function getActivePublishedTimetableEntries(
+  actor: Actor,
+  options: { extractIfMissing?: boolean } = {},
+): Promise<PublishedTimetableEntry[]> {
+  let active: ActiveTimetableRow | null;
+  try {
+    active = await withActor(actor.id, async (tx) => {
+      const result = await tx.query<ActiveTimetableRow>(
+        `SELECT id, storage_path, original_filename, entries_extracted_at
+           FROM public.timetables
+          WHERE status = 'active' AND school_id = $1
+          ORDER BY published_at DESC NULLS LAST, created_at DESC
+          LIMIT 1`,
+        [actor.schoolId],
+      );
+      return result.rows[0] ?? null;
+    });
+  } catch {
+    return [];
+  }
+  if (!active) return [];
+
+  const activeRow = active;
+  const readEntries = () =>
+    withActor(actor.id, async (tx) => {
+      const result = await tx.query<PublishedEntryRow>(
+        `SELECT id, timetable_id, day_of_week, start_time, end_time, course_code,
+                course_title, venue, lecturer, uncertain
+           FROM public.published_timetable_entries
+          WHERE timetable_id = $1
+          ORDER BY day_of_week, start_time`,
+        [activeRow.id],
+      );
+      return result.rows.map(mapPublishedEntry);
+    });
+
+  let cached: PublishedTimetableEntry[];
+  try {
+    cached = await readEntries();
+  } catch {
+    return [];
+  }
+  if (cached.length > 0 || activeRow.entries_extracted_at || !options.extractIfMissing) {
+    return cached;
+  }
+
+  try {
+    if (!aiConfigured()) return cached;
+    const extension = activeRow.original_filename.split('.').pop()?.toLowerCase() ?? '';
+    const buffer = await getStorage().get(activeRow.storage_path);
+    const { entries } = await extractTimetableEntriesFromBuffer(actor, extension, buffer);
+
+    await withActor(actor.id, async (tx) => {
+      await tx.query('DELETE FROM public.published_timetable_entries WHERE timetable_id = $1', [
+        activeRow.id,
+      ]);
+      for (const entry of entries) {
+        await tx.query(
+          `INSERT INTO public.published_timetable_entries
+             (timetable_id, school_id, day_of_week, start_time, end_time, course_code,
+              course_title, venue, lecturer, uncertain)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT (timetable_id, day_of_week, start_time, end_time, course_title)
+           DO NOTHING`,
+          [
+            activeRow.id,
+            actor.schoolId,
+            entry.dayOfWeek,
+            entry.startTime,
+            entry.endTime,
+            entry.courseCode,
+            entry.courseTitle,
+            entry.venue,
+            entry.lecturer,
+            entry.uncertain,
+          ],
+        );
+      }
+      await tx.query('UPDATE public.timetables SET entries_extracted_at = now() WHERE id = $1', [
+        activeRow.id,
+      ]);
+    });
+    return await readEntries();
+  } catch (error) {
+    logServerError(error, {
+      event: 'published_timetable_extract_failed',
+      timetableId: activeRow.id,
+    });
+    return cached;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
