@@ -36,6 +36,7 @@ import {
 import type { Actor, Role } from '@/lib/types';
 import { roleLabel } from '@/lib/format';
 import { NotificationBell } from '@/components/notification-bell';
+import { ThemeToggle } from '@/components/theme-toggle';
 
 interface NavEntry {
   href: string;
@@ -338,6 +339,7 @@ export function MobileHeader({
         <span className="text-[15px] font-semibold tracking-tight text-navy">ClassVault</span>
       </Link>
       <div className="ml-auto flex items-center gap-1">
+        <ThemeToggle />
         <Link href="/search" className="cv-btn cv-btn-ghost px-2" aria-label="Search">
           <Search size={20} />
         </Link>
@@ -373,6 +375,7 @@ export function DesktopTopbar({
         </div>
       </form>
       <div className="ml-auto flex items-center gap-2">
+        <ThemeToggle />
         <NotificationBell initialUnread={unreadCount} />
         <Link href="/account" className="flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-surface-2/60" title={actor.displayName ?? actor.indexNumber}>
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-hover">

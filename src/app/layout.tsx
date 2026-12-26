@@ -3,6 +3,7 @@ import { ServiceWorkerRegistrar } from '@/components/service-worker-registrar';
 // Self-hosted variable Inter (100–900): the build and runtime never depend
 // on fetching fonts from Google at build time.
 import '@fontsource-variable/inter';
+import '@fontsource-variable/fraunces';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -28,14 +29,21 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
-  colorScheme: 'light',
+  colorScheme: 'light dark',
   themeColor: '#102B25',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
+        {/* Set the theme class before first paint to avoid a flash. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('cv-theme');if(t==='dark'||((!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}",
+          }}
+        />
         {children}
         <ServiceWorkerRegistrar />
       </body>

@@ -13,6 +13,7 @@ import {
   Type,
 } from 'lucide-react';
 import { SlideReader } from './slide-reader';
+import { saveReadingProgress } from '@/lib/reading-progress';
 
 /**
  * Read a presentation with its real layout.
@@ -141,7 +142,14 @@ export function PptxReader({ materialId, title }: { materialId: string; title: s
       }
     }
     setSlide(active + 1);
-  }, [setSlide]);
+    saveReadingProgress({
+      materialId,
+      title,
+      page: active + 1,
+      total: frames.length,
+      unit: 'Slide',
+    });
+  }, [setSlide, materialId, title]);
 
   useEffect(() => {
     let frame = 0;

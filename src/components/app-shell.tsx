@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Actor } from '@/lib/types';
 import { AppSidebar, DesktopTopbar, MobileHeader } from '@/components/app-sidebar';
+import { MobileTabBar } from '@/components/mobile-tab-bar';
 
 const COLLAPSED_KEY = 'cv-sidebar-collapsed';
 
@@ -50,10 +51,11 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileHeader onMenuOpen={() => setMobileOpen(true)} unreadCount={unreadCount} />
         <DesktopTopbar actor={actor} unreadCount={unreadCount} />
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:pb-8 xl:px-8">
           <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
       </div>
+      <MobileTabBar onMore={() => setMobileOpen(true)} />
     </div>
   );
 }

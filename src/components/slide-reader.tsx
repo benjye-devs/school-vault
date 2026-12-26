@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { saveReadingProgress } from '@/lib/reading-progress';
 
 interface Slide {
   number: number;
@@ -27,6 +28,18 @@ export function SlideReader({ materialId, title }: { materialId: string; title: 
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(1);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (payload?.kind === 'slides') {
+      saveReadingProgress({
+        materialId,
+        title,
+        page: active,
+        total: payload.slides.length,
+        unit: 'Slide',
+      });
+    }
+  }, [active, payload, materialId, title]);
 
   useEffect(() => {
     const controller = new AbortController();
