@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import '@/server/pdf-polyfills';
+import { ensurePdfPolyfills } from '@/server/pdf-polyfills';
 import { withActor } from '@/server/db/client';
 import { badRequest, isAppError, serviceUnavailable } from '@/server/errors';
 import { aiConfigured, runAiStructured } from '@/server/ai/provider';
@@ -408,6 +408,7 @@ async function extractWithAi(
     | { type: 'text'; text: string }
   >;
   if (extension === 'pdf') {
+    ensurePdfPolyfills();
     const { PDFParse } = await import('pdf-parse');
     const parser = new PDFParse({ data: new Uint8Array(buffer) });
     try {
@@ -484,6 +485,7 @@ async function extractText(file: File, buffer: Buffer): Promise<string> {
     if (!buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
       throw badRequest('This file is not a valid PDF or is corrupted.');
     }
+    ensurePdfPolyfills();
     const { PDFParse } = await import('pdf-parse');
     const parser = new PDFParse({ data: new Uint8Array(buffer) });
     try {
