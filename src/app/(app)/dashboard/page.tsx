@@ -265,7 +265,7 @@ export default async function DashboardPage({
             <span className="mt-0.5 block truncate text-xs text-muted">
               {nextClass
                 ? `${nextClass.start} – ${nextClass.end}${nextClass.venue ? ` · ${nextClass.venue}` : ''}`
-                : 'Add your timetable to see classes here'}
+                : 'The official timetable is shown for everyone'}
             </span>
           </span>
           <ArrowUpRight size={16} className="shrink-0 text-faint transition group-hover:text-accent" />
